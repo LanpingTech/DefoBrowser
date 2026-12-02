@@ -39,7 +39,7 @@ npm run dist
 
 检测到更高版本后，用户确认即可下载安装包、校验 sha256 并启动 NSIS 安装程序；应用会退出以便覆盖安装。
 
-当前仓库未写死更新服务器地址，部署阿里机后把清单和安装包放到对应目录，并在配置里填入清单 URL 即可。
+当前更新源已部署在阿里机：`https://lanping.tech/defo/latest.json`，安装包与清单位于服务器 `/var/www/aethonswarm-site/defo/`。发布新版本时更新清单中的 version、url、sha256 即可。
 
 ## 目录
 

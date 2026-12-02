@@ -44,7 +44,7 @@
     "resedit": "3.1.1"
   },
   "defo": {
-    "updateUrl": ""
+    "updateUrl": "https://lanping.tech/defo/latest.json"
   },
   "build": {
     "appId": "com.defo.browser",
