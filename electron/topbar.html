@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Defo智能浏览器</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --line: #e3e8ef;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2f6fdf;
+      --rail-width: 360px;
+      --address-width: 800px;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      overflow: hidden;
+      background: #ffffff;
+      color: var(--text);
+      font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    .bar {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      background: #ffffff;
+      -webkit-app-region: drag;
+    }
+    .left {
+      width: var(--rail-width);
+      min-width: var(--rail-width);
+      max-width: var(--rail-width);
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 10px 0 14px;
+      overflow: hidden;
+    }
+    .brand {
+      flex: 1; min-width: 0;
+      display: flex; align-items: center; gap: 9px;
+      overflow: hidden;
+    }
+    .mark {
+      width: 24px; height: 24px; flex: none;
+      border-radius: 7px; object-fit: cover; display: block;
+      background: #fff; box-shadow: 0 0 0 1px rgba(31,41,55,.12);
+    }
+    .name {
+      font-size: 13.5px; font-weight: 650; letter-spacing: .2px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .nav {
+      flex: none; display: flex; align-items: center; gap: 5px;
+      -webkit-app-region: no-drag;
+    }
+    .nav button {
+      width: 28px; height: 28px; flex: none;
+      border: 1px solid #dbe2ea; border-radius: 7px;
+      background: #f5f7fa; color: #4b5563; cursor: pointer;
+      font-size: 14px; line-height: 1; padding: 0;
+    }
+    .nav button:hover:not(:disabled) { background: #eef2f7; color: #111827; }
+    .nav button:disabled { opacity: .35; cursor: default; }
+    #reload { font-size: 15px; }
+    .address {
+      flex: 0 0 var(--address-width);
+      width: var(--address-width);
+      min-width: 0; height: 100%;
+      display: flex; align-items: center;
+      padding: 0;
+      -webkit-app-region: no-drag;
+    }
+    #url {
+      flex: 1; min-width: 100px; width: 100%; height: 28px;
+      border: 1px solid #d8dee8; border-radius: 8px;
+      background: #ffffff; color: var(--text);
+      padding: 0 11px; font-size: 12.5px; outline: none;
+    }
+    #url:focus { border-color: rgba(47,111,223,.65); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
+    #url.error { border-color: rgba(214,69,69,.7); box-shadow: 0 0 0 2px rgba(214,69,69,.1); }
+    #url::placeholder { color: #9aa4b2; }
+    .sessionbar {
+      flex: 1; min-width: 0; height: 100%;
+      display: flex; align-items: center; gap: 2px;
+      padding-left: 12px;
+      -webkit-app-region: drag;
+    }
+    .session-title {
+      flex: 1; min-width: 0;
+      font-size: 13px; font-weight: 600; color: #374151;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .session-title.muted { color: #9aa3af; }
+    .session-title-input {
+      flex: 1; min-width: 60px; height: 28px;
+      border: 1px solid rgba(47,111,223,.55); border-radius: 7px;
+      background: #fff; color: var(--text); font: inherit; font-size: 12.5px;
+      padding: 0 9px; outline: none; -webkit-app-region: no-drag;
+    }
+    .session-title-input.error { border-color: rgba(214,69,69,.7); }
+    .session-more {
+      width: 46px; height: 100%; flex: none;
+      border: 0; background: transparent; color: #4b5563;
+      display: grid; place-items: center; padding: 0;
+      cursor: default; -webkit-app-region: no-drag;
+    }
+    .session-more:hover { background: #f1f3f6; }
+    .session-more:disabled { opacity: .3; }
+    .win {
+      flex: none; height: 100%; display: flex;
+      -webkit-app-region: no-drag;
+    }
+    .win button {
+      width: 46px; height: 100%; border: 0; background: transparent;
+      color: #4b5563; display: grid; place-items: center;
+      padding: 0; cursor: default;
+    }
+    .win button:hover { background: #f1f3f6; }
+    #win-close:hover { background: #e81123; color: #ffffff; }
+    #win-max .restore { display: none; }
+    body.maximized #win-max .max { display: none; }
+    body.maximized #win-max .restore { display: block; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div class="left">
+      <div class="brand">
+        <img class="mark" src="./defo-mark.png" alt="">
+        <span class="name">Defo智能浏览器</span>
+      </div>
+      <div class="nav">
+        <button id="back" title="后退" aria-label="后退">‹</button>
+        <button id="forward" title="前进" aria-label="前进">›</button>
+        <button id="reload" title="刷新" aria-label="刷新">↻</button>
+      </div>
+    </div>
+    <div class="address">
+      <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址">
+    </div>
+    <div class="sessionbar">
+      <span class="session-title muted" id="session-title">新会话</span>
+      <input class="session-title-input" id="session-title-input" hidden spellcheck="false" autocomplete="off">
+      <button class="session-more" id="session-more" title="会话操作" aria-label="会话操作" disabled>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="13" cy="8" r="1.2" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <div class="win">
+      <button id="win-min" title="最小化" aria-label="最小化">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button id="win-max" title="最大化" aria-label="最大化">
+        <svg class="max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.6" y="0.6" width="8.8" height="8.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        <svg class="restore" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 2.6V0.6h6.8v6.8H7.4" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="0.6" y="2.6" width="6.8" height="6.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button id="win-close" title="关闭" aria-label="关闭">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.6 0.6l8.8 8.8M9.4 0.6L0.6 9.4" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+    </div>
+  </div>
+  <script src="./topbar.js"></script>
+</body>
+</html>

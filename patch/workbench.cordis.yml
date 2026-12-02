@@ -1,0 +1,36 @@
+# Workbench stage-1 overlay.
+# The dsh Host runs in its own Node process; the Electron shell exposes a
+# token-guarded view host over loopback. The platform rows below are resolved
+# from the profile's node_modules (linked to this project by scripts/setup.mjs).
+- id: web-runtime
+  config:
+    publicUrl: !!js ctx.webStartup.publicUrl
+    surfaceContext: true
+    openBrowser: false
+    # The shell parses the tokenized loopback URL from stdout as a fallback for
+    # the entry-url event; it never opens an external browser.
+    printUrl: true
+
+# The built-in sidebar browser uses <webview> guests; the workbench owns its
+# browser surface in the Electron shell instead.
+- id: ui-sidebar-browser
+  disabled: true
+
+# The workbench is API-only: do not expose the DeepSeek account login route.
+# The API-key route (llm-deepseek) and third-party providers stay available
+# through the Models settings dialog.
+- id: llm-deepseek-account
+  disabled: true
+
+- insert:
+    - id: workbench-platform
+      name: workbench-platform
+
+    - id: browser
+      name: dsh-browser-plus/browser
+
+    - id: workbench-browser
+      name: workbench-platform/provider
+
+    - id: tool-browser
+      name: dsh-browser-plus/tool-browser

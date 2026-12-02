@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+  <title>Splitter</title>
+  <style>
+    html, body {
+      height: 100%; margin: 0; overflow: hidden;
+      background: #ffffff;
+    }
+    .splitter {
+      height: 100%; display: flex; justify-content: center;
+      cursor: col-resize; background: #ffffff;
+    }
+    .line {
+      width: 1px; height: 100%;
+      background: #e3e8ef;
+      transition: background .12s ease, width .12s ease;
+    }
+    .splitter:hover .line,
+    body.dragging .line {
+      width: 2px;
+      background: #9db8e8;
+    }
+  </style>
+</head>
+<body>
+  <div class="splitter" id="splitter"><div class="line"></div></div>
+  <script src="./splitter.js"></script>
+</body>
+</html>

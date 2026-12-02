@@ -1,0 +1,548 @@
+const tasksEl = document.getElementById('tasks')
+const trailEl = document.getElementById('trail')
+const resultEl = document.getElementById('result')
+const resultCount = document.getElementById('result-count')
+const humanSection = document.getElementById('human-section')
+const humansEl = document.getElementById('humans')
+const humanTabsEl = document.getElementById('human-tabs')
+const newHumanBtn = document.getElementById('new-human')
+const dshSessionsEl = document.getElementById('dsh-sessions')
+const newDshBtn = document.getElementById('new-dsh-session')
+const statusText = document.getElementById('status-text')
+const dot = document.getElementById('dot')
+const taskCount = document.getElementById('task-count')
+const trailCount = document.getElementById('trail-count')
+const mainEl = document.querySelector('main')
+const scrollHint = document.getElementById('scroll-hint')
+
+function updateScrollHint() {
+  if (!mainEl || !scrollHint) return
+  scrollHint.hidden = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight <= 12
+}
+scrollHint.addEventListener('click', () => {
+  mainEl.scrollBy({ top: Math.max(80, Math.round(mainEl.clientHeight * 0.75)), behavior: 'smooth' })
+})
+mainEl.addEventListener('scroll', updateScrollHint)
+window.addEventListener('resize', updateScrollHint)
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateScrollHint).observe(mainEl)
+new MutationObserver(updateScrollHint).observe(mainEl, { childList: true, subtree: true, characterData: true })
+
+const modalEl = document.getElementById('rail-modal')
+const modalTitleEl = document.getElementById('rail-modal-title')
+const modalMessageEl = document.getElementById('rail-modal-message')
+const modalOk = document.getElementById('rail-modal-ok')
+const modalCancel = document.getElementById('rail-modal-cancel')
+let modalResolve
+let modalPreviousFocus
+
+function cleanUIText(value) {
+  return String(value ?? '')
+    .replace(/dsh-workbench/gi, '应用')
+    .replace(/dsh/gi, '服务')
+    .replace(/electron/gi, '应用')
+}
+
+function showModal({ title = '提示', message = '', okText = '确定', cancelText, danger = false }) {
+  return new Promise((resolve) => {
+    modalResolve = resolve
+    modalTitleEl.textContent = cleanUIText(title)
+    modalMessageEl.textContent = cleanUIText(message)
+    modalOk.textContent = okText
+    modalOk.className = 'modal-btn ' + (danger ? 'danger' : 'primary')
+    modalCancel.hidden = cancelText === undefined
+    if (cancelText !== undefined) modalCancel.textContent = cancelText
+    modalPreviousFocus = document.activeElement
+    modalEl.hidden = false
+    ;(cancelText === undefined ? modalOk : modalCancel).focus()
+  })
+}
+
+function closeModal(value) {
+  if (modalEl.hidden) return
+  modalEl.hidden = true
+  const resolve = modalResolve
+  modalResolve = undefined
+  modalPreviousFocus?.focus?.()
+  resolve?.(value)
+}
+
+function showAlert(message, title = '提示') {
+  return showModal({ title, message, okText: '知道了' })
+}
+
+function showConfirm(message, { title = '请确认', okText = '确定', danger = false } = {}) {
+  return showModal({ title, message, okText, cancelText: '取消', danger })
+}
+
+modalOk.addEventListener('click', () => closeModal(true))
+modalCancel.addEventListener('click', () => closeModal(false))
+modalEl.addEventListener('click', (event) => {
+  if (event.target === modalEl) closeModal(false)
+})
+document.addEventListener('keydown', (event) => {
+  if (modalEl.hidden) return
+  if (event.key === 'Escape') {
+    event.stopPropagation()
+    closeModal(false)
+  }
+}, true)
+
+let currentTasks = []
+let trailEntries = []
+let latestResult = null
+const humans = new Map()
+let hostStatusText = '正在启动…'
+let statusFlashTimer
+
+function setUpdatingStatus(text) {
+  clearTimeout(statusFlashTimer)
+  statusFlashTimer = undefined
+  statusText.textContent = text
+}
+
+function flashStatus(text, ms = 4000) {
+  statusText.textContent = text
+  clearTimeout(statusFlashTimer)
+  statusFlashTimer = setTimeout(() => {
+    statusFlashTimer = undefined
+    statusText.textContent = hostStatusText
+  }, ms)
+}
+
+const STATUS_LABEL = {
+  idle: '空闲',
+  running: '执行中',
+  'waiting-user': '等待人工',
+  failed: '失败',
+  pending: '待执行',
+  completed: '已完成',
+}
+
+const ACTION_LABELS = {
+  'waiting for human login/verification': '等待人工登录/验证',
+  'human completed; resuming': '人工完成，正在恢复',
+  'waiting for user': '等待用户',
+  'human took control': '已人工接管',
+  'agent resumed': 'Agent 已恢复',
+  'open page': '打开页面',
+  'execute': '执行页面操作',
+  'reload page': '刷新页面',
+  'go back': '后退',
+  'go forward': '前进',
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function timeOf(iso) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+function renderTasks(tasks) {
+  currentTasks = Array.isArray(tasks) ? tasks : []
+  const agentTasks = currentTasks.filter(task => task.kind !== 'human')
+  taskCount.textContent = String(agentTasks.length)
+  if (agentTasks.length === 0) {
+    tasksEl.innerHTML = '<div class="empty">暂无任务</div>'
+    return
+  }
+  tasksEl.innerHTML = agentTasks.map((task) => {
+    const status = task.status ?? 'idle'
+    const badgeClass = status === 'waiting-user' ? 'waiting-user' : status
+    const badge = STATUS_LABEL[status] ?? status
+    const action = ACTION_LABELS[task.latestAction] ?? task.latestAction
+    const meta = [action, task.error].filter(Boolean).join(' · ') || '等待下一步'
+    const control = task.control === 'human'
+      ? '<span class="task-flags"><span class="badge human">人工接管</span></span>'
+      : ''
+    return `<div class="task-row">
+      <button class="task${task.active ? ' active' : ''}" data-key="${escapeHtml(task.key)}">
+        <span class="task-head">
+          <span class="title">${escapeHtml(task.label || task.key)}</span>
+          <span class="badge ${escapeHtml(badgeClass)}">${escapeHtml(badge)}</span>
+        </span>
+        <span class="meta">${escapeHtml(meta)}</span>
+        ${control}
+      </button>
+      <button class="task-close" data-close-task="${escapeHtml(task.key)}" title="移除任务">×</button>
+    </div>`
+  }).join('')
+  for (const button of tasksEl.querySelectorAll('.task')) {
+    button.addEventListener('click', () => window.workbench.switchTask(button.dataset.key))
+  }
+  for (const button of tasksEl.querySelectorAll('[data-close-task]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const key = button.dataset.closeTask
+      const task = currentTasks.find(item => item.key === key)
+      if (!task) return
+      if (['running', 'pending', 'queued', 'waiting-user'].includes(task.status)) {
+        await showAlert('任务仍在执行，暂不能移除。', '无法移除')
+        return
+      }
+      if (!(await showConfirm('移除该任务记录并关闭其页面？', { title: '移除任务', okText: '移除' }))) return
+      const result = await window.workbench.dismissTask(key)
+      if (!result?.ok) await showAlert(result?.error ?? '移除任务失败', '移除失败')
+    })
+  }
+}
+
+function renderHumanTabs() {
+  const humanTasks = currentTasks.filter(task => task.kind === 'human')
+  if (humanTasks.length === 0) {
+    humanTabsEl.innerHTML = '<div class="empty">暂无浏览标签</div>'
+    return
+  }
+  humanTabsEl.innerHTML = humanTasks.map(task => `<div class="task-row">
+    <button class="task human${task.active ? ' active' : ''}" data-key="${escapeHtml(task.key)}">
+      <span class="task-head">
+        <span class="title">${escapeHtml(task.label || '我的浏览')}</span>
+        <span class="badge">浏览</span>
+      </span>
+      <span class="meta">${escapeHtml(task.url || '空白页')}</span>
+    </button>
+    <button class="task-close" data-close-human="${escapeHtml(task.key)}" title="关闭标签">×</button>
+  </div>`).join('')
+  for (const button of humanTabsEl.querySelectorAll('.task')) {
+    button.addEventListener('click', () => window.workbench.switchTask(button.dataset.key))
+  }
+  for (const button of humanTabsEl.querySelectorAll('[data-close-human]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const result = await window.workbench.closeHumanTab(button.dataset.closeHuman)
+      if (!result?.ok) await showAlert(result?.error ?? '关闭标签失败', '关闭失败')
+    })
+  }
+}
+
+function renderDshSessions(data) {
+  const sessions = Array.isArray(data?.sessions) ? data.sessions : []
+  const currentId = data?.currentId ?? ''
+  if (sessions.length === 0) {
+    dshSessionsEl.innerHTML = '<div class="empty">暂无会话</div>'
+    return
+  }
+  dshSessionsEl.innerHTML = sessions.map((session) => {
+    const title = typeof session === 'string' ? session : String(session?.title ?? '')
+    const id = typeof session === 'string' ? '' : String(session?.id ?? '')
+    const active = id ? id === currentId : title === (data?.current ?? '')
+    return `<div class="dsh-session-row">
+      <button class="dsh-session${active ? ' active' : ''}" data-title="${escapeHtml(title)}">${escapeHtml(title)}</button>
+      ${id ? `<button class="dsh-session-x" data-archive-id="${escapeHtml(id)}" data-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
+    </div>`
+  }).join('')
+  for (const button of dshSessionsEl.querySelectorAll('.dsh-session')) {
+    button.addEventListener('click', async () => {
+      const result = await window.workbench.switchDshSession(button.dataset.title)
+      if (!result?.ok) await showAlert(result?.error ?? '切换会话失败', '切换失败')
+    })
+  }
+  for (const button of dshSessionsEl.querySelectorAll('[data-archive-id]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      if (button.dataset.archiveId === currentId) {
+        await showAlert('当前正在使用的会话不能删除，请先切换到其他会话。', '无法删除')
+        return
+      }
+      if (!(await showConfirm(`删除会话「${button.dataset.title}」？删除后会从列表中移除。`, { title: '删除会话', okText: '删除', danger: true }))) return
+      button.disabled = true
+      const result = await window.workbench.archiveDshSession(button.dataset.archiveId)
+      button.disabled = false
+      if (!result?.ok) await showAlert(result?.error ?? '删除失败', '删除失败')
+    })
+  }
+}
+
+newDshBtn.addEventListener('click', async () => {
+  const result = await window.workbench.newDshSession()
+  if (!result?.ok) await showAlert(result?.error ?? '新建会话失败', '新建失败')
+})
+const settingsBtn = document.getElementById('settings-btn')
+const settingsMenu = document.getElementById('settings-menu')
+function closeSettings() {
+  settingsMenu.hidden = true
+  settingsBtn.classList.remove('open')
+}
+settingsBtn.addEventListener('click', (event) => {
+  event.stopPropagation()
+  const open = settingsMenu.hidden
+  settingsMenu.hidden = !open
+  settingsBtn.classList.toggle('open', open)
+})
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.settings-wrap')) closeSettings()
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeSettings()
+})
+for (const button of document.querySelectorAll('[data-dsh-menu]')) {
+  button.addEventListener('click', async () => {
+    closeSettings()
+    const result = await window.workbench.dshMenu(button.dataset.dshMenu)
+    if (!result?.ok) await showAlert(result?.error ?? '打开面板失败', '打开失败')
+  })
+}
+for (const button of document.querySelectorAll('[data-more-action]')) {
+  button.addEventListener('click', async () => {
+    closeSettings()
+    const action = button.dataset.moreAction
+    if (action === 'models') {
+      const result = await window.workbench.openModelSettings()
+      if (!result?.ok) await showAlert(result?.error ?? '打开模型设置失败', '打开失败')
+      return
+    }
+    if (action === 'about') {
+      const info = await window.workbench.about()
+      if (!info?.ok) {
+        await showAlert(info?.error ?? '读取版本失败', '关于')
+        return
+      }
+      await showAlert(`Defo智能浏览器
+版本 ${info.version ?? '未知'}
+${info.developer ?? '览平科技工作室'}开发`, '关于')
+      return
+    }
+    if (action === 'check-update') {
+      const result = await window.workbench.checkUpdate()
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '检查更新失败', '检查更新')
+        return
+      }
+      if (result.hasUpdate) {
+        const notes = result.notes ? `
+${result.notes}` : ''
+        if (!result.url) {
+          await showAlert(`发现新版本 ${result.latest}
+当前版本 ${result.current}${notes}
+更新地址缺失`, '检查更新')
+          return
+        }
+        const confirmed = await showConfirm(`发现新版本 ${result.latest}
+当前版本 ${result.current}${notes}
+是否下载并安装？`, { title: '检查更新', okText: '下载并安装' })
+        if (!confirmed) return
+        setUpdatingStatus('正在下载更新…')
+        const installed = await window.workbench.installUpdate({ url: result.url, version: result.latest, sha256: result.sha256 })
+        if (!installed?.ok) {
+          setUpdatingStatus(hostStatusText)
+          await showAlert(installed?.error ?? '下载更新失败', '检查更新')
+        }
+      } else {
+        await showAlert(`当前版本 ${result.current}
+已是最新版本${result.local ? '（本地构建）' : ''}`, '检查更新')
+      }
+      return
+    }
+    const result = await window.workbench.dshMore(action)
+    if (!result?.ok) await showAlert(result?.error ?? '操作失败', '操作失败')
+  })
+}
+
+const SECTION_STATE_KEY = 'workbench.sectionState.v1'
+const sectionState = (() => {
+  try { return JSON.parse(localStorage.getItem(SECTION_STATE_KEY)) ?? {} } catch { return {} }
+})()
+for (const section of document.querySelectorAll('section[data-section]')) {
+  const id = section.dataset.section
+  if (sectionState[id] === false) section.classList.add('collapsed')
+  const head = section.querySelector('.section-head')
+  head?.addEventListener('click', (event) => {
+    if (event.target.closest('button')) return
+    section.classList.toggle('collapsed')
+    sectionState[id] = !section.classList.contains('collapsed')
+    try { localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(sectionState)) } catch {}
+  })
+}
+
+function renderHumans() {
+  if (humans.size === 0) {
+    humanSection.hidden = true
+    humansEl.innerHTML = ''
+    return
+  }
+  humanSection.hidden = false
+  humansEl.innerHTML = [...humans.values()].map(request => {
+    const rawUrl = String(request.url ?? '')
+    const displayUrl = rawUrl.length > 120 ? rawUrl.slice(0, 120) + '…' : rawUrl
+    return `<div class="human-request">
+    <div class="human-title">${escapeHtml(request.displayName ?? request.adapterId ?? '业务页面')} 需要人工</div>
+    <div class="human-reason">${escapeHtml(request.reason ?? '请在中间视图完成登录或验证。')}</div>
+    <div class="human-url">${escapeHtml(displayUrl)}</div>
+    <div class="human-actions">
+      <button data-action="takeover" data-task="${escapeHtml(request.taskKey ?? '')}">接管页面</button>
+      <button class="primary" data-action="done" data-id="${escapeHtml(request.id)}">我已完成，继续</button>
+    </div>
+  </div>`
+  }).join('')
+}
+
+humansEl.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-action]')
+  if (!button) return
+  if (button.dataset.action === 'takeover') {
+    window.workbench.takeover(button.dataset.task)
+    return
+  }
+  if (button.dataset.action === 'done') {
+    window.workbench.humanDone(button.dataset.id)
+    humans.delete(button.dataset.id)
+    renderHumans()
+  }
+})
+
+function attachResultActions() {
+  const clear = resultEl.querySelector('button[data-clear-result]')
+  clear?.addEventListener('click', async () => {
+    const result = await window.workbench.clearResult()
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '清空结果失败', '清空失败')
+      return
+    }
+    latestResult = null
+    renderResult()
+  })
+  for (const button of resultEl.querySelectorAll('button[data-format]')) {
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      try {
+        const outcome = await window.workbench.exportResult(button.dataset.format)
+        if (outcome?.ok) flashStatus('已导出：' + outcome.path, 5000)
+        else if (!outcome?.canceled) await showAlert(outcome?.error ?? '导出失败', '导出失败')
+      } catch (error) {
+        await showAlert(String(error), '导出失败')
+      } finally {
+        button.disabled = false
+      }
+    })
+  }
+}
+
+function cellText(value) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value.length > 160 ? value.slice(0, 160) + '…' : value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  try {
+    const text = JSON.stringify(value)
+    return text.length > 160 ? text.slice(0, 160) + '…' : text
+  } catch {
+    return String(value)
+  }
+}
+
+function renderResult() {
+  if (!latestResult) {
+    resultEl.innerHTML = '<div class="empty">暂无结果</div>'
+    resultCount.textContent = '0'
+    return
+  }
+  const rows = Array.isArray(latestResult.rows) ? latestResult.rows : []
+  const columns = Array.isArray(latestResult.columns) && latestResult.columns.length > 0
+    ? latestResult.columns
+    : Object.keys(rows[0] ?? {}).map(key => ({ key, label: key }))
+  resultCount.textContent = String(rows.length)
+  const header = columns.map(column => `<th title="${escapeHtml(column.label ?? column.key)}">${escapeHtml(column.label ?? column.key)}</th>`).join('')
+  const body = rows.map(row => '<tr>' + columns.map(column => {
+    const value = cellText(row?.[column.key])
+    return `<td title="${escapeHtml(value)}">${escapeHtml(value)}</td>`
+  }).join('') + '</tr>').join('')
+  resultEl.innerHTML = `<div class="result-card">
+    <div class="result-title">${escapeHtml(latestResult.title ?? latestResult.adapterId ?? '结果')}</div>
+    <div class="result-meta">${escapeHtml(latestResult.adapterId ?? '')} · ${rows.length} 行 · ${escapeHtml(timeOf(latestResult.capturedAt))}</div>
+    <div class="result-scroll"><table class="result-table"><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="result-actions">
+      <button data-format="csv">导出 CSV</button>
+      <button data-format="xlsx">导出 Excel</button>
+      <button data-clear-result="1">清空</button>
+    </div>
+  </div>`
+  attachResultActions()
+}
+
+function renderTrail() {
+  trailCount.textContent = String(trailEntries.length)
+  const clearTrail = document.getElementById('clear-trail')
+  if (clearTrail) clearTrail.hidden = trailEntries.length === 0
+  if (trailEntries.length === 0) {
+    trailEl.innerHTML = '<div class="empty">暂无轨迹</div>'
+    return
+  }
+  trailEl.innerHTML = trailEntries.map((item) => {
+    const entry = item.entry ?? {}
+    const action = entry.action ?? '动作'
+    const ok = entry.ok === false ? '（失败）' : ''
+    const params = entry.params && typeof entry.params === 'object'
+      ? Object.entries(entry.params).slice(0, 2).map(([key, value]) => `${key}=${String(value)}`).join(' ')
+      : ''
+    return `<div class="trail-item"><b>${escapeHtml(action)}</b>${escapeHtml(ok)} ${escapeHtml(params)}<span class="time">${escapeHtml(timeOf(entry.at))}</span></div>`
+  }).join('')
+}
+
+window.workbench.onTasks((tasks) => {
+  renderTasks(tasks)
+  renderHumanTabs()
+})
+newHumanBtn.addEventListener('click', () => window.workbench.newHumanTab())
+window.workbench.onResult((result) => {
+  latestResult = result
+  renderResult()
+})
+window.workbench.onHuman((request) => {
+  if (!request?.id) return
+  humanSection.hidden = false
+  humanSection.classList.remove('collapsed')
+  humans.set(request.id, request)
+  renderHumans()
+})
+window.workbench.onHumanResolved(({ id }) => {
+  humans.delete(id)
+  renderHumans()
+})
+window.workbench.onDshSessions((data) => {
+  renderDshSessions(data)
+})
+window.workbench.onConfirmDeleteSession(async ({ id, title } = {}) => {
+  if (!id) return
+  if (!(await showConfirm(`删除会话「${title || '新会话'}」？删除后会从列表中移除。`, { title: '删除会话', okText: '删除', danger: true }))) return
+  const result = await window.workbench.archiveDshSession(id)
+  if (!result?.ok) await showAlert(result?.error ?? '删除失败', '删除失败')
+})
+document.getElementById('clear-trail')?.addEventListener('click', () => {
+  trailEntries = []
+  renderTrail()
+})
+window.workbench.onTrail((item) => {
+  trailEntries.unshift(item)
+  if (trailEntries.length > 40) trailEntries.length = 40
+  renderTrail()
+})
+window.workbench.onUpdateProgress((progress) => {
+  if (progress?.phase === 'downloading') {
+    setUpdatingStatus(progress.percent === undefined ? '正在下载更新…' : `正在下载更新 ${progress.percent}%`)
+  } else if (progress?.phase === 'installing') {
+    setUpdatingStatus('正在启动安装程序…')
+  } else if (progress?.phase === 'error') {
+    statusText.textContent = hostStatusText
+  }
+})
+window.workbench.onStatus((status) => {
+  const phase = status?.phase ?? 'starting'
+  hostStatusText = status?.text ?? phase
+  if (statusFlashTimer === undefined) statusText.textContent = hostStatusText
+  dot.className = 'dot' + (phase === 'ready' ? ' ok' : phase === 'error' ? ' bad' : '')
+})
+
+renderTasks([])
+renderHumanTabs()
+renderResult()
+renderHumans()
+renderTrail()
+updateScrollHint()

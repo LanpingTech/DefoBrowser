@@ -1,0 +1,4 @@
+# Optional business bundle: remove this directory and the platform still boots.
+- insert:
+    - id: 1688-adapter
+      name: 1688-adapter

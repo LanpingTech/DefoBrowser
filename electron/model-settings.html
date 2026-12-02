@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>模型设置</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #f7f8fa;
+    --panel-2: #eef1f5;
+    --line: #e3e8ef;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --accent: #2f6fdf;
+    --ok: #1f9d55;
+    --warn: #b7791f;
+    --bad: #d64545;
+  }
+  * { box-sizing: border-box; }
+  html { scrollbar-gutter: stable; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  .page { max-width: none; padding: 10px 20px 16px; }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 6px 0 12px;
+    border-bottom: 1px solid var(--line); -webkit-app-region: drag;
+    position: sticky; top: 0; z-index: 10; background: #fff;
+  }
+  header .titles { flex: 1; min-width: 0; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .icon-button {
+    width: 28px; height: 28px; flex: none; border: none; border-radius: 6px;
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1;
+    -webkit-app-region: no-drag;
+  }
+  .icon-button:hover { background: var(--panel-2); color: var(--text); }
+  section { margin-top: 14px; }
+  h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--muted); text-transform: uppercase; }
+  .provider-list { display: flex; flex-direction: column; gap: 8px; }
+  .empty { padding: 14px; border: 1px dashed var(--line); border-radius: 9px; color: var(--muted); font-size: 12px; text-align: center; }
+  .provider {
+    border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 11px 12px;
+    display: flex; align-items: flex-start; gap: 10px;
+  }
+  .provider .body { flex: 1; min-width: 0; }
+  .provider .name { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .provider .route { color: var(--muted); font-size: 11px; font-family: Consolas, "Courier New", monospace; }
+  .provider .meta { margin-top: 3px; color: var(--muted); font-size: 11.5px; word-break: break-all; }
+  .chips { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .chip {
+    padding: 2px 7px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line);
+    font-family: Consolas, "Courier New", monospace; font-size: 10.5px; color: var(--text);
+  }
+  .badge {
+    padding: 1px 7px; border-radius: 999px; font-size: 10.5px; border: 1px solid transparent; white-space: nowrap;
+  }
+  .badge.ok { color: var(--ok); background: #eef9f2; border-color: #cdebd9; }
+  .badge.warn { color: var(--warn); background: #fdf7ea; border-color: #f0e2bf; }
+  .delete {
+    flex: none; align-self: center; border: 1px solid var(--line); background: #fff; color: var(--bad);
+    border-radius: 7px; padding: 5px 9px; font-size: 11.5px; cursor: pointer;
+  }
+  .delete:hover { background: #fdf0f0; border-color: #f2c9c9; }
+  .delete.confirming { background: var(--bad); border-color: var(--bad); color: #fff; }
+
+  .form { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--panel); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 12px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field.full { grid-column: 1 / -1; }
+  label { font-size: 11.5px; color: var(--muted); }
+  label .optional { color: #9aa3af; }
+  input, select {
+    width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px;
+    background: #fff; color: var(--text); font: inherit; font-size: 12.5px; outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(47, 111, 223, .12); }
+  input::placeholder { color: #a3abb6; }
+  .hint { font-size: 11px; color: var(--muted); }
+  .hint.error { color: var(--bad); }
+  .key-row { display: flex; gap: 6px; }
+  .key-row input { flex: 1; min-width: 0; }
+  .key-row button {
+    flex: none; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px;
+    background: #fff; color: var(--muted); font-size: 11.5px; cursor: pointer;
+  }
+  .key-row button:hover { background: var(--panel-2); color: var(--text); }
+
+  .models { display: flex; flex-direction: column; gap: 7px; }
+  .model-row { display: grid; grid-template-columns: 1.2fr 1fr 28px; gap: 7px; align-items: center; }
+  .model-row input { height: 30px; }
+  .model-remove {
+    width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 7px; background: #fff;
+    color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1;
+  }
+  .model-remove:hover { color: var(--bad); border-color: #f2c9c9; background: #fdf0f0; }
+  .add-model {
+    align-self: flex-start; margin-top: 2px; height: 28px; padding: 0 10px; border: 1px dashed var(--line);
+    border-radius: 7px; background: #fff; color: var(--accent); font-size: 11.5px; cursor: pointer;
+  }
+  .add-model:hover { background: #f4f8ff; border-color: #b9cff5; }
+
+  .actions { margin-top: 14px; display: flex; align-items: center; gap: 10px; }
+  .save {
+    height: 34px; padding: 0 18px; border: 1px solid var(--accent); border-radius: 8px;
+    background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .save:hover { background: #275fbf; }
+  .save:disabled { opacity: .55; cursor: default; }
+  .status { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); word-break: break-word; }
+  .status.ok { color: var(--ok); }
+  .status.error { color: var(--bad); }
+  @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="titles">
+      <h1>模型设置</h1>
+    </div>
+    <button class="icon-button" id="close" title="关闭" aria-label="关闭">×</button>
+  </header>
+
+  <section>
+    <h2>已添加的提供商</h2>
+    <div class="provider-list" id="providers">
+      <div class="empty">正在读取…</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>添加提供商</h2>
+    <form class="form" id="form" novalidate>
+      <div class="grid">
+        <div class="field full">
+          <label for="displayName">显示名称 <span class="optional">（可选）</span></label>
+          <input id="displayName" autocomplete="off" placeholder="例如：我的网关">
+        </div>
+        <div class="field">
+          <label for="route">路由 ID</label>
+          <input id="route" autocomplete="off" spellcheck="false" placeholder="my-gateway">
+          <div class="hint" id="routeHint"></div>
+        </div>
+        <div class="field">
+          <label for="protocol">API 协议</label>
+          <select id="protocol"></select>
+        </div>
+        <div class="field full">
+          <label for="baseURL">Base URL</label>
+          <input id="baseURL" autocomplete="off" spellcheck="false" placeholder="https://api.example.com/v1">
+        </div>
+        <div class="field full">
+          <label for="apiKey">API Key <span class="optional">（可选）</span></label>
+          <div class="key-row">
+            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
+            <button type="button" id="toggleKey">显示</button>
+          </div>
+        </div>
+        <div class="field full">
+          <label>模型</label>
+          <div class="models" id="models"></div>
+          <button type="button" class="add-model" id="addModel">+ 添加模型</button>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit" class="save" id="save">保存提供商</button>
+        <div class="status" id="status"></div>
+      </div>
+    </form>
+  </section>
+
+</div>
+<script>
+(() => {
+  const api = window.modelSettings
+  const protocolLabels = {
+    'openai-completions': 'OpenAI 兼容（Chat Completions）',
+    'openai-responses': 'OpenAI Responses',
+    'anthropic-messages': 'Anthropic Messages',
+    'google-generative-ai': 'Google Generative AI',
+  }
+  const els = {
+    providers: document.getElementById('providers'),
+    form: document.getElementById('form'),
+    displayName: document.getElementById('displayName'),
+    route: document.getElementById('route'),
+    routeHint: document.getElementById('routeHint'),
+    protocol: document.getElementById('protocol'),
+    baseURL: document.getElementById('baseURL'),
+    apiKey: document.getElementById('apiKey'),
+    toggleKey: document.getElementById('toggleKey'),
+    models: document.getElementById('models'),
+    addModel: document.getElementById('addModel'),
+    save: document.getElementById('save'),
+    status: document.getElementById('status'),
+    close: document.getElementById('close'),
+  }
+  let state = { providers: [], revision: undefined, writable: true }
+  let busy = false
+
+  const cleanText = value => String(value ?? '')
+    .replace(/dsh-workbench/gi, '应用')
+    .replace(/dsh/gi, '服务')
+    .replace(/electron/gi, '应用')
+
+  const setStatus = (text, kind = '') => {
+    els.status.textContent = cleanText(text)
+    els.status.className = `status${kind ? ` ${kind}` : ''}`
+  }
+
+  const addModelRow = (value = {}, focus = false) => {
+    const row = document.createElement('div')
+    row.className = 'model-row'
+    const id = document.createElement('input')
+    id.placeholder = '模型 ID，例如 gpt-4o'
+    id.autocomplete = 'off'
+    id.spellcheck = false
+    id.value = value.id || ''
+    const name = document.createElement('input')
+    name.placeholder = '显示名称（可选）'
+    name.autocomplete = 'off'
+    name.value = value.name || ''
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'model-remove'
+    remove.title = '移除'
+    remove.textContent = '×'
+    remove.addEventListener('click', () => {
+      row.remove()
+      if (els.models.children.length === 0) addModelRow()
+    })
+    row.append(id, name, remove)
+    els.models.append(row)
+    if (focus) id.focus()
+  }
+
+  const collectModels = () => [...els.models.querySelectorAll('.model-row')].map(row => {
+    const [id, name] = row.querySelectorAll('input')
+    return { id: id.value.trim(), name: name.value.trim() }
+  }).filter(model => model.id || model.name)
+
+  const protocolLabel = (api) => protocolLabels[api] || api
+
+  const renderProviders = () => {
+    els.providers.textContent = ''
+    if (!state.providers.length) {
+      const empty = document.createElement('div')
+      empty.className = 'empty'
+      empty.textContent = '暂无提供商'
+      els.providers.append(empty)
+      return
+    }
+    for (const provider of state.providers) {
+      const card = document.createElement('div')
+      card.className = 'provider'
+
+      const body = document.createElement('div')
+      body.className = 'body'
+
+      const name = document.createElement('div')
+      name.className = 'name'
+      const title = document.createElement('span')
+      title.textContent = provider.displayName || provider.route
+      name.append(title)
+      if (provider.displayName) {
+        const route = document.createElement('span')
+        route.className = 'route'
+        route.textContent = provider.route
+        name.append(route)
+      }
+
+      const keyBadge = document.createElement('span')
+      keyBadge.className = `badge ${provider.keyConfigured ? 'ok' : 'warn'}`
+      keyBadge.textContent = provider.keyConfigured ? '密钥已配置' : '无密钥'
+      name.append(keyBadge)
+
+      const meta = document.createElement('div')
+      meta.className = 'meta'
+      meta.textContent = `${protocolLabel(provider.api)} · ${provider.baseURL || '未填写 Base URL'}`
+
+      const chips = document.createElement('div')
+      chips.className = 'chips'
+      if (provider.models.length === 0) {
+        const chip = document.createElement('span')
+        chip.className = 'chip'
+        chip.textContent = '未声明模型'
+        chips.append(chip)
+      }
+      for (const model of provider.models) {
+        const chip = document.createElement('span')
+        chip.className = 'chip'
+        chip.textContent = model.id
+        chip.title = model.name || model.id
+        chips.append(chip)
+      }
+
+      body.append(name, meta, chips)
+
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.className = 'delete'
+      remove.textContent = '删除'
+      let confirmTimer
+      remove.addEventListener('click', async () => {
+        if (busy) return
+        if (!remove.classList.contains('confirming')) {
+          remove.classList.add('confirming')
+          remove.textContent = '确认删除'
+          confirmTimer = setTimeout(() => {
+            remove.classList.remove('confirming')
+            remove.textContent = '删除'
+          }, 3000)
+          return
+        }
+        clearTimeout(confirmTimer)
+        busy = true
+        remove.disabled = true
+        setStatus(`正在删除 ${provider.route}…`)
+        const result = await api.remove(provider.route)
+        busy = false
+        if (result?.ok) {
+          applyState(result)
+          setStatus(`已删除 ${provider.route}`, 'ok')
+        } else {
+          remove.disabled = false
+          remove.classList.remove('confirming')
+          remove.textContent = '删除'
+          setStatus(result?.error || '删除失败', 'error')
+        }
+      })
+
+      card.append(body, remove)
+      els.providers.append(card)
+    }
+  }
+
+  const applyState = (next) => {
+    state = {
+      providers: Array.isArray(next.providers) ? next.providers : [],
+      revision: next.revision,
+      writable: next.writable !== false,
+    }
+    els.save.disabled = busy || !state.writable
+    renderProviders()
+  }
+
+  const load = async () => {
+    els.providers.textContent = ''
+    const empty = document.createElement('div')
+    empty.className = 'empty'
+    empty.textContent = '正在读取…'
+    els.providers.append(empty)
+    const result = await api.load()
+    if (!result?.ok) {
+      els.providers.textContent = ''
+      const error = document.createElement('div')
+      error.className = 'empty'
+      error.textContent = cleanText(result?.error || '读取模型设置失败')
+      els.providers.append(error)
+      setStatus(result?.error || '读取模型设置失败', 'error')
+      return
+    }
+    applyState(result)
+    if (result.protocols?.length) {
+      els.protocol.options.length = 0
+      for (const protocol of result.protocols) {
+        const option = document.createElement('option')
+        option.value = protocol
+        option.textContent = protocolLabel(protocol)
+        els.protocol.append(option)
+      }
+    }
+    if (!state.writable) setStatus('当前配置为只读，无法保存', 'error')
+  }
+
+  els.addModel.addEventListener('click', () => addModelRow({}, true))
+
+  els.toggleKey.addEventListener('click', () => {
+    const visible = els.apiKey.type === 'text'
+    els.apiKey.type = visible ? 'password' : 'text'
+    els.toggleKey.textContent = visible ? '显示' : '隐藏'
+  })
+
+  els.close.addEventListener('click', () => api.close())
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') api.close()
+  })
+
+  els.route.addEventListener('input', () => {
+    const value = els.route.value.trim()
+    const existing = state.providers.some(provider => provider.route === value)
+    els.routeHint.textContent = existing ? '将更新已有提供商' : ''
+    els.routeHint.classList.remove('error')
+  })
+
+  els.form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (busy) return
+    const payload = {
+      route: els.route.value.trim(),
+      displayName: els.displayName.value.trim(),
+      api: els.protocol.value,
+      baseURL: els.baseURL.value.trim(),
+      apiKey: els.apiKey.value.trim(),
+      models: collectModels(),
+      revision: state.revision,
+    }
+    if (!payload.route) return setStatus('请填写路由 ID', 'error')
+    if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(payload.route)) {
+      return setStatus('路由 ID 只能用小写字母、数字和中划线，且必须以字母开头', 'error')
+    }
+    if (payload.api === 'google-generative-ai' && !payload.apiKey) {
+      const existing = state.providers.find(provider => provider.route === payload.route)
+      if (!existing?.keyConfigured) return setStatus('Google Generative AI 协议必须填写 API Key', 'error')
+    }
+    if (!payload.baseURL) return setStatus('请填写 Base URL', 'error')
+    try {
+      const parsed = new URL(payload.baseURL)
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('scheme')
+    } catch {
+      return setStatus('Base URL 必须以 http:// 或 https:// 开头', 'error')
+    }
+    if (payload.models.length === 0) return setStatus('请至少填写一个模型 ID', 'error')
+    if (payload.models.some(model => !model.id)) return setStatus('每个模型都要填写模型 ID', 'error')
+    busy = true
+    els.save.disabled = true
+    setStatus('正在保存…')
+    const result = await api.save(payload)
+    busy = false
+    els.save.disabled = !state.writable
+    if (!result?.ok) {
+      if (result?.saved) await load()
+      setStatus(result?.error || '保存失败', 'error')
+      return
+    }
+    applyState(result)
+    els.displayName.value = ''
+    els.route.value = ''
+    els.baseURL.value = ''
+    els.apiKey.value = ''
+    els.models.textContent = ''
+    addModelRow()
+    setStatus('已保存', 'ok')
+  })
+
+  addModelRow()
+  load()
+  window.scrollTo(0, 0)
+})()
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Optional business bundle: remove this overlay (or the plugin package) and the
+# platform still boots; only the example_extract tool disappears.
+- insert:
+    - id: example-adapter
+      name: example-adapter

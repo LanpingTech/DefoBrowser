@@ -1,0 +1,95 @@
+{
+  "name": "dsh-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Single-window agent browser workbench on DeepSeek Harness (stage 1 spike)",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "setup": "node scripts/setup-profile.mjs",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis-plugin-group": "^1.1.0",
+    "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-anonymous-user-id": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-attachment": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-bash-local": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-error": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-jobs": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm-deepseek": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-ptc-runtime": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-sandbox": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-scope": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-sdk-protocol": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-persistence": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-query": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-telemetry": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-title-llm": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-shell": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-spill": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-workspace-path": "^0.2.2-rc.5",
+    "@deepseek-ai/dsh-workflow": "^0.2.2-rc.5",
+    "dsh-browser-plus": "0.5.2",
+    "iconv-lite": "^0.7.3",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "electron": "44.11.5",
+    "electron-builder": "26.0.12",
+    "resedit": "3.1.1"
+  },
+  "defo": {
+    "updateUrl": ""
+  },
+  "build": {
+    "appId": "com.defo.browser",
+    "productName": "Defo智能浏览器",
+    "asar": false,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "electron/**/*",
+      "platform/**/*",
+      "adapters/**/*",
+      "patch/**/*",
+      "assets/defo-icon.png",
+      "assets/defo.ico",
+      "scripts/setup.mjs",
+      "package.json",
+      "!**/*.map"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/defo.ico",
+      "artifactName": "Defo-Setup-${version}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Defo智能浏览器",
+      "installerIcon": "assets/defo.ico",
+      "uninstallerIcon": "assets/defo.ico"
+    },
+    "afterPack": "scripts/patch-exe-resources.cjs"
+  },
+  "author": "览平科技工作室"
+}

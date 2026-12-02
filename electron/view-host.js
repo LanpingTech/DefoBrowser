@@ -1,0 +1,555 @@
+import { randomUUID } from 'node:crypto'
+import { WebContentsView } from 'electron'
+import { DEFO_MARK_DATA_URL } from './defo-mark-data.js'
+
+const MAX_CONSOLE = 200
+const MAX_NETWORK = 200
+const MAX_TRAIL = 100
+
+function nowIso() {
+  return new Date().toISOString()
+}
+
+function textOfConsoleArg(arg) {
+  if (arg === undefined || arg === null) return ''
+  if ('value' in arg) return String(arg.value)
+  if ('description' in arg) return String(arg.description)
+  return String(arg.type ?? '')
+}
+
+/**
+ * The Electron-main half of dsh-browser-plus's ElectronBrowserViewHost.
+ * It owns real WebContentsView objects and speaks CDP through webContents.debugger.
+ */
+export class WorkbenchViewHost {
+  constructor({ window, getCenterBounds, onTasks, onTrail, onAddress, onViewAdded }) {
+    this.window = window
+    this.getCenterBounds = getCenterBounds
+    this.onTasks = onTasks
+    this.onTrail = onTrail
+    this.onAddress = onAddress
+    this.onViewAdded = onViewAdded
+    this.views = new Map()
+    this.taskStates = new Map()
+    this.visibleTaskKey = undefined
+    this.activeViewByTask = new Map()
+    this.sequence = 0
+    this.humanSeq = 0
+  }
+
+  layout() {
+    const bounds = this.getCenterBounds()
+    for (const record of this.views.values()) {
+      record.view.setBounds(bounds)
+    }
+  }
+
+  ensureTask(key, label = '', kind = 'agent') {
+    let state = this.taskStates.get(key)
+    if (!state) {
+      state = {
+        key,
+        label,
+        kind,
+        status: 'idle',
+        control: kind === 'human' ? 'human' : 'agent',
+        updatedAt: Date.now(),
+        latestAction: undefined,
+        error: undefined,
+        todos: [],
+      }
+      this.taskStates.set(key, state)
+    } else {
+      if (kind === 'human') state.kind = 'human'
+      if (label && state.label !== label) {
+        state.label = label
+        state.updatedAt = Date.now()
+      }
+    }
+    return state
+  }
+
+  taskInfo(key) {
+    const state = this.ensureTask(key)
+    const activeId = this.activeViewByTask.get(key)
+    const record = activeId !== undefined
+      ? this.views.get(activeId)
+      : [...this.views.values()].find(item => item.key === key)
+    return {
+      key,
+      label: state.label ?? '',
+      kind: state.kind ?? 'agent',
+      active: key === this.visibleTaskKey,
+      tabs: [...this.views.values()].filter(item => item.key === key).length,
+      status: state.status,
+      control: state.control,
+      ...(record?.url && !/^(about:blank|data:)/i.test(record.url) ? { url: record.url } : {}),
+      ...(state.latestAction !== undefined ? { latestAction: state.latestAction } : {}),
+      updatedAt: state.updatedAt,
+      ...(state.error !== undefined ? { error: state.error } : {}),
+    }
+  }
+
+  publishTasks() {
+    const tasks = [...this.taskStates.keys()].map(key => this.taskInfo(key))
+    this.onTasks?.(tasks)
+  }
+
+  showById(id) {
+    const record = this.views.get(id)
+    if (!record) return
+    for (const [otherId, other] of this.views) {
+      other.view.setVisible(otherId === id)
+    }
+    this.visibleTaskKey = record.key
+    this.activeViewByTask.set(record.key, id)
+    this.publishTasks()
+    this.sendAddress()
+  }
+
+  setVisibleTask(key) {
+    const id = this.activeViewByTask.get(key)
+    if (id !== undefined) this.showById(id)
+  }
+
+  createView(id, key = 'default', label = '', options = {}) {
+    if (!id || typeof id !== 'string') throw new Error('createView: id must be a non-empty string')
+    const separator = key.indexOf('::')
+    const profileKey = separator > 0 ? key.slice(0, separator) : 'default'
+    const partition = `persist:workbench-${profileKey.replace(/[^A-Za-z0-9_-]/g, '-')}`
+    const kind = options.kind === 'human' ? 'human' : 'agent'
+    this.ensureTask(key, label, kind)
+    const view = new WebContentsView({
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        partition,
+        backgroundThrottling: false,
+      },
+    })
+    view.setBackgroundColor('#ffffff')
+    view.setVisible(false)
+    view.setBounds(this.getCenterBounds())
+    this.window.contentView.addChildView(view)
+    this.onViewAdded?.()
+
+    const record = {
+      id,
+      key,
+      profileKey,
+      kind,
+      label,
+      url: '',
+      view,
+      console: [],
+      network: [],
+      dialog: null,
+      dialogPolicy: { behavior: 'accept' },
+    }
+    this.views.set(id, record)
+    this.activeViewByTask.set(key, id)
+    this.attachDebugger(record)
+    this.watchNavigation(record)
+    if (this.visibleTaskKey === undefined || this.visibleTaskKey === key) {
+      this.visibleTaskKey = key
+      this.showById(id)
+    } else {
+      this.publishTasks()
+    }
+    this.sendAddress()
+    return { id }
+  }
+
+  attachDebugger(record) {
+    const { view } = record
+    try {
+      view.webContents.debugger.attach('1.3')
+    } catch (error) {
+      if (!String(error).includes('already attached')) {
+        record.console.push({ level: 'error', text: `debugger.attach: ${String(error)}`, at: nowIso() })
+      }
+    }
+    const debuggerApi = view.webContents.debugger
+    debuggerApi.on('message', (_event, method, params) => {
+      this.onDebuggerMessage(record, method, params)
+    })
+    for (const domain of ['Page.enable', 'Runtime.enable', 'Network.enable']) {
+      debuggerApi.sendCommand(domain).catch(() => {})
+    }
+  }
+
+  onDebuggerMessage(record, method, params) {
+    if (method === 'Runtime.consoleAPICalled') {
+      const text = (params.args ?? []).map(textOfConsoleArg).join(' ')
+      record.console.push({ level: params.type ?? 'log', text, at: nowIso() })
+      if (record.console.length > MAX_CONSOLE) record.console.splice(0, record.console.length - MAX_CONSOLE)
+      return
+    }
+    if (method === 'Runtime.exceptionThrown') {
+      const detail = params.exceptionDetails ?? {}
+      const text = detail.exception?.description ?? detail.text ?? 'uncaught exception'
+      record.console.push({ level: 'error', text: String(text), at: nowIso() })
+      if (record.console.length > MAX_CONSOLE) record.console.splice(0, record.console.length - MAX_CONSOLE)
+      return
+    }
+    if (method === 'Network.responseReceived') {
+      const response = params.response ?? {}
+      record.network.push({
+        method: '',
+        url: String(response.url ?? ''),
+        status: typeof response.status === 'number' ? response.status : undefined,
+        mime: String(response.mimeType ?? ''),
+        kind: String(params.type ?? ''),
+        at: nowIso(),
+      })
+      if (record.network.length > MAX_NETWORK) record.network.splice(0, record.network.length - MAX_NETWORK)
+      return
+    }
+    if (method === 'Page.javascriptDialogOpening') {
+      record.dialog = {
+        type: String(params.type ?? ''),
+        message: String(params.message ?? ''),
+        ...(typeof params.defaultPrompt === 'string' ? { prompt: params.defaultPrompt } : {}),
+      }
+      const policy = record.dialogPolicy ?? { behavior: 'accept' }
+      record.view.webContents.debugger.sendCommand('Page.handleJavaScriptDialog', {
+        accept: policy.behavior !== 'dismiss',
+        ...(policy.promptText !== undefined ? { promptText: policy.promptText } : {}),
+      }).catch(() => {})
+    }
+  }
+
+  watchNavigation(record) {
+    const contents = record.view.webContents
+    contents.setWindowOpenHandler(({ url }) => {
+      if (/^https?:\/\//i.test(url)) {
+        void contents.loadURL(url).catch(() => {})
+      }
+      return { action: 'deny' }
+    })
+    contents.on('will-navigate', (event, url) => {
+      if (!/^(https?|about|data):/i.test(url)) event.preventDefault()
+    })
+    const updateAddress = () => {
+      record.url = contents.getURL()
+      this.publishTasks()
+      if (this.activeRecord() === record) this.sendAddress()
+    }
+    contents.on('did-navigate', updateAddress)
+    contents.on('did-navigate-in-page', updateAddress)
+    contents.on('did-start-loading', updateAddress)
+    contents.on('did-stop-loading', updateAddress)
+    contents.on('page-title-updated', (_event, title) => {
+      const text = String(title ?? '').trim()
+      if (!text) return
+      const state = this.ensureTask(record.key)
+      if (state.kind === 'human' || !state.label || state.label.startsWith('session-')) {
+        state.label = text
+        state.updatedAt = Date.now()
+        this.publishTasks()
+      }
+      updateAddress()
+    })
+  }
+
+  destroyView(id) {
+    const record = this.views.get(id)
+    if (!record) return
+    this.views.delete(id)
+    try {
+      this.window.contentView.removeChildView(record.view)
+    } catch {}
+    try {
+      if (record.view.webContents.debugger.isAttached()) record.view.webContents.debugger.detach()
+    } catch {}
+    try {
+      record.view.webContents.close()
+    } catch {}
+    if (this.activeViewByTask.get(record.key) === id) {
+      const next = [...this.views.values()].find(item => item.key === record.key)
+      if (next) this.activeViewByTask.set(record.key, next.id)
+      else this.activeViewByTask.delete(record.key)
+    }
+    if (this.visibleTaskKey === record.key && !this.activeViewByTask.has(record.key)) {
+      const nextKey = [...this.views.values()][0]?.key
+      this.visibleTaskKey = nextKey
+      if (nextKey !== undefined) this.setVisibleTask(nextKey)
+    }
+    this.publishTasks()
+    this.sendAddress()
+  }
+
+  closeHumanTask(key) {
+    if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的浏览标签' }
+    const records = [...this.views.values()].filter(record => record.key === key && record.kind === 'human')
+    if (records.length === 0 && !this.taskStates.has(key)) return { ok: false, error: '浏览标签不存在' }
+    for (const record of records) this.destroyView(record.id)
+    this.taskStates.delete(key)
+    const nextHuman = [...this.views.values()].find(record => record.kind === 'human')
+    if (nextHuman) this.setVisibleTask(nextHuman.key)
+    this.publishTasks()
+    this.sendAddress()
+    return { ok: true }
+  }
+
+  dismissTask(key) {
+    if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
+    const state = this.taskStates.get(key)
+    if (!state || state.kind === 'human') return { ok: false, error: '任务不存在' }
+    if (['running', 'pending', 'queued', 'waiting-user'].includes(state.status)) {
+      return { ok: false, error: '任务仍在执行，暂不能关闭' }
+    }
+    const ids = [...this.views.entries()].filter(([, record]) => record.key === key).map(([id]) => id)
+    for (const id of ids) this.destroyView(id)
+    this.taskStates.delete(key)
+    this.publishTasks()
+    this.sendAddress()
+    return { ok: true }
+  }
+
+  activeRecord() {
+    if (this.visibleTaskKey !== undefined) {
+      const id = this.activeViewByTask.get(this.visibleTaskKey)
+      const record = id !== undefined ? this.views.get(id) : undefined
+      if (record) return record
+    }
+    const human = [...this.views.values()].find(record => record.kind === 'human')
+    return human ?? [...this.views.values()][0]
+  }
+
+  addressState() {
+    const record = this.activeRecord()
+    if (!record) return { url: '', title: '', canGoBack: false, canGoForward: false, loading: false }
+    const contents = record.view.webContents
+    let canGoBack = false
+    let canGoForward = false
+    try {
+      canGoBack = contents.navigationHistory.canGoBack()
+      canGoForward = contents.navigationHistory.canGoForward()
+    } catch {}
+    const rawUrl = contents.getURL() || record.url || ''
+    const url = /^(about:blank|data:)/i.test(rawUrl) ? '' : rawUrl
+    return {
+      url,
+      title: contents.getTitle() || record.label || '',
+      canGoBack,
+      canGoForward,
+      loading: contents.isLoading(),
+    }
+  }
+
+  sendAddress() {
+    this.onAddress?.(this.addressState())
+  }
+
+  normalizeAddress(value) {
+    const text = String(value ?? '').trim()
+    if (text === '') return undefined
+    if (/^https?:\/\//i.test(text)) return text
+    if (/^[a-z][a-z0-9+.-]*:/i.test(text)) return undefined
+    if (/^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)/i.test(text)) return `http://${text}`
+    if (/^[\w-]+(\.[\w-]+)+([/:?#]|$)/.test(text)) return `https://${text}`
+    return undefined
+  }
+
+  async navigateActive(value) {
+    const url = this.normalizeAddress(value)
+    if (url === undefined) return { ok: false, error: '请输入有效的 http/https 网址' }
+    let record = this.activeRecord()
+    if (!record) {
+      const id = this.createHumanTab()
+      record = this.views.get(id)
+    }
+    if (!record) return { ok: false, error: '没有可用的浏览视图' }
+    this.showById(record.id)
+    try {
+      await record.view.webContents.loadURL(url)
+      return { ok: true, url }
+    } catch (error) {
+      return { ok: false, error: String(error) }
+    }
+  }
+
+  createHumanTab(options = {}) {
+    if (options.reuseAny !== false) {
+      const existing = [...this.views.values()].find(record => record.kind === 'human')
+      if (existing) {
+        this.showById(existing.id)
+        return existing.id
+      }
+    }
+    const seq = ++this.humanSeq
+    const id = `human:${randomUUID()}`
+    this.createView(id, `human-${seq}`, '我的浏览', { kind: 'human' })
+    this.loadStartPage(id)
+    this.showById(id)
+    return id
+  }
+
+  loadStartPage(id) {
+    const record = this.views.get(id)
+    if (!record) return
+    const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#ffffff;color:#1f2937;font:14px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;display:grid;place-items:center;height:100vh">
+      <div style="text-align:center;max-width:520px;padding:24px">
+        <img src="${DEFO_MARK_DATA_URL}" alt="" style="width:48px;height:48px;border-radius:14px;display:block;margin:0 auto 16px">
+        <div style="font-size:20px;font-weight:650;margin-bottom:8px">输入网址开始浏览</div>
+      </div></body>`
+    record.view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {})
+  }
+
+  back() {
+    const record = this.activeRecord()
+    try {
+      if (record?.view.webContents.navigationHistory.canGoBack()) record.view.webContents.navigationHistory.goBack()
+    } catch {}
+  }
+
+  forward() {
+    const record = this.activeRecord()
+    try {
+      if (record?.view.webContents.navigationHistory.canGoForward()) record.view.webContents.navigationHistory.goForward()
+    } catch {}
+  }
+
+  reload() {
+    try { this.activeRecord()?.view.webContents.reload() } catch {}
+  }
+
+  stop() {
+    try { this.activeRecord()?.view.webContents.stop() } catch {}
+  }
+
+  async sendCommand(id, method, params = {}) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const debuggerApi = record.view.webContents.debugger
+    if (!debuggerApi.isAttached()) {
+      throw new Error(`view ${id} debugger is not attached`)
+    }
+    return await debuggerApi.sendCommand(method, params)
+  }
+
+  async capture(id) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const image = await record.view.webContents.capturePage()
+    const size = image.getSize()
+    return { base64: image.toPNG().toString('base64'), width: size.width, height: size.height }
+  }
+
+  async printToPdf(id, options = {}) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const data = await record.view.webContents.printToPDF(options)
+    return { base64: Buffer.from(data).toString('base64') }
+  }
+
+  clearDialog(id) {
+    const record = this.views.get(id)
+    if (!record) return null
+    const dialog = record.dialog
+    record.dialog = null
+    return dialog
+  }
+
+  setDialogPolicy(id, policy) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    record.dialogPolicy = {
+      behavior: policy?.behavior === 'dismiss' ? 'dismiss' : 'accept',
+      ...(typeof policy?.promptText === 'string' ? { promptText: policy.promptText } : {}),
+    }
+    return record.dialog
+  }
+
+  readConsole(id, clear = false) {
+    const record = this.views.get(id)
+    if (!record) return []
+    const messages = [...record.console]
+    if (clear) record.console.length = 0
+    return messages
+  }
+
+  readNetwork(id, clear = false) {
+    const record = this.views.get(id)
+    if (!record) return []
+    const requests = [...record.network]
+    if (clear) record.network.length = 0
+    return requests
+  }
+
+  async clearCookies(id, filter = {}) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const session = record.view.webContents.session
+    const query = filter.all === true ? {} : {
+      ...(typeof filter.domain === 'string' ? { domain: filter.domain } : {}),
+      ...(typeof filter.name === 'string' ? { name: filter.name } : {}),
+    }
+    const cookies = await session.cookies.get(query)
+    const names = []
+    for (const cookie of cookies) {
+      const domain = cookie.domain?.startsWith('.') ? cookie.domain.slice(1) : cookie.domain
+      const url = `${cookie.secure ? 'https' : 'http'}://${domain}${cookie.path ?? '/'}`
+      await session.cookies.remove(url, cookie.name)
+      names.push(cookie.name)
+    }
+    return { removed: names.length, names }
+  }
+
+  setLabel(id, label) {
+    const record = this.views.get(id)
+    if (!record) return
+    record.label = typeof label === 'string' ? label : ''
+    const state = this.ensureTask(record.key)
+    state.label = record.label
+    state.updatedAt = Date.now()
+    this.publishTasks()
+  }
+
+  focus(id) {
+    const record = this.views.get(id)
+    if (!record) return
+    this.window.show()
+    this.window.focus()
+    record.view.webContents.focus()
+  }
+
+  trace(viewId, entry) {
+    const record = this.views.get(viewId)
+    const taskKey = record?.key ?? 'default'
+    this.onTrail?.({ viewId, taskKey, entry })
+  }
+
+  updateTask(key, update = {}) {
+    const state = this.ensureTask(key)
+    if (update.status === 'idle' || update.status === 'running' || update.status === 'waiting-user' || update.status === 'failed') {
+      state.status = update.status
+    }
+    if (update.control === 'agent' || update.control === 'human') state.control = update.control
+    if (typeof update.latestAction === 'string') state.latestAction = update.latestAction
+    if (typeof update.error === 'string') state.error = update.error
+    else if (state.status !== 'failed') state.error = undefined
+    state.updatedAt = Date.now()
+    this.publishTasks()
+    return this.taskInfo(key)
+  }
+
+  getTask(key) {
+    if (!this.taskStates.has(key) && !this.activeViewByTask.has(key)) return undefined
+    return this.taskInfo(key)
+  }
+
+  listTasks() {
+    return [...this.taskStates.keys()]
+      .filter(key => (this.taskStates.get(key)?.kind ?? 'agent') !== 'human')
+      .map(key => this.taskInfo(key))
+  }
+
+  setTaskTodos(key, todos) {
+    const state = this.ensureTask(key)
+    state.todos = Array.isArray(todos) ? todos : []
+    state.updatedAt = Date.now()
+  }
+}

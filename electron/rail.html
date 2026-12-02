@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Defo智能浏览器</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #ffffff;
+      --panel: #ffffff;
+      --panel-2: #f5f7fa;
+      --line: #e3e8ef;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2f6fdf;
+      --ok: #1f9d55;
+      --warn: #b7791f;
+      --bad: #d64545;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+    .status {
+      flex: 1; min-width: 0;
+      display: flex; align-items: center; gap: 6px;
+      color: var(--muted); font-size: 11px;
+    }
+    #status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rail-bottom {
+      flex: none; display: flex; align-items: center; gap: 8px;
+      padding: 7px 10px; background: #fff;
+    }
+    .settings-wrap { position: relative; flex: none; }
+    .settings-btn {
+      height: 26px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px;
+      background: #fff; color: var(--text); font-size: 11.5px; cursor: pointer;
+    }
+    .settings-btn:hover, .settings-btn.open { background: var(--panel-2); }
+    .settings-menu {
+      position: absolute; bottom: 32px; right: 0; z-index: 40; min-width: 150px;
+      display: flex; flex-direction: column; padding: 4px;
+      background: #fff; border: 1px solid var(--line); border-radius: 9px;
+      box-shadow: 0 10px 28px rgba(15,23,42,.14);
+    }
+    .settings-menu[hidden] { display: none; }
+    .settings-menu button {
+      text-align: left; border: 0; border-radius: 6px; background: transparent;
+      padding: 7px 9px; font-size: 11.5px; color: var(--text); cursor: pointer;
+    }
+    .settings-menu button:hover { background: var(--panel-2); }
+    .settings-menu .sep { height: 1px; background: var(--line); margin: 3px 4px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); flex: none; }
+    .dot.ok { background: var(--ok); }
+    .dot.bad { background: var(--bad); }
+    main {
+      flex: 1; overflow-y: auto; overflow-x: hidden;
+      padding: 10px 10px 20px;
+      scrollbar-width: none;
+    }
+    main::-webkit-scrollbar { display: none; }
+    .scroll-hint {
+      position: absolute; right: 14px; bottom: 52px; z-index: 25;
+      width: 30px; height: 30px; padding: 0;
+      border: 1px solid var(--line); border-radius: 50%;
+      background: #f5f7fa; color: var(--muted);
+      display: grid; place-items: center; cursor: pointer;
+      box-shadow: 0 2px 8px rgba(15,23,42,.12);
+    }
+    .scroll-hint:hover { background: #eef2f7; color: var(--text); }
+    .scroll-hint[hidden] { display: none; }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 80;
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; background: rgba(15,23,42,.28);
+    }
+    .modal-backdrop[hidden] { display: none; }
+    .modal {
+      width: 100%; max-width: 320px;
+      background: #fff; border-radius: 12px;
+      padding: 16px; box-shadow: 0 18px 44px rgba(15,23,42,.24);
+    }
+    .modal-title { font-size: 13px; font-weight: 650; color: var(--text); }
+    .modal-message {
+      margin-top: 7px; color: #4b5563; font-size: 12px; line-height: 1.65;
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .modal-btn {
+      height: 30px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px;
+      background: #fff; color: var(--text); font-size: 12px; cursor: pointer;
+    }
+    .modal-btn:hover { background: var(--panel-2); }
+    .modal-btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 600; }
+    .modal-btn.primary:hover { background: #275fbf; }
+    .modal-btn.danger { border-color: var(--bad); background: var(--bad); color: #fff; font-weight: 600; }
+    .modal-btn.danger:hover { background: #b33a3a; }
+    .modal-btn[hidden] { display: none; }
+    .modal-btn:focus { outline: none; }
+    .modal-btn:focus-visible { outline: 2px solid rgba(47,111,223,.45); outline-offset: 1px; }
+    section { margin-bottom: 16px; }
+    .section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      color: var(--muted); font-size: 11px; text-transform: uppercase;
+      letter-spacing: .08em; padding: 0 4px 7px;
+    }
+    .section-head .count { opacity: .7; }
+    .section-head .mini {
+      width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--line);
+      background: var(--panel-2); color: var(--text); cursor: pointer;
+      font-size: 14px; line-height: 1; padding: 0;
+    }
+    .section-head .mini:hover { background: var(--panel-2); }
+    .section-head { cursor: pointer; user-select: none; }
+    .section-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .chevron {
+      width: 0; height: 0; flex: none; display: inline-block;
+      border-left: 4px solid transparent; border-right: 4px solid transparent;
+      border-top: 5px solid var(--muted); transition: transform .15s ease;
+    }
+    section.collapsed .chevron { transform: rotate(-90deg); }
+    section.collapsed .section-body { display: none; }
+    section.collapsed { margin-bottom: 10px; }
+    .dsh-sessions { max-height: 230px; overflow: auto; }
+    .dsh-session {
+      display: block; width: 100%; text-align: left; border: 1px solid transparent;
+      background: transparent; color: var(--text); border-radius: 8px;
+      padding: 6px 8px; margin-bottom: 2px; cursor: pointer;
+      font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .dsh-session:hover { background: var(--panel-2); }
+    .dsh-session.active { background: rgba(47,111,223,.07); border-color: rgba(47,111,223,.25); color: #1d4ed8; font-weight: 600; }
+    .dsh-session-row { position: relative; }
+    .dsh-session-row .dsh-session { padding-right: 28px; }
+    .dsh-session-x {
+      position: absolute; top: 50%; right: 5px; transform: translateY(-50%);
+      width: 18px; height: 18px; padding: 0; line-height: 1;
+      border: 1px solid transparent; border-radius: 5px;
+      background: transparent; color: var(--muted); font-size: 12px;
+      cursor: pointer; opacity: .4;
+    }
+    .dsh-session-row:hover .dsh-session-x { opacity: 1; }
+    .dsh-session-x:hover { background: #fdf0f0; border-color: #f2c9c9; color: var(--bad); }
+    .empty {
+      color: var(--muted); font-size: 12px; padding: 10px 12px;
+      border: 1px dashed var(--line); border-radius: 10px; background: #fafbfc;
+    }
+    .task {
+      width: 100%; text-align: left; border: 1px solid var(--line);
+      background: var(--panel); color: var(--text); border-radius: 10px;
+      padding: 8px 10px; margin-bottom: 7px; cursor: pointer;
+      display: flex; flex-direction: column; gap: 3px;
+      transition: background .12s ease, border-color .12s ease;
+    }
+    .task:hover { background: var(--panel-2); }
+    .task.active { border-color: rgba(47,111,223,.55); background: rgba(47,111,223,.06); }
+    .task.human { border-color: rgba(107,114,128,.25); }
+    .task-head { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; }
+    .task .title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .task .meta { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .task-flags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 1px; }
+    .badge {
+      flex: none; font-size: 10px; border-radius: 999px; padding: 2px 7px;
+      background: rgba(107,114,128,.1); color: var(--muted);
+    }
+    .badge.running { background: rgba(47,111,223,.1); color: #2f6fdf; }
+    .badge.waiting-user { background: rgba(183,121,31,.12); color: #9a6a00; }
+    .badge.failed { background: rgba(214,69,69,.1); color: #b33a3a; }
+    .badge.human { background: rgba(31,157,85,.12); color: #1f7a4c; }
+    .task-row { position: relative; margin-bottom: 7px; }
+    .task-row .task { margin-bottom: 0; padding-right: 34px; }
+    .task-close {
+      position: absolute; top: 7px; right: 7px;
+      width: 20px; height: 20px; padding: 0; line-height: 1;
+      border: 1px solid transparent; border-radius: 6px;
+      background: transparent; color: var(--muted); font-size: 13px; cursor: pointer;
+    }
+    .task-close:hover { background: #f2f5f9; border-color: var(--line); color: var(--bad); }
+    .section-meta { display: flex; align-items: center; gap: 6px; }
+    .section-action {
+      border: 0; background: transparent; color: var(--muted);
+      font-size: 10.5px; padding: 2px 5px; border-radius: 5px; cursor: pointer;
+    }
+    .section-action:hover { background: var(--panel-2); color: var(--text); }
+    .section-action[hidden] { display: none; }
+    .trail-item {
+      border-left: 2px solid var(--line); padding: 3px 0 3px 10px;
+      margin: 0 0 5px 4px; color: var(--muted); font-size: 11.5px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .trail-item b { color: var(--text); font-weight: 600; }
+    .trail-item .time { opacity: .55; margin-left: 6px; }
+    .human-card {
+      border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
+      padding: 10px 11px; color: var(--muted); font-size: 12px;
+    }
+    .human-card b { color: var(--text); display: block; margin-bottom: 3px; font-weight: 600; }
+    .human-request {
+      border: 1px solid rgba(183,121,31,.4); background: #fffaf0;
+      border-radius: 10px; padding: 10px 11px; margin-bottom: 8px;
+    }
+    .human-title { font-weight: 650; font-size: 12.5px; color: #9a6a00; margin-bottom: 3px; }
+    .human-reason { color: var(--text); font-size: 12px; margin-bottom: 4px; }
+    .human-url { color: var(--muted); font-size: 10.5px; margin-bottom: 9px; word-break: break-all; max-height: 42px; overflow: hidden; }
+    .human-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .human-actions button, .result-actions button {
+      border: 1px solid var(--line); background: var(--panel-2); color: var(--text);
+      border-radius: 7px; padding: 5px 9px; font-size: 11px; cursor: pointer;
+    }
+    .human-actions button.primary { border-color: rgba(31,157,85,.45); background: rgba(31,157,85,.08); color: #1f7a4c; }
+    .human-actions button:hover, .result-actions button:hover { background: #f2f5f9; }
+    .result-actions { display: flex; gap: 6px; margin-top: 7px; }
+    .result-card {
+      border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
+      padding: 9px 10px; margin-bottom: 7px;
+    }
+    .result-title { font-weight: 650; font-size: 12.5px; margin-bottom: 2px; }
+    .result-meta { color: var(--muted); font-size: 10.5px; margin-bottom: 7px; }
+    .result-scroll { overflow: auto; max-height: 240px; border: 1px solid var(--line); border-radius: 7px; }
+    table.result-table { border-collapse: collapse; width: 100%; font-size: 10.8px; }
+    table.result-table th, table.result-table td {
+      border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left;
+      white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis;
+    }
+    table.result-table th { position: sticky; top: 0; background: var(--panel-2); color: var(--muted); font-weight: 600; }
+    .result-card, .result-scroll, .result-table { background: #fff; }
+    table.result-table tr:last-child td { border-bottom: 0; }
+    .kbd { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="human-section" data-section="human" hidden>
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>人工介入</span><span class="count">需要你</span></div>
+      <div class="section-body"><div id="humans"></div></div>
+    </section>
+    <section data-section="dsh">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>智能体会话</span><button class="mini" id="new-dsh-session" title="新建会话">＋</button></div>
+      <div class="section-body">
+        <div class="dsh-sessions" id="dsh-sessions"><div class="empty">正在读取会话…</div></div>
+      </div>
+    </section>
+    <section data-section="agent">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>智能体任务</span><span class="count" id="task-count">0</span></div>
+      <div class="section-body"><div id="tasks"><div class="empty">暂无任务</div></div></div>
+    </section>
+    <section data-section="browse">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>我的浏览</span><button class="mini" id="new-human" title="新建浏览标签">＋</button></div>
+      <div class="section-body"><div id="human-tabs"><div class="empty">暂无浏览标签</div></div></div>
+    </section>
+    <section data-section="results">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>结果</span><span class="count" id="result-count">0</span></div>
+      <div class="section-body"><div id="result"><div class="empty">暂无结果</div></div></div>
+    </section>
+    <section data-section="trail">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>操作轨迹</span><span class="section-meta"><span class="count" id="trail-count">0</span><button class="section-action" id="clear-trail" hidden>清空</button></span></div>
+      <div class="section-body"><div id="trail"><div class="empty">暂无轨迹</div></div></div>
+    </section>
+  </main>
+  <button class="scroll-hint" id="scroll-hint" hidden title="向下滚动" aria-label="向下滚动">
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5.5L7 9.5L11 5.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <div class="modal-backdrop" id="rail-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rail-modal-title">
+      <div class="modal-title" id="rail-modal-title">提示</div>
+      <div class="modal-message" id="rail-modal-message"></div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="rail-modal-cancel">取消</button>
+        <button class="modal-btn primary" id="rail-modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+  <div class="rail-bottom">
+    <div class="status"><span class="dot" id="dot"></span><span id="status-text">正在启动…</span></div>
+    <div class="settings-wrap">
+      <button class="settings-btn" id="settings-btn">设置</button>
+      <div class="settings-menu" id="settings-menu" hidden>
+        <button data-dsh-menu="插件">插件</button>
+        <button data-dsh-menu="自动化任务">自动化</button>
+        <div class="sep"></div>
+        <button data-more-action="models">模型设置</button>
+        <button data-more-action="check-update">检查更新</button>
+        <button data-more-action="about">关于</button>
+        <div class="sep"></div>
+        <button data-more-action="devtools">开发者工具</button>
+      </div>
+    </div>
+  </div>
+  <script src="./rail.js"></script>
+</body>
+</html>

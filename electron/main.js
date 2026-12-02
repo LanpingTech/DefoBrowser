@@ -1,0 +1,1279 @@
+import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, shell } from 'electron'
+import { spawn } from 'node:child_process'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { WorkbenchViewHost } from './view-host.js'
+import { startBridge } from './bridge-server.js'
+import { writeCsv, writeXlsx } from './export.js'
+
+const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
+let APP_VERSION = '0.0.0'
+try { APP_VERSION = String(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version || APP_VERSION) } catch {}
+const RAIL_WIDTH = 360
+const RIGHT_WIDTH = 460
+const MIN_RAIL_WIDTH = 300
+const MIN_RIGHT_WIDTH = 300
+const MIN_CENTER_WIDTH = 360
+const SPLITTER_WIDTH = 8
+const TOPBAR_HEIGHT = 48
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
+const PROFILE = 'workbench'
+const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE)
+const DSH_BIN = join(ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+const PATCH = join(ROOT, 'patch', 'workbench.cordis.yml')
+const ADAPTERS_DIR = join(ROOT, 'adapters')
+const LOG_DIR = join(ROOT, 'logs')
+const LOG_FILE = join(LOG_DIR, 'dsh.log')
+const HUMAN_DIR = join(app.getPath('userData'), 'human')
+const RAIL_HTML = join(ROOT, 'electron', 'rail.html')
+const RAIL_PRELOAD = join(ROOT, 'electron', 'rail-preload.cjs')
+const TOPBAR_HTML = join(ROOT, 'electron', 'topbar.html')
+const TOPBAR_PRELOAD = join(ROOT, 'electron', 'topbar-preload.cjs')
+const APP_ICON = join(ROOT, 'assets', 'defo.ico')
+const SPLITTER_HTML = join(ROOT, 'electron', 'splitter.html')
+const SPLITTER_PRELOAD = join(ROOT, 'electron', 'splitter-preload.cjs')
+const LAYOUT_FILE = join(app.getPath('userData'), 'layout.json')
+const MODEL_SETTINGS_HTML = join(ROOT, 'electron', 'model-settings.html')
+const MODEL_SETTINGS_PRELOAD = join(ROOT, 'electron', 'model-settings-preload.cjs')
+const PI_AI_NS = 'llm-pi-ai'
+const MODEL_PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']
+const MODEL_ROUTE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
+
+if (process.env.WORKBENCH_DEBUG_CDP === '1') {
+  app.commandLine.appendSwitch('remote-debugging-port', '9333')
+}
+
+let win
+let railView
+let rightView
+let topbarView
+let browserBounds = { x: RAIL_WIDTH, y: TOPBAR_HEIGHT, width: 800, height: 720 }
+let viewHost
+let bridge
+let dshChild
+let logStream
+let shuttingDown = false
+let lastResult = null
+let dshSessionsTimer
+let dshWebUrl
+let dshCookiesCleared = false
+let modelSettingsWindow
+let splitterLeftView
+let splitterRightView
+let splitterDrag
+let currentSession = { id: '', title: '' }
+let sessionTitleOverride = null
+let railWidth = RAIL_WIDTH
+let rightWidth = RIGHT_WIDTH
+const pendingHumans = new Map()
+
+function cleanUIText(value) {
+  return String(value ?? '')
+    .replace(/dsh-workbench/gi, '应用')
+    .replace(/dsh/gi, '服务')
+    .replace(/electron/gi, '应用')
+}
+
+function sendStatus(phase, text, detail = '') {
+  const payload = { phase, text: cleanUIText(text), detail: cleanUIText(detail) }
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:status', payload)
+  }
+  if (process.env.WORKBENCH_VERBOSE === '1') console.log(`[workbench] ${phase}: ${text}`)
+}
+
+function sendTasks(tasks) {
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:tasks', tasks)
+  }
+}
+
+function sendTrail(item) {
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:trail', item)
+  }
+}
+
+function sendResult(result) {
+  if (!result || typeof result !== 'object') return
+  lastResult = result
+  log(`result received: adapter=${result.adapterId ?? '?'} rows=${Array.isArray(result.rows) ? result.rows.length : 0}`)
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:result', result)
+  }
+}
+
+function sendHuman(request) {
+  if (!request || typeof request !== 'object' || typeof request.id !== 'string') return
+  pendingHumans.set(request.id, request)
+  log(`human requested: id=${request.id} adapter=${request.adapterId ?? '?'} task=${request.taskKey ?? '?'}`)
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:human', request)
+  }
+}
+
+function resolveHuman(id) {
+  if (typeof id !== 'string') return
+  mkdirSync(HUMAN_DIR, { recursive: true })
+  writeFileSync(join(HUMAN_DIR, `${id}.done`), 'done', 'utf8')
+  pendingHumans.delete(id)
+  log(`human resolved by shell: id=${id}`)
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:human-resolved', { id })
+  }
+}
+
+async function exportResult(format) {
+  if (!lastResult) return { ok: false, error: '还没有可导出的结果' }
+  const normalized = format === 'xlsx' ? 'xlsx' : 'csv'
+  const extension = normalized === 'xlsx' ? 'xlsx' : 'csv'
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  const defaultPath = join(app.getPath('downloads'), `${lastResult.adapterId ?? 'result'}-${stamp}.${extension}`)
+  const filters = normalized === 'xlsx'
+    ? [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
+    : [{ name: 'CSV 文件', extensions: ['csv'] }]
+  const selection = await dialog.showSaveDialog({ defaultPath, filters })
+  if (selection.canceled || !selection.filePath) return { ok: false, canceled: true }
+  try {
+    if (normalized === 'xlsx') writeXlsx(selection.filePath, lastResult)
+    else writeCsv(selection.filePath, lastResult)
+    log(`result exported: ${selection.filePath}`)
+    return { ok: true, path: selection.filePath }
+  } catch (error) {
+    log(`result export failed: ${String(error)}`)
+    return { ok: false, error: String(error) }
+  }
+}
+
+function sendSessionState() {
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:session-state', currentSession)
+  }
+}
+
+function sendWindowState() {
+  if (!win || win.isDestroyed()) return
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:window-state', { maximized: win.isMaximized() })
+  }
+}
+
+function loadLayoutWidths() {
+  try {
+    const saved = JSON.parse(readFileSync(LAYOUT_FILE, 'utf8'))
+    if (Number.isFinite(saved?.railWidth)) railWidth = saved.railWidth
+    if (Number.isFinite(saved?.rightWidth)) rightWidth = saved.rightWidth
+  } catch {}
+}
+
+function saveLayoutWidths() {
+  try {
+    writeFileSync(LAYOUT_FILE, JSON.stringify({ railWidth: Math.round(railWidth), rightWidth: Math.round(rightWidth) }))
+  } catch {}
+}
+
+let layoutSaveTimer
+
+function scheduleLayoutSave() {
+  clearTimeout(layoutSaveTimer)
+  layoutSaveTimer = setTimeout(() => {
+    layoutSaveTimer = undefined
+    saveLayoutWidths()
+  }, 250)
+}
+
+function clampWidths(width) {
+  const maxRail = Math.max(MIN_RAIL_WIDTH, width - rightWidth - MIN_CENTER_WIDTH)
+  railWidth = Math.round(Math.min(Math.max(railWidth, MIN_RAIL_WIDTH), maxRail))
+  const maxRight = Math.max(MIN_RIGHT_WIDTH, width - railWidth - MIN_CENTER_WIDTH)
+  rightWidth = Math.round(Math.min(Math.max(rightWidth, MIN_RIGHT_WIDTH), maxRight))
+}
+
+function raiseSplitters() {
+  if (!win || win.isDestroyed()) return
+  for (const view of [splitterLeftView, splitterRightView]) {
+    if (!view || view.webContents.isDestroyed()) continue
+    try { win.contentView.removeChildView(view) } catch {}
+    try { win.contentView.addChildView(view) } catch {}
+  }
+}
+
+function layout() {
+  if (!win || win.isDestroyed()) return
+  const [width, height] = win.getContentSize()
+  clampWidths(width)
+  const bodyHeight = Math.max(0, height - TOPBAR_HEIGHT)
+  topbarView.setBounds({ x: 0, y: 0, width, height: TOPBAR_HEIGHT })
+  railView.setBounds({ x: 0, y: TOPBAR_HEIGHT, width: railWidth, height: bodyHeight })
+  rightView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: bodyHeight })
+  if (splitterLeftView && !splitterLeftView.webContents.isDestroyed()) {
+    splitterLeftView.setBounds({ x: railWidth - SPLITTER_WIDTH / 2, y: TOPBAR_HEIGHT, width: SPLITTER_WIDTH, height: bodyHeight })
+  }
+  if (splitterRightView && !splitterRightView.webContents.isDestroyed()) {
+    splitterRightView.setBounds({ x: width - rightWidth - SPLITTER_WIDTH / 2, y: TOPBAR_HEIGHT, width: SPLITTER_WIDTH, height: bodyHeight })
+  }
+  const centerWidth = Math.max(0, width - railWidth - rightWidth)
+  browserBounds = {
+    x: railWidth,
+    y: TOPBAR_HEIGHT,
+    width: centerWidth,
+    height: bodyHeight,
+  }
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:topbar-metrics', { railWidth, centerWidth })
+  }
+  viewHost?.layout()
+}
+
+function statusPage(message, detail = '') {
+  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#ffffff;color:#1f2937;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;display:grid;place-items:center;height:100vh">
+  <div style="max-width:520px;padding:24px;text-align:center">
+    <div style="font-size:13.5px;font-weight:600;color:#4b5563">${escapeHtml(cleanUIText(message))}</div>
+    ${detail ? `<div style="margin-top:8px;color:#9aa3af;font-size:12px;white-space:pre-wrap">${escapeHtml(cleanUIText(detail))}</div>` : ''}
+  </div></body>`
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
+}
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function log(line) {
+  const text = `[${new Date().toISOString()}] ${line}\n`
+  logStream?.write(text)
+  console.log(text.trimEnd())
+}
+
+function extractWebUrl(text) {
+  const clean = String(text).replace(/\u001b\[[0-9;]*m/g, '')
+  const match = clean.match(/https?:\/\/127\.0\.0\.1:\d+\/[^\s]*token=[^\s]+/)
+  return match?.[0]
+}
+
+async function loadWebUi(url) {
+  let parsed
+  try {
+    parsed = new URL(url)
+  } catch {
+    return
+  }
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(parsed.hostname)) {
+    log(`refusing non-loopback dsh web url: ${url}`)
+    return
+  }
+  dshWebUrl = url
+  if (!dshCookiesCleared) {
+    dshCookiesCleared = true
+    try {
+      await rightView.webContents.session.clearStorageData({ origin: parsed.origin, storages: ['cookies'] })
+      log('dsh stale cookies cleared before first load')
+    } catch (error) {
+      log(`dsh cookie cleanup failed: ${String(error)}`)
+    }
+  }
+  if (rightView.webContents.getURL() !== url) {
+    rightView.webContents.loadURL(url).catch((error) => log(`load dsh web ui failed: ${String(error)}`))
+  }
+}
+
+const DSH_UI_CSS = `
+  html, body { background: #ffffff !important; }
+  [class*="_sidebarCol"] { display: none !important; }
+  [class*="_frame"] { background: #ffffff !important; }
+  button[aria-label="打开侧边栏"],
+  button[aria-label="打开右侧边栏"],
+  button[aria-label="收起右侧边栏"] { display: none !important; }
+  [class*="pXSMma_headline"] { display: none !important; }
+  [class*="wSkVaW_tabs"] { display: none !important; }
+  [class*="wSkVaW_titleRow"] { display: none !important; }
+  [class*="pI_x6G_frame"] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
+  [data-sidebar-mask], [class*="pI_x6G_drawerMask"] { display: none !important; }
+`
+
+async function applyDshUiCss() {
+  if (!rightView || rightView.webContents.isDestroyed()) return
+  try { await rightView.webContents.insertCSS(DSH_UI_CSS) } catch {}
+}
+
+async function readDshSessions() {
+  if (!rightView || rightView.webContents.isDestroyed()) return null
+  const url = rightView.webContents.getURL()
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return null
+  try {
+    return await rightView.webContents.executeJavaScript(`(async () => {
+      if (document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]').length === 0) {
+        const toggle = document.querySelector('button[aria-label="打开侧边栏"]');
+        if (toggle) {
+          toggle.click();
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+      }
+      const sessions = [];
+      const seen = new Set();
+      let currentId = document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') || '';
+      for (const row of document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')) {
+        const label = [...row.querySelectorAll('button')]
+          .map(button => button.getAttribute('aria-label') || '')
+          .find(text => /^会话“(.+)”的操作$/.test(text));
+        const match = (label || '').match(/^会话“(.+)”的操作$/);
+        const titleNode = row.querySelector('[class*="_title"]');
+        const title = (match?.[1] ?? titleNode?.textContent ?? '').trim();
+        const id = (row.getAttribute('data-row-key') || '').slice('session:'.length);
+        if (!title || !id || seen.has(id)) continue;
+        seen.add(id);
+        sessions.push({ id, title });
+        if ((row.className || '').includes('_selected') || row.getAttribute('aria-selected') === 'true') currentId = id;
+      }
+      if (sessions.length === 0) {
+        for (const button of document.querySelectorAll('button[aria-label^="会话“"]')) {
+          const match = (button.getAttribute('aria-label') || '').match(/^会话“(.+)”的操作$/);
+          const row = button.closest('[data-row-key^="session:"]');
+          const id = row ? (row.getAttribute('data-row-key') || '').slice('session:'.length) : '';
+          if (match && !seen.has(id || match[1])) {
+            seen.add(id || match[1]);
+            sessions.push({ id, title: match[1] });
+          }
+        }
+      }
+      return { sessions, currentId };
+    })()`);
+
+  } catch {
+    return null
+  }
+}
+
+async function refreshDshSessions() {
+  const data = await readDshSessions()
+  if (!data) return
+  let sessions = data.sessions
+  if (sessionTitleOverride) {
+    const row = sessions.find(item => item.id === sessionTitleOverride.id)
+    if (!row || row.title === sessionTitleOverride.title) {
+      sessionTitleOverride = null
+    } else {
+      sessions = sessions.map(item => item.id === sessionTitleOverride.id ? { ...item, title: sessionTitleOverride.title } : item)
+    }
+  }
+  const current = sessions.find(item => item.id === data.currentId)
+  currentSession = {
+    id: data.currentId || current?.id || '',
+    title: current?.title || '',
+  }
+  sendSessionState()
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:dsh-sessions', { ...data, sessions })
+  }
+}
+
+async function archiveDshSession(id) {
+  if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
+  try {
+    const value = await dshRpc('workspace/archiveSession', { request: { sessionId: id } })
+    await refreshDshSessions()
+    log(`dsh session archived: ${id}`)
+    return { ok: true, archived: value?.archivedSessionIds ?? [] }
+  } catch (error) {
+    if (error?.code === 'workspace/session-active') return { ok: false, error: '会话仍在运行，暂不能删除' }
+    return { ok: false, error: String(error?.message || error) }
+  }
+}
+
+async function renameDshSession(id, title) {
+  if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
+  const name = String(title ?? '').trim()
+  if (!name) return { ok: false, error: '名称不能为空' }
+  try {
+    const value = await dshRpc('session/rename', { request: { sessionId: id, title: name } })
+    const accepted = typeof value?.title === 'string' ? value.title : name
+    sessionTitleOverride = { id, title: accepted }
+    if (currentSession.id === id) {
+      currentSession = { id, title: accepted }
+      sendSessionState()
+    }
+    await refreshDshSessions()
+    return { ok: true, title: accepted }
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) }
+  }
+}
+
+function showSessionMenu(id, title) {
+  if (typeof id !== 'string' || !id) return
+  const menu = Menu.buildFromTemplate([
+    { label: '重命名', click: () => topbarView?.webContents.send('workbench:session-rename-start') },
+    { label: '复制会话 ID', click: () => clipboard.writeText(id) },
+    { type: 'separator' },
+    { label: '删除会话', click: () => railView?.webContents.send('workbench:confirm-delete-session', { id, title }) },
+  ])
+  menu.popup()
+}
+
+async function newDshSession() {
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  try {
+    const result = await rightView.webContents.executeJavaScript(`(() => {
+      const button = document.querySelector('button[class*="newSession"]')
+        || [...document.querySelectorAll('button')].find(item => (item.innerText || '').trim() === '新建会话');
+      if (!button) return { ok: false, error: 'new-session button not found' };
+      button.click();
+      return { ok: true };
+    })()`, true)
+    setTimeout(() => { void refreshDshSessions() }, 400)
+    return result
+  } catch (error) {
+    return { ok: false, error: String(error) }
+  }
+}
+
+async function switchDshSession(title) {
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  try {
+    const result = await rightView.webContents.executeJavaScript(`(() => {
+      const title = ${JSON.stringify(String(title ?? ''))};
+      const menu = [...document.querySelectorAll('button')].find(button =>
+        ((button.getAttribute('aria-label') || '').includes('会话“' + title + '”的操作')));
+      if (!menu) return { ok: false, error: 'session menu not found' };
+      let node = menu;
+      for (let depth = 0; depth < 6 && node; depth += 1) {
+        if (depth > 0 && (node.innerText || '').includes(title)) {
+          node.click();
+          return { ok: true };
+        }
+        node = node.parentElement;
+      }
+      return { ok: false, error: 'session row not found' };
+    })()`, true)
+    setTimeout(() => { void refreshDshSessions() }, 500)
+    return result
+  } catch (error) {
+    return { ok: false, error: String(error) }
+  }
+}
+
+async function dshMenu(text) {
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  try {
+    return await rightView.webContents.executeJavaScript(`(() => {
+      const text = ${JSON.stringify(String(text ?? ''))};
+      const button = [...document.querySelectorAll('button')].find(item =>
+        (item.innerText || '').trim() === text && (item.className || '').includes('panelRow'));
+      if (!button) return { ok: false, error: text + ' button not found' };
+      button.click();
+      return { ok: true };
+    })()`, true)
+  } catch (error) {
+    return { ok: false, error: String(error) }
+  }
+}
+
+async function dshMore(action) {
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  if (action === 'devtools') {
+    rightView.webContents.openDevTools({ mode: 'detach' })
+    return { ok: true }
+  }
+  return { ok: false, error: '未知操作' }
+}
+
+function deriveModelKeyRef(route) {
+  return `${route.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
+}
+
+async function dshCookieHeader(origin) {
+  try {
+    const jar = await rightView.webContents.session.cookies.get({ url: `${origin}/` })
+    if (jar.length > 0) return jar.map(cookie => `${cookie.name}=${cookie.value}`).join('; ')
+  } catch {}
+  if (!dshWebUrl) return ''
+  try {
+    const response = await fetch(dshWebUrl, { redirect: 'manual' })
+    const setCookies = response.headers.getSetCookie?.() ?? []
+    return setCookies.map(value => value.split(';', 1)[0]).join('; ')
+  } catch {
+    return ''
+  }
+}
+
+async function dshRpc(endpoint, args) {
+  if (!rightView || rightView.webContents.isDestroyed()) throw new Error('服务尚未就绪')
+  let origin
+  try {
+    origin = new URL(rightView.webContents.getURL()).origin
+  } catch {
+    throw new Error('服务尚未就绪')
+  }
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('服务尚未就绪')
+  const cookie = await dshCookieHeader(origin)
+  const response = await fetch(`${origin}/api/${endpoint}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify({
+      type: 'client-request',
+      rpcId: randomUUID(),
+      method: endpoint,
+      payload: { args },
+    }),
+  })
+  const body = await response.json().catch(() => null)
+  if (response.status !== 200) throw new Error(`服务 API ${endpoint} 返回 HTTP ${response.status}`)
+  const result = body?.result
+  if (!result?.ok) {
+    const failure = new Error(cleanUIText(result?.error?.message || `服务 API ${endpoint} 调用失败`))
+    failure.code = result?.error?.code
+    throw failure
+  }
+  return result.value
+}
+
+async function describePiAi() {
+  const describe = await dshRpc('settings/describe', {})
+  const section = describe?.namespaces?.find(entry => entry.ns === PI_AI_NS)
+  if (!section) throw new Error('服务未提供模型设置')
+  return { describe, section }
+}
+
+async function modelSettingsState() {
+  const { describe, section } = await describePiAi()
+  const routes = Object.entries(section.user?.providers ?? {})
+  const refs = routes.map(([route, profile]) => profile?.apiKeyEnv ?? deriveModelKeyRef(route))
+  let credentials = {}
+  if (refs.length > 0) {
+    try { credentials = await dshRpc('credentials/describe', { refs }) } catch {}
+  }
+  return {
+    ok: true,
+    writable: describe.writable !== false,
+    revision: section.revision,
+    protocols: MODEL_PROTOCOLS,
+    providers: routes.map(([route, profile]) => {
+      const keyRef = profile?.apiKeyEnv ?? deriveModelKeyRef(route)
+      return {
+        route,
+        displayName: typeof profile?.displayName === 'string' ? profile.displayName : '',
+        api: typeof profile?.api === 'string' ? profile.api : '',
+        baseURL: typeof profile?.baseURL === 'string' ? profile.baseURL : '',
+        models: Array.isArray(profile?.models)
+          ? profile.models.map(model => ({ id: String(model?.id ?? ''), name: String(model?.name ?? '') }))
+          : [],
+        keyRef,
+        keyConfigured: Boolean(credentials?.[keyRef]?.configured),
+      }
+    }),
+  }
+}
+
+function normalizeModelProviderInput(input, existing) {
+  const route = String(input?.route ?? '').trim()
+  if (!MODEL_ROUTE_PATTERN.test(route)) {
+    throw new Error('路由 ID 只能用小写字母、数字和中划线，且必须以字母开头')
+  }
+  const baseURL = String(input?.baseURL ?? '').trim()
+  let parsed
+  try {
+    parsed = new URL(baseURL)
+  } catch {
+    throw new Error('Base URL 不是有效的网址')
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Base URL 必须以 http:// 或 https:// 开头')
+  const api = String(input?.api ?? '')
+  if (!MODEL_PROTOCOLS.includes(api)) throw new Error('请选择有效的 API 协议')
+  const displayName = String(input?.displayName ?? '').trim()
+  const rawModels = Array.isArray(input?.models) ? input.models : []
+  if (rawModels.length === 0) throw new Error('至少填写一个模型 ID')
+  const models = rawModels.map((model, index) => {
+    const id = String(model?.id ?? '').trim()
+    if (!id) throw new Error(`第 ${index + 1} 个模型缺少模型 ID`)
+    const name = String(model?.name ?? '').trim()
+    return name ? { id, name } : { id }
+  })
+  const profile = {
+    ...(displayName ? { displayName } : {}),
+    api,
+    baseURL,
+    models,
+  }
+  const existingProfile = existing?.[route]
+  const keyRef = existingProfile?.apiKeyEnv ?? deriveModelKeyRef(route)
+  return { route, profile, existingProfile, keyRef }
+}
+
+async function saveModelProvider(input) {
+  const { describe, section } = await describePiAi()
+  if (describe.writable === false) throw new Error('当前配置只读，无法保存')
+  const existing = section.user?.providers ?? {}
+  const { route, profile, existingProfile, keyRef } = normalizeModelProviderInput(input, existing)
+  const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : ''
+  if (profile.api === 'google-generative-ai' && !apiKey && !existingProfile?.apiKeyEnv) {
+    return { ok: false, error: 'Google Generative AI 协议必须填写 API Key' }
+  }
+  if (apiKey || existingProfile?.apiKeyEnv) profile.apiKeyEnv = keyRef
+  const expectedRevision = Number.isInteger(input?.revision) ? input.revision : section.revision
+  try {
+    await dshRpc('settings/mutate', {
+      ns: PI_AI_NS,
+      ops: [{ op: 'set', path: ['providers', route], value: profile }],
+      expectedRevision,
+    })
+  } catch (error) {
+    if (error.code === 'settings/conflict') {
+      return { ok: false, conflict: true, error: '模型设置已在别处修改，请关闭后重新打开模型设置' }
+    }
+    return { ok: false, error: String(error.message || error) }
+  }
+  if (apiKey) {
+    try {
+      await dshRpc('credentials/set', { ref: keyRef, value: apiKey })
+    } catch (error) {
+      return { ok: false, saved: true, error: `提供商已保存，但 API Key 写入失败：${String(error.message || error)}` }
+    }
+  }
+  log(`model provider saved: route=${route}`)
+  return modelSettingsState()
+}
+
+async function deleteModelProvider(route) {
+  if (typeof route !== 'string' || !MODEL_ROUTE_PATTERN.test(route)) return { ok: false, error: '无效的路由 ID' }
+  const { describe, section } = await describePiAi()
+  if (describe.writable === false) return { ok: false, error: '当前配置只读' }
+  const existing = section.user?.providers ?? {}
+  const existingProfile = existing[route]
+  if (!existingProfile) return { ok: false, error: '提供商不存在' }
+  try {
+    await dshRpc('settings/mutate', {
+      ns: PI_AI_NS,
+      ops: [{ op: 'unset', path: ['providers', route] }],
+      expectedRevision: section.revision,
+    })
+  } catch (error) {
+    return { ok: false, error: String(error.message || error) }
+  }
+  const keyRef = existingProfile?.apiKeyEnv
+  if (keyRef) {
+    try { await dshRpc('credentials/unset', { ref: keyRef }) } catch {}
+  }
+  log(`model provider removed: route=${route}`)
+  return modelSettingsState()
+}
+
+function versionParts(value) {
+  return String(value).split(/[.+-]/).map(part => Number.parseInt(part, 10) || 0)
+}
+
+function compareVersions(left, right) {
+  const a = versionParts(left)
+  const b = versionParts(right)
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0)
+    if (diff !== 0) return diff
+  }
+  return 0
+}
+
+let updateDownloading = false
+
+function sendUpdateProgress(phase, received, total) {
+  if (!railView || railView.webContents.isDestroyed()) return
+  const percent = total > 0 ? Math.min(100, Math.round(received * 100 / total)) : undefined
+  railView.webContents.send('workbench:update-progress', { phase, received, total, percent })
+}
+
+async function downloadAndInstallUpdate(input) {
+  if (process.platform !== 'win32') return { ok: false, error: '当前平台暂不支持自动更新' }
+  if (updateDownloading) return { ok: false, error: '更新正在下载中' }
+  const rawUrl = String(input?.url ?? '')
+  let parsed
+  try { parsed = new URL(rawUrl) } catch { return { ok: false, error: '无效的更新地址' } }
+  if (!['http:', 'https:'].includes(parsed.protocol)) return { ok: false, error: '无效的更新地址' }
+  const version = String(input?.version ?? 'latest').replace(/[^0-9A-Za-z._-]/g, '')
+  const expected = typeof input?.sha256 === 'string' ? input.sha256.trim().toLowerCase().replace(/^sha256:/, '') : ''
+  if (expected && !/^[0-9a-f]{64}$/.test(expected)) return { ok: false, error: '更新校验值格式错误' }
+  const target = join(app.getPath('temp'), `Defo-Setup-${version || 'latest'}.exe`)
+  updateDownloading = true
+  try {
+    const response = await fetch(parsed)
+    if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）`)
+    const total = Number(response.headers.get('content-length')) || 0
+    const output = createWriteStream(target)
+    let outputError
+    output.once('error', (error) => { outputError = error })
+    const hash = createHash('sha256')
+    let received = 0
+    let lastSent = 0
+    for await (const chunk of response.body) {
+      const buffer = Buffer.from(chunk)
+      hash.update(buffer)
+      received += buffer.length
+      if (outputError) throw outputError
+      if (!output.write(buffer)) await new Promise((resolve) => output.once('drain', resolve))
+      if (Date.now() - lastSent >= 250) {
+        lastSent = Date.now()
+        sendUpdateProgress('downloading', received, total)
+      }
+    }
+    await new Promise((resolve, reject) => {
+      output.end(() => (outputError ? reject(outputError) : resolve()))
+    })
+    sendUpdateProgress('downloading', received, total)
+    if (expected && hash.digest('hex') !== expected) {
+      try { unlinkSync(target) } catch {}
+      throw new Error('安装包校验失败')
+    }
+    sendUpdateProgress('installing', received, total)
+    const installer = spawn(target, [], { detached: true, stdio: 'ignore', windowsHide: false })
+    installer.unref()
+    setTimeout(() => { void shutdown(0) }, 800)
+    return { ok: true, path: target }
+  } catch (error) {
+    try { unlinkSync(target) } catch {}
+    sendUpdateProgress('error', 0, 0)
+    return { ok: false, error: String(error?.message || error) }
+  } finally {
+    updateDownloading = false
+  }
+}
+
+async function checkForUpdates() {
+  let manifestUrl = process.env.DEFO_UPDATE_URL || ''
+  if (!manifestUrl) {
+    try {
+      const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+      if (typeof pkg?.defo?.updateUrl === 'string') manifestUrl = pkg.defo.updateUrl
+    } catch {}
+  }
+  if (!manifestUrl) {
+    return { ok: true, current: APP_VERSION, latest: APP_VERSION, hasUpdate: false, local: true }
+  }
+  let manifestParsed
+  try { manifestParsed = new URL(manifestUrl) } catch { return { ok: false, error: '更新地址无效' } }
+  if (!['http:', 'https:'].includes(manifestParsed.protocol)) return { ok: false, error: '更新地址无效' }
+  try {
+    const response = await fetch(manifestUrl, { signal: AbortSignal.timeout(5000) })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const manifest = await response.json()
+    const latest = typeof manifest?.version === 'string' ? manifest.version : APP_VERSION
+    return {
+      ok: true,
+      current: APP_VERSION,
+      latest,
+      hasUpdate: compareVersions(latest, APP_VERSION) > 0,
+      notes: typeof manifest?.notes === 'string' ? manifest.notes : '',
+      url: typeof manifest?.url === 'string' ? manifest.url : '',
+      sha256: typeof manifest?.sha256 === 'string' ? manifest.sha256 : '',
+    }
+  } catch {
+    return { ok: false, error: '检查更新失败，请稍后再试' }
+  }
+}
+
+async function openModelSettings() {
+  if (modelSettingsWindow && !modelSettingsWindow.isDestroyed()) {
+    modelSettingsWindow.show()
+    modelSettingsWindow.focus()
+    return { ok: true }
+  }
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  const pageUrl = rightView.webContents.getURL()
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(pageUrl)) return { ok: false, error: '服务尚未就绪' }
+
+  const settingsWindow = new BrowserWindow({
+    width: 720,
+    height: 620,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    show: false,
+    title: '模型设置',
+    icon: APP_ICON,
+    frame: false,
+    backgroundColor: '#ffffff',
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: MODEL_SETTINGS_PRELOAD,
+    },
+  })
+  modelSettingsWindow = settingsWindow
+  settingsWindow.setMenu(null)
+  settingsWindow.center()
+  settingsWindow.on('page-title-updated', (event) => { event.preventDefault() })
+  settingsWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  settingsWindow.on('closed', () => { modelSettingsWindow = undefined })
+
+  try {
+    await settingsWindow.loadFile(MODEL_SETTINGS_HTML)
+    settingsWindow.show()
+    settingsWindow.focus()
+    return { ok: true }
+  } catch (error) {
+    try { settingsWindow.destroy() } catch {}
+    modelSettingsWindow = undefined
+    return { ok: false, error: String(error) }
+  }
+}
+function discoverAdapterPatches() {
+  if (!existsSync(ADAPTERS_DIR)) return []
+  const patches = []
+  for (const name of readdirSync(ADAPTERS_DIR).sort()) {
+    const dir = join(ADAPTERS_DIR, name)
+    if (!existsSync(join(dir, 'package.json'))) continue
+    if (!existsSync(join(dir, 'patch.yml'))) continue
+    patches.push(join(dir, 'patch.yml'))
+  }
+  return patches
+}
+
+function runProfileSetup() {
+  return new Promise((resolve) => {
+    const script = join(ROOT, 'scripts', 'setup.mjs')
+    log(`running profile setup: ${script}`)
+    const child = spawn(process.execPath, [script], {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        DSH_HOME,
+        ELECTRON_RUN_AS_NODE: '1',
+        WORKBENCH_NODE: undefined,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk) => log(`[setup] ${String(chunk).trimEnd()}`))
+    child.stderr.on('data', (chunk) => log(`[setup stderr] ${String(chunk).trimEnd()}`))
+    child.on('error', (error) => {
+      log(`profile setup spawn failed: ${String(error)}`)
+      resolve(false)
+    })
+    child.on('exit', (code) => resolve(code === 0))
+  })
+}
+
+async function startDsh(bridgeUrl, bridgeToken) {
+  const profileMissing = !existsSync(PROFILE_DIR)
+  if (profileMissing || app.isPackaged) {
+    sendStatus('starting', profileMissing ? '正在初始化…' : '正在准备运行环境…')
+    if (profileMissing) rightView.webContents.loadURL(statusPage('正在初始化'))
+    const ready = await runProfileSetup()
+    if (!ready && profileMissing) {
+      sendStatus('error', '初始化失败', '查看应用日志')
+      rightView.webContents.loadURL(statusPage('初始化失败', '请查看应用日志后重试'))
+      return
+    }
+  }
+  sendStatus('starting', '正在启动…', `profile: ${PROFILE}`)
+  const adapterPatches = process.env.WORKBENCH_DISABLE_ADAPTERS === '1' ? [] : discoverAdapterPatches()
+  const args = [DSH_BIN, '--profile', PROFILE, '--patch', PATCH]
+  for (const patch of adapterPatches) args.push('--patch', patch)
+  args.push('--no-open', '--port', '0')
+  const dshRuntime = process.env.WORKBENCH_NODE || process.execPath
+  const bundledNode = !process.env.WORKBENCH_NODE
+  log(`spawn dsh: ${dshRuntime} ${args.join(' ')} (adapters=${adapterPatches.length})`)
+  dshChild = spawn(dshRuntime, args, {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      ...(bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+      DSH_HOME,
+      DSH_TELEMETRY_DISABLED: '1',
+      WORKBENCH_BRIDGE_URL: bridgeUrl,
+      WORKBENCH_BRIDGE_TOKEN: bridgeToken,
+      WORKBENCH_HUMAN_DIR: HUMAN_DIR,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  })
+  dshChild.stdout.setEncoding('utf8')
+  dshChild.stderr.setEncoding('utf8')
+  dshChild.stdout.on('data', (chunk) => {
+    const text = chunk.trimEnd()
+    log(`[dsh stdout] ${text.replace(/token=[^\s&]+/g, 'token=…')}`)
+    const url = extractWebUrl(text)
+    if (url) {
+      log(`dsh web url received from stdout: ${url.replace(/token=[^\s&]+/, 'token=…')}`)
+      sendStatus('ready', '已就绪', 'Agent 面板 · 真实网页视图')
+      void loadWebUi(url)
+    }
+  })
+  dshChild.stderr.on('data', (chunk) => {
+    const text = chunk.trimEnd()
+    log(`[dsh stderr] ${text}`)
+    if (/error|failed|fatal|EADDRINUSE|Cannot find|ERR_/i.test(text)) {
+      sendStatus('starting', '服务输出诊断…', text.split('\n').slice(-3).join(' '))
+    }
+  })
+  dshChild.on('exit', (code, signal) => {
+    if (shuttingDown) return
+    log(`dsh exited code=${code} signal=${signal}`)
+    sendStatus('error', `服务已退出（${code ?? signal}）`, '查看应用日志')
+    rightView.webContents.loadURL(statusPage('服务已退出', `退出码：${code ?? signal}\n\n查看 ${LOG_FILE} 获取完整诊断。`))
+  })
+  dshChild.on('error', (error) => {
+    log(`dsh spawn error: ${String(error)}`)
+    sendStatus('error', '无法启动服务', String(error))
+  })
+}
+
+function createSplitterView(side) {
+  const view = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: SPLITTER_PRELOAD,
+    },
+  })
+  view.setBackgroundColor('#ffffff')
+  win.contentView.addChildView(view)
+  view.webContents.loadFile(SPLITTER_HTML, { hash: side }).catch((error) => log(`splitter ${side} load failed: ${String(error)}`))
+  return view
+}
+
+async function createWindow() {
+  mkdirSync(LOG_DIR, { recursive: true })
+  mkdirSync(HUMAN_DIR, { recursive: true })
+  logStream = createWriteStream(LOG_FILE, { flags: 'a' })
+  loadLayoutWidths()
+
+  const display = screen.getPrimaryDisplay()
+  const workArea = display.workAreaSize
+  const scale = display.scaleFactor || 1
+  const width = Math.min(Math.round(2600 / scale), workArea.width)
+  const height = Math.min(Math.round(1400 / scale), workArea.height)
+  win = new BaseWindow({
+    width,
+    height,
+    minWidth: 960,
+    minHeight: 600,
+    show: true,
+    title: 'Defo智能浏览器',
+    frame: false,
+    backgroundColor: '#f5f7fa',
+  })
+  try { win.setIcon(APP_ICON) } catch {}
+  win.setBounds({
+    x: Math.max(0, Math.round((workArea.width - width) / 2)),
+    y: Math.max(0, Math.round((workArea.height - height) / 2)),
+    width,
+    height,
+  })
+  log(`display workArea=${JSON.stringify(workArea)} scale=${scale} window=${JSON.stringify(win.getBounds())}`)
+
+  railView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: RAIL_PRELOAD,
+    },
+  })
+  railView.setBackgroundColor('#ffffff')
+  win.contentView.addChildView(railView)
+
+  topbarView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: TOPBAR_PRELOAD,
+    },
+  })
+  topbarView.setBackgroundColor('#ffffff')
+  win.contentView.addChildView(topbarView)
+
+  rightView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      partition: 'persist:workbench-ui',
+      backgroundThrottling: false,
+    },
+  })
+  rightView.setBackgroundColor('#ffffff')
+  win.contentView.addChildView(rightView)
+  rightView.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  rightView.webContents.on('did-finish-load', () => {
+    void applyDshUiCss()
+    setTimeout(() => { void refreshDshSessions() }, 300)
+  })
+
+  splitterLeftView = createSplitterView('left')
+  splitterRightView = createSplitterView('right')
+
+  viewHost = new WorkbenchViewHost({
+    window: win,
+    getCenterBounds: () => browserBounds,
+    onTasks: sendTasks,
+    onTrail: sendTrail,
+    onViewAdded: raiseSplitters,
+    onAddress: (state) => {
+      if (topbarView && !topbarView.webContents.isDestroyed()) {
+        topbarView.webContents.send('workbench:address-state', state)
+      }
+    },
+  })
+
+  layout()
+  dshSessionsTimer = setInterval(() => { void refreshDshSessions() }, 3000)
+  win.on('resize', layout)
+  win.on('maximize', () => { layout(); sendWindowState() })
+  win.on('unmaximize', () => { layout(); sendWindowState() })
+  win.on('restore', () => { layout(); sendWindowState() })
+  win.on('closed', () => { void shutdown(0) })
+
+  await railView.webContents.loadFile(RAIL_HTML)
+  if (lastResult) railView.webContents.send('workbench:result', lastResult)
+  for (const request of pendingHumans.values()) railView.webContents.send('workbench:human', request)
+  await topbarView.webContents.loadFile(TOPBAR_HTML)
+  viewHost.createHumanTab()
+  topbarView.webContents.send('workbench:address-state', viewHost.addressState())
+  layout()
+  sendWindowState()
+  sendSessionState()
+  await rightView.webContents.loadURL(statusPage('对话正在加载'))
+
+  ipcMain.on('workbench:switch-task', (event, key) => {
+    if (event.sender !== railView.webContents) return
+    if (typeof key === 'string') viewHost.setVisibleTask(key)
+  })
+  ipcMain.on('workbench:rail-devtools', (event) => {
+    if (event.sender !== railView.webContents) return
+    railView.webContents.openDevTools({ mode: 'detach' })
+  })
+  ipcMain.handle('workbench:address-navigate', (event, url) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return viewHost.navigateActive(url)
+  })
+  ipcMain.on('workbench:address-back', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    viewHost.back()
+  })
+  ipcMain.on('workbench:address-forward', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    viewHost.forward()
+  })
+  ipcMain.on('workbench:address-reload', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    viewHost.reload()
+  })
+  ipcMain.on('workbench:address-stop', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    viewHost.stop()
+  })
+  ipcMain.on('workbench:window-minimize', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    win.minimize()
+  })
+  ipcMain.on('workbench:window-toggle-maximize', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+  })
+  ipcMain.on('workbench:window-close', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    win.close()
+  })
+  ipcMain.handle('workbench:rename-session', (event, id, title) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return renameDshSession(id, title)
+  })
+  ipcMain.on('workbench:session-menu', (event, id, title) => {
+    if (event.sender !== topbarView.webContents) return
+    showSessionMenu(id, title)
+  })
+  const splitterSideOf = (sender) => {
+    if (splitterLeftView && sender === splitterLeftView.webContents) return 'left'
+    if (splitterRightView && sender === splitterRightView.webContents) return 'right'
+    return undefined
+  }
+  ipcMain.on('workbench:splitter-start', (event, side) => {
+    const actual = splitterSideOf(event.sender)
+    if (!actual || actual !== side) return
+    const [width] = win.getContentSize()
+    const origin = win.getBounds()
+    const point = screen.getCursorScreenPoint()
+    const boundary = actual === 'left' ? origin.x + railWidth : origin.x + width - rightWidth
+    splitterDrag = { side: actual, offset: point.x - boundary }
+  })
+  ipcMain.on('workbench:splitter-move', (event, side) => {
+    const actual = splitterSideOf(event.sender)
+    if (!actual || actual !== side || splitterDrag?.side !== actual) return
+    const [width] = win.getContentSize()
+    const origin = win.getBounds()
+    const point = screen.getCursorScreenPoint()
+    if (actual === 'left') {
+      const target = point.x - origin.x - splitterDrag.offset
+      const maxRail = Math.max(MIN_RAIL_WIDTH, width - rightWidth - MIN_CENTER_WIDTH)
+      railWidth = Math.round(Math.min(Math.max(target, MIN_RAIL_WIDTH), maxRail))
+    } else {
+      const boundaryTarget = point.x - splitterDrag.offset
+      const target = origin.x + width - boundaryTarget
+      const maxRight = Math.max(MIN_RIGHT_WIDTH, width - railWidth - MIN_CENTER_WIDTH)
+      rightWidth = Math.round(Math.min(Math.max(target, MIN_RIGHT_WIDTH), maxRight))
+    }
+    layout()
+    scheduleLayoutSave()
+  })
+  ipcMain.on('workbench:splitter-end', (event, side) => {
+    const actual = splitterSideOf(event.sender)
+    if (!actual || actual !== side) return
+    splitterDrag = undefined
+    clearTimeout(layoutSaveTimer)
+    layoutSaveTimer = undefined
+    saveLayoutWidths()
+  })
+  ipcMain.on('workbench:new-human-tab', (event) => {
+    if (event.sender !== railView.webContents) return
+    viewHost.createHumanTab({ reuseAny: false })
+  })
+  ipcMain.handle('workbench:close-human-tab', (event, key) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return viewHost.closeHumanTask(key)
+  })
+  ipcMain.handle('workbench:dismiss-task', (event, key) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return viewHost.dismissTask(key)
+  })
+  ipcMain.handle('workbench:clear-result', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    lastResult = null
+    return { ok: true }
+  })
+  ipcMain.handle('workbench:new-dsh-session', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return newDshSession()
+  })
+  ipcMain.handle('workbench:switch-dsh-session', (event, title) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return switchDshSession(title)
+  })
+  ipcMain.handle('workbench:archive-dsh-session', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return archiveDshSession(id)
+  })
+  ipcMain.handle('workbench:dsh-menu', (event, text) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return dshMenu(text)
+  })
+  ipcMain.handle('workbench:dsh-more', (event, action) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return dshMore(action)
+  })
+  ipcMain.handle('workbench:model-settings', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return openModelSettings()
+  })
+  ipcMain.handle('workbench:about', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, version: APP_VERSION, developer: '览平科技工作室' }
+  })
+  ipcMain.handle('workbench:check-update', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return checkForUpdates()
+  })
+  ipcMain.handle('workbench:install-update', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return downloadAndInstallUpdate(payload)
+  })
+  ipcMain.on('workbench:model-settings-close', (event) => {
+    if (modelSettingsWindow && event.sender === modelSettingsWindow.webContents) {
+      modelSettingsWindow.close()
+    }
+  })
+  ipcMain.handle('workbench:model-settings-load', async (event) => {
+    if (!modelSettingsWindow || event.sender !== modelSettingsWindow.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return await modelSettingsState()
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:model-settings-save', async (event, payload) => {
+    if (!modelSettingsWindow || event.sender !== modelSettingsWindow.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return await saveModelProvider(payload)
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:model-settings-delete', async (event, route) => {
+    if (!modelSettingsWindow || event.sender !== modelSettingsWindow.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return await deleteModelProvider(route)
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.on('workbench:takeover', (event, taskKey) => {
+    if (event.sender !== railView.webContents) return
+    if (typeof taskKey !== 'string') return
+    viewHost.setVisibleTask(taskKey)
+    win.show()
+    win.focus()
+  })
+  ipcMain.on('workbench:human-done', (event, id) => {
+    if (event.sender !== railView.webContents) return
+    resolveHuman(id)
+  })
+  ipcMain.handle('workbench:export-result', (event, format) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return exportResult(format)
+  })
+
+  const token = randomBytes(24).toString('hex')
+  bridge = await startBridge({
+    token,
+    host: viewHost,
+    onWebUrl: (url) => {
+      log(`dsh web url received: ${url.replace(/token=[^&]+/, 'token=…')}`)
+      sendStatus('ready', '已就绪', '右侧是 Agent 面板，中间是真实网页视图')
+      void loadWebUi(url)
+    },
+    onResult: sendResult,
+    onHuman: sendHuman,
+    onLog: log,
+  })
+  log(`bridge listening at ${bridge.url}`)
+
+  void startDsh(bridge.url, token)
+}
+
+async function shutdown(code) {
+  if (shuttingDown) return
+  shuttingDown = true
+  try { clearInterval(dshSessionsTimer) } catch {}
+  try { dshChild?.kill() } catch {}
+  try { await bridge?.close() } catch {}
+  try { logStream?.end() } catch {}
+  app.exit(code)
+}
+
+app.whenReady().then(() => {
+  app.setAppUserModelId('com.defo.browser')
+  Menu.setApplicationMenu(null)
+  createWindow().catch((error) => {
+    console.error(error)
+    app.exit(1)
+  })
+})
+
+app.on('window-all-closed', () => { void shutdown(0) })
+app.on('before-quit', (event) => {
+  if (shuttingDown) return
+  event.preventDefault()
+  void shutdown(0)
+})

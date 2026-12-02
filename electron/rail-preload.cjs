@@ -1,0 +1,37 @@
+const { contextBridge, ipcRenderer } = require('electron')
+
+function listen(channel, callback) {
+  const listener = (_event, payload) => callback(payload)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
+contextBridge.exposeInMainWorld('workbench', {
+  onTasks: callback => listen('workbench:tasks', callback),
+  onResult: callback => listen('workbench:result', callback),
+  onTrail: callback => listen('workbench:trail', callback),
+  onStatus: callback => listen('workbench:status', callback),
+  onHuman: callback => listen('workbench:human', callback),
+  onHumanResolved: callback => listen('workbench:human-resolved', callback),
+  onDshSessions: callback => listen('workbench:dsh-sessions', callback),
+  newDshSession: () => ipcRenderer.invoke('workbench:new-dsh-session'),
+  switchDshSession: title => ipcRenderer.invoke('workbench:switch-dsh-session', title),
+  archiveDshSession: id => ipcRenderer.invoke('workbench:archive-dsh-session', id),
+  onConfirmDeleteSession: callback => listen('workbench:confirm-delete-session', callback),
+  dshMenu: text => ipcRenderer.invoke('workbench:dsh-menu', text),
+  dshMore: action => ipcRenderer.invoke('workbench:dsh-more', action),
+  openModelSettings: () => ipcRenderer.invoke('workbench:model-settings'),
+  about: () => ipcRenderer.invoke('workbench:about'),
+  checkUpdate: () => ipcRenderer.invoke('workbench:check-update'),
+  onUpdateProgress: callback => listen('workbench:update-progress', callback),
+  installUpdate: payload => ipcRenderer.invoke('workbench:install-update', payload),
+  switchTask: key => ipcRenderer.send('workbench:switch-task', key),
+  newHumanTab: () => ipcRenderer.send('workbench:new-human-tab'),
+  closeHumanTab: key => ipcRenderer.invoke('workbench:close-human-tab', key),
+  dismissTask: key => ipcRenderer.invoke('workbench:dismiss-task', key),
+  clearResult: () => ipcRenderer.invoke('workbench:clear-result'),
+  takeover: key => ipcRenderer.send('workbench:takeover', key),
+  humanDone: id => ipcRenderer.send('workbench:human-done', id),
+  exportResult: format => ipcRenderer.invoke('workbench:export-result', format),
+  openRailDevTools: () => ipcRenderer.send('workbench:rail-devtools'),
+})
