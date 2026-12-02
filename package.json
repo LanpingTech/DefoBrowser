@@ -48,7 +48,7 @@
   },
   "build": {
     "appId": "com.defo.browser",
-    "productName": "Defo智能浏览器",
+    "productName": "Defo Browser",
     "asar": false,
     "npmRebuild": false,
     "directories": {
@@ -83,11 +83,13 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
+      "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "shortcutName": "Defo智能浏览器",
       "installerIcon": "assets/defo.ico",
-      "uninstallerIcon": "assets/defo.ico"
+      "uninstallerIcon": "assets/defo.ico",
+      "runAfterFinish": true,
+      "menuCategory": false
     },
     "afterPack": "scripts/patch-exe-resources.cjs"
   },

@@ -32,7 +32,7 @@
 - 最新安装包：`https://lanping.tech/defo/Defo-Setup-<version>.exe`
 - 更新清单：`https://lanping.tech/defo/latest.json`
 
-安装包为 NSIS 向导，支持选择安装目录。安装后：
+安装包为 NSIS 向导：可选择「所有用户」（需要管理员权限，默认安装到 `Program FilesDefo Browser`）或「仅当前用户」（无需管理员权限）；安装目录可修改，并会创建桌面和开始菜单快捷方式。安装后：
 
 1. 打开「设置 → 模型设置」，填写提供商、协议、Base URL、API Key 和模型 ID。
 2. 在中间地址栏直接打开网页；或把任务交给右侧 Agent。
