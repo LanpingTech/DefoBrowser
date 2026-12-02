@@ -1,4 +1,5 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +9,7 @@ const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const PROFILE = 'workbench'
 const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE)
 const ADAPTERS_DIR = join(ROOT, 'adapters')
+const COPY_MODE = process.env.WORKBENCH_DISTRIBUTION === '1'
 
 if (!existsSync(join(ROOT, 'node_modules', 'dsh-browser-plus'))) {
   console.error('缺少依赖：先在项目目录执行 npm install')
@@ -30,13 +32,22 @@ function linkExists(linkPath) {
   return existsSync(linkPath) || lstatSync(linkPath, { throwIfNoEntry: false }) !== undefined
 }
 
+const linkedPaths = []
+
 function linkPackage(linkName, target, force = false) {
   const linkPath = join(modulesDir, linkName)
-  if (linkExists(linkPath) && !force) {
-    console.log(`保留已存在的链接：${linkPath}`)
-    return
-  }
-  if (linkExists(linkPath) && force) {
+  linkedPaths.push(linkPath)
+  if (linkExists(linkPath)) {
+    let current
+    try { current = resolve(dirname(linkPath), readlinkSync(linkPath)) } catch {}
+    if (current && resolve(current).toLowerCase() === resolve(target).toLowerCase()) {
+      console.log(`保留已存在的链接：${linkPath}`)
+      return
+    }
+    if (!force) {
+      console.log(`保留已存在的链接：${linkPath}`)
+      return
+    }
     const stat = lstatSync(linkPath, { throwIfNoEntry: false })
     if (stat?.isSymbolicLink()) unlinkSync(linkPath)
     else rmSync(linkPath, { recursive: true, force: true })
@@ -46,23 +57,90 @@ function linkPackage(linkName, target, force = false) {
   console.log(`已链接 ${linkPath} -> ${target}`)
 }
 
-linkPackage('dsh-browser-plus', join(ROOT, 'node_modules', 'dsh-browser-plus'), true)
-linkPackage('workbench-platform', resolve(ROOT, 'platform'), true)
-
-// Business adapters are self-contained directories under adapters/. The setup
-// script only reads each package.json's name; it never hardcodes an adapter.
-const adapterDirs = existsSync(ADAPTERS_DIR)
-  ? readdirSync(ADAPTERS_DIR).map(name => join(ADAPTERS_DIR, name)).filter(dir => existsSync(join(dir, 'package.json')))
-  : []
-for (const dir of adapterDirs) {
-  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-  if (!manifest.name) {
-    console.warn(`跳过没有 name 的 adapter：${dir}`)
-    continue
-  }
-  linkPackage(manifest.name, dir, true)
+function removePath(path) {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (!stat) return
+  if (stat.isSymbolicLink()) unlinkSync(path)
+  else rmSync(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }
-if (adapterDirs.length === 0) console.log('未发现业务 adapter；平台仍可启动。')
+
+function resolveDependencyRoot(fromDir, dependency) {
+  try {
+    const requireFrom = createRequire(join(fromDir, 'package.json'))
+    return dirname(requireFrom.resolve(`${dependency}/package.json`))
+  } catch {
+    return undefined
+  }
+}
+
+const copiedNames = new Set()
+
+function copyPackage(name, source) {
+  if (copiedNames.has(name)) return
+  copiedNames.add(name)
+
+  const target = join(modulesDir, name)
+  mkdirSync(dirname(target), { recursive: true })
+  const staging = `${target}.defo-staging`
+  removePath(staging)
+  cpSync(source, staging, { recursive: true, dereference: true })
+  removePath(target)
+  try {
+    renameSync(staging, target)
+  } catch {
+    cpSync(staging, target, { recursive: true, dereference: true })
+    removePath(staging)
+  }
+  console.log(`已安装模块：${target}`)
+
+  let manifest = {}
+  try { manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8')) } catch {}
+  for (const dependency of Object.keys(manifest.dependencies || {})) {
+    const dependencyRoot = resolveDependencyRoot(source, dependency)
+    if (!dependencyRoot) {
+      console.warn(`跳过缺失依赖：${dependency}`)
+      continue
+    }
+    let dependencyName = dependency
+    try { dependencyName = JSON.parse(readFileSync(join(dependencyRoot, 'package.json'), 'utf8')).name || dependencyName } catch {}
+    copyPackage(dependencyName, dependencyRoot)
+  }
+}
+
+const packages = [
+  ['dsh-browser-plus', join(ROOT, 'node_modules', 'dsh-browser-plus')],
+  ['workbench-platform', join(ROOT, 'platform')],
+  ...(existsSync(ADAPTERS_DIR)
+    ? readdirSync(ADAPTERS_DIR)
+      .sort()
+      .map(name => join(ADAPTERS_DIR, name))
+      .filter(dir => existsSync(join(dir, 'package.json')))
+      .map(dir => {
+        const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+        return [manifest.name, dir]
+      })
+      .filter(([name]) => name)
+    : []),
+]
+
+if (COPY_MODE) {
+  for (const [name, source] of packages) copyPackage(name, source)
+} else {
+  for (const [name, source] of packages) linkPackage(name, source, true)
+}
+
+if (packages.length <= 2) console.log('未发现业务 adapter；平台仍可启动。')
+
+if (!COPY_MODE) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    let ready = true
+    for (const linkPath of linkedPaths) {
+      try { realpathSync.native(linkPath) } catch { ready = false; break }
+    }
+    if (ready) break
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+}
 
 console.log('')
 console.log('下一步：')

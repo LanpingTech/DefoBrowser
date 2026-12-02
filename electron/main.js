@@ -1,7 +1,7 @@
 import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -54,6 +54,8 @@ let browserBounds = { x: RAIL_WIDTH, y: TOPBAR_HEIGHT, width: 800, height: 720 }
 let viewHost
 let bridge
 let dshChild
+let dshRetryCount = 0
+let dshStderrTail = ''
 let logStream
 let shuttingDown = false
 let lastResult = null
@@ -308,10 +310,12 @@ async function readDshSessions() {
   if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) return null
   try {
     return await rightView.webContents.executeJavaScript(`(async () => {
+      let openedSidebar = false;
       if (document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]').length === 0) {
         const toggle = document.querySelector('button[aria-label="打开侧边栏"]');
         if (toggle) {
           toggle.click();
+          openedSidebar = true;
           await new Promise(resolve => setTimeout(resolve, 250));
         }
       }
@@ -341,6 +345,11 @@ async function readDshSessions() {
             sessions.push({ id, title: match[1] });
           }
         }
+      }
+      if (openedSidebar) {
+        const close = document.querySelector('button[aria-label="收起侧边栏"]');
+        if (close) close.click();
+        else document.querySelector('[data-sidebar-mask]')?.click();
       }
       return { sessions, currentId };
     })()`);
@@ -433,22 +442,62 @@ async function newDshSession() {
   }
 }
 
-async function switchDshSession(title) {
+async function switchDshSession(id, title) {
   if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
   try {
-    const result = await rightView.webContents.executeJavaScript(`(() => {
+    const result = await rightView.webContents.executeJavaScript(`(async () => {
+      const sessionId = ${JSON.stringify(String(id ?? ''))};
       const title = ${JSON.stringify(String(title ?? ''))};
-      const menu = [...document.querySelectorAll('button')].find(button =>
-        ((button.getAttribute('aria-label') || '').includes('会话“' + title + '”的操作')));
-      if (!menu) return { ok: false, error: 'session menu not found' };
-      let node = menu;
-      for (let depth = 0; depth < 6 && node; depth += 1) {
-        if (depth > 0 && (node.innerText || '').includes(title)) {
-          node.click();
-          return { ok: true };
+      const findRow = () => {
+        if (sessionId) {
+          const exact = document.querySelector('[role="treeitem"][data-row-key="session:' + sessionId + '"]');
+          if (exact) return exact;
         }
-        node = node.parentElement;
+        return [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')]
+          .find(row => (row.innerText || '').includes(title)) || null;
+      };
+      const openSidebar = () => {
+        const opener = document.querySelector('[data-sidebar-opener="true"], button[aria-label="打开侧边栏"]');
+        if (!opener) return false;
+        opener.click();
+        return true;
+      };
+      const closeSidebar = () => {
+        const toggle = document.querySelector('button[aria-label="收起侧边栏"]');
+        if (toggle) toggle.click();
+      };
+      let openedSidebar = false;
+      let exitedPanel = false;
+      let row = findRow();
+      if (!row) {
+        openedSidebar = openSidebar();
+        if (openedSidebar) await new Promise(resolve => setTimeout(resolve, 400));
+        row = findRow();
       }
+      if (!row) {
+        const newButton = document.querySelector('button[aria-label="新建会话"]');
+        if (newButton) {
+          newButton.click();
+          exitedPanel = true;
+          await new Promise(resolve => setTimeout(resolve, 700));
+          row = findRow();
+          if (!row) {
+            if (!openedSidebar) openedSidebar = openSidebar();
+            if (openedSidebar) {
+              await new Promise(resolve => setTimeout(resolve, 400));
+              row = findRow();
+            }
+          }
+        }
+      }
+      if (row) {
+        row.click();
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (openedSidebar) closeSidebar();
+        return { ok: true, exitedPanel };
+      }
+      if (openedSidebar) closeSidebar();
+      if (exitedPanel && title === '新会话') return { ok: true, exitedPanel };
       return { ok: false, error: 'session row not found' };
     })()`, true)
     setTimeout(() => { void refreshDshSessions() }, 500)
@@ -842,6 +891,7 @@ function runProfileSetup() {
         ...process.env,
         DSH_HOME,
         ELECTRON_RUN_AS_NODE: '1',
+        WORKBENCH_DISTRIBUTION: app.isPackaged ? '1' : '0',
         WORKBENCH_NODE: undefined,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -859,6 +909,21 @@ function runProfileSetup() {
   })
 }
 
+async function waitForProfileLinks() {
+  const modules = join(PROFILE_DIR, 'node_modules')
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      for (const entry of readdirSync(modules, { withFileTypes: true })) {
+        if (!entry.isSymbolicLink()) continue
+        realpathSync.native(join(modules, entry.name))
+      }
+      return true
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  return false
+}
+
 async function startDsh(bridgeUrl, bridgeToken) {
   const profileMissing = !existsSync(PROFILE_DIR)
   if (profileMissing) {
@@ -866,6 +931,11 @@ async function startDsh(bridgeUrl, bridgeToken) {
     rightView.webContents.loadURL(statusPage('正在初始化'))
   }
   const ready = await runProfileSetup()
+  if (ready) {
+    const linksReady = await waitForProfileLinks()
+    if (!linksReady) log('profile links did not stabilize in time')
+    await new Promise(resolve => setTimeout(resolve, 300))
+  }
   if (!ready && profileMissing) {
     sendStatus('error', '初始化失败', '查看应用日志')
     rightView.webContents.loadURL(statusPage('初始化失败', '请查看应用日志后重试'))
@@ -876,6 +946,7 @@ async function startDsh(bridgeUrl, bridgeToken) {
   const args = [DSH_BIN, '--profile', PROFILE, '--patch', PATCH]
   for (const patch of adapterPatches) args.push('--patch', patch)
   args.push('--no-open', '--port', '0')
+  dshStderrTail = ''
   const dshRuntime = process.env.WORKBENCH_NODE || process.execPath
   const bundledNode = !process.env.WORKBENCH_NODE
   log(`spawn dsh: ${dshRuntime} ${args.join(' ')} (adapters=${adapterPatches.length})`)
@@ -901,6 +972,7 @@ async function startDsh(bridgeUrl, bridgeToken) {
     const url = extractWebUrl(text)
     if (url) {
       log(`dsh web url received from stdout: ${url.replace(/token=[^\s&]+/, 'token=…')}`)
+      dshRetryCount = 0
       sendStatus('ready', '已就绪', 'Agent 面板 · 真实网页视图')
       void loadWebUi(url)
     }
@@ -908,6 +980,7 @@ async function startDsh(bridgeUrl, bridgeToken) {
   dshChild.stderr.on('data', (chunk) => {
     const text = chunk.trimEnd()
     log(`[dsh stderr] ${text}`)
+    dshStderrTail = (dshStderrTail + text + '\n').slice(-8000)
     if (/error|failed|fatal|EADDRINUSE|Cannot find|ERR_/i.test(text)) {
       sendStatus('starting', '服务输出诊断…', text.split('\n').slice(-3).join(' '))
     }
@@ -915,8 +988,18 @@ async function startDsh(bridgeUrl, bridgeToken) {
   dshChild.on('exit', (code, signal) => {
     if (shuttingDown) return
     log(`dsh exited code=${code} signal=${signal}`)
+    const retryable = /realpath|errno: -4094/i.test(dshStderrTail)
+    if (retryable && dshRetryCount < 30) {
+      dshRetryCount += 1
+      sendStatus('starting', `正在重试启动服务（${dshRetryCount}/30）…`)
+      setTimeout(() => {
+        if (!shuttingDown) void startDsh(bridgeUrl, bridgeToken)
+      }, 3000)
+      return
+    }
+    dshRetryCount = 0
     sendStatus('error', `服务已退出（${code ?? signal}）`, '查看应用日志')
-    rightView.webContents.loadURL(statusPage('服务已退出', `退出码：${code ?? signal}\n\n查看 ${LOG_FILE} 获取完整诊断。`))
+    rightView.webContents.loadURL(statusPage('服务已退出', `退出码：${code ?? signal}\n\n查看应用日志获取完整诊断。`))
   })
   dshChild.on('error', (error) => {
     log(`dsh spawn error: ${String(error)}`)
@@ -1157,9 +1240,9 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return newDshSession()
   })
-  ipcMain.handle('workbench:switch-dsh-session', (event, title) => {
+  ipcMain.handle('workbench:switch-dsh-session', (event, id, title) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    return switchDshSession(title)
+    return switchDshSession(id, title)
   })
   ipcMain.handle('workbench:archive-dsh-session', (event, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

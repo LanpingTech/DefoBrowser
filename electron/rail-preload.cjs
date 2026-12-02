@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('workbench', {
   onHumanResolved: callback => listen('workbench:human-resolved', callback),
   onDshSessions: callback => listen('workbench:dsh-sessions', callback),
   newDshSession: () => ipcRenderer.invoke('workbench:new-dsh-session'),
-  switchDshSession: title => ipcRenderer.invoke('workbench:switch-dsh-session', title),
+  switchDshSession: (id, title) => ipcRenderer.invoke('workbench:switch-dsh-session', id, title),
   archiveDshSession: id => ipcRenderer.invoke('workbench:archive-dsh-session', id),
   onConfirmDeleteSession: callback => listen('workbench:confirm-delete-session', callback),
   dshMenu: text => ipcRenderer.invoke('workbench:dsh-menu', text),

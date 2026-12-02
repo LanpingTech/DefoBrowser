@@ -236,13 +236,13 @@ function renderDshSessions(data) {
     const id = typeof session === 'string' ? '' : String(session?.id ?? '')
     const active = id ? id === currentId : title === (data?.current ?? '')
     return `<div class="dsh-session-row">
-      <button class="dsh-session${active ? ' active' : ''}" data-title="${escapeHtml(title)}">${escapeHtml(title)}</button>
+      <button class="dsh-session${active ? ' active' : ''}" data-id="${escapeHtml(id)}" data-title="${escapeHtml(title)}">${escapeHtml(title)}</button>
       ${id ? `<button class="dsh-session-x" data-archive-id="${escapeHtml(id)}" data-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
     </div>`
   }).join('')
   for (const button of dshSessionsEl.querySelectorAll('.dsh-session')) {
     button.addEventListener('click', async () => {
-      const result = await window.workbench.switchDshSession(button.dataset.title)
+      const result = await window.workbench.switchDshSession(button.dataset.id, button.dataset.title)
       if (!result?.ok) await showAlert(result?.error ?? '切换会话失败', '切换失败')
     })
   }
