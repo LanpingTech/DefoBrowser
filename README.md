@@ -128,6 +128,15 @@ node scripts/test-export.mjs
 - Agent 的响应速度取决于所配置模型/网关的延迟。
 - 在线更新需要更新服务器可访问；当前正式更新源为 `https://lanping.tech/defo/latest.json`。
 
+## 致谢
+
+本项目的实现建立在以下开源项目之上：
+
+- [DeepSeek Harness (dsh)](https://github.com/deepseek-ai/deepseek-harness) 及其 Cordis 插件框架：提供 Agent 运行时、工具协议与可扩展的宿主能力。感谢 DeepSeek Harness 的开发者与贡献者。
+- [Electron](https://www.electronjs.org/)（[electron/electron](https://github.com/electron/electron)）：提供跨平台桌面容器与 WebContentsView 真视图。感谢 Electron 社区与贡献者。
+
+上述项目的名称与商标归各自所有者所有；本项目与它们没有隶属或背书关系。
+
 ## License
 
 本项目采用 [MIT License](LICENSE)。
