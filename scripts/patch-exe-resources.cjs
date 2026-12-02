@@ -37,5 +37,16 @@ module.exports = async function afterPack(context) {
     versionInfo.outputToResourceEntries(res.entries)
   }
   res.outputResource(exe)
-  fs.writeFileSync(exePath, Buffer.from(exe.generate()))
+  const output = Buffer.from(exe.generate())
+  let lastError
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      fs.writeFileSync(exePath, output)
+      return
+    } catch (error) {
+      lastError = error
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
+  throw lastError
 }

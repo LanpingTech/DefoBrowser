@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,7 +37,9 @@ function linkPackage(linkName, target, force = false) {
     return
   }
   if (linkExists(linkPath) && force) {
-    rmSync(linkPath, { force: true })
+    const stat = lstatSync(linkPath, { throwIfNoEntry: false })
+    if (stat?.isSymbolicLink()) unlinkSync(linkPath)
+    else rmSync(linkPath, { recursive: true, force: true })
     console.log(`更新链接：${linkPath}`)
   }
   symlinkSync(target, linkPath, 'junction')

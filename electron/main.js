@@ -861,15 +861,15 @@ function runProfileSetup() {
 
 async function startDsh(bridgeUrl, bridgeToken) {
   const profileMissing = !existsSync(PROFILE_DIR)
-  if (profileMissing || app.isPackaged) {
-    sendStatus('starting', profileMissing ? '正在初始化…' : '正在准备运行环境…')
-    if (profileMissing) rightView.webContents.loadURL(statusPage('正在初始化'))
-    const ready = await runProfileSetup()
-    if (!ready && profileMissing) {
-      sendStatus('error', '初始化失败', '查看应用日志')
-      rightView.webContents.loadURL(statusPage('初始化失败', '请查看应用日志后重试'))
-      return
-    }
+  if (profileMissing) {
+    sendStatus('starting', '正在初始化…')
+    rightView.webContents.loadURL(statusPage('正在初始化'))
+  }
+  const ready = await runProfileSetup()
+  if (!ready && profileMissing) {
+    sendStatus('error', '初始化失败', '查看应用日志')
+    rightView.webContents.loadURL(statusPage('初始化失败', '请查看应用日志后重试'))
+    return
   }
   sendStatus('starting', '正在启动…', `profile: ${PROFILE}`)
   const adapterPatches = process.env.WORKBENCH_DISABLE_ADAPTERS === '1' ? [] : discoverAdapterPatches()
