@@ -120,7 +120,6 @@ node scripts/test-1688-parse.mjs
 node scripts/test-export.mjs
 ```
 
-当前测试覆盖 1688 搜索结果的 GBK URL、价格/起订量解析、筛选与导出。
 
 ## 已知限制
 
@@ -131,7 +130,7 @@ node scripts/test-export.mjs
 
 ## License
 
-本仓库暂未声明开源许可证。未经授权请勿用于商业分发。
+本项目采用 [MIT License](LICENSE)。
 
 ---
 
