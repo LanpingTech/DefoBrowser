@@ -2,7 +2,7 @@
 
 > 一个面向真实网页任务的单窗口桌面智能浏览器：左侧管理会话与结果，中间是真实网页视图，右侧是 Agent 对话区，两侧分隔线可拖拽调整。
 
-[![Release](https://img.shields.io/github/v/release/LanpingTech/DefoBrowser?label=release)](https://github.com/LanpingTech/DefoBrowser/releases)
+[![Release 0.0.1](https://img.shields.io/badge/release-0.0.1-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.1)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-2f6fdf)](#系统要求)
 
 ![Defo智能浏览器界面](docs/screenshot.png)
