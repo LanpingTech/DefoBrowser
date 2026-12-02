@@ -1,8 +1,46 @@
 # Defo智能浏览器
 
-基于 DeepSeek Harness 的单窗口桌面智能浏览器：左侧会话/任务/浏览/结果/轨迹，中间真实网页视图，右侧 Agent 对话区。
+> 一个面向真实网页任务的单窗口桌面智能浏览器：左侧管理会话与结果，中间是真实网页视图，右侧是 Agent 对话区，两侧分隔线可拖拽调整。
+
+[![Release](https://img.shields.io/github/v/release/LanpingTech/DefoBrowser?label=release)](https://github.com/LanpingTech/DefoBrowser/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-2f6fdf)](#系统要求)
+
+![Defo智能浏览器界面](docs/screenshot.png)
+
+## 特性
+
+- **单窗口三栏布局**：智能体会话、真实网页、Agent 对话同屏协作；中间与两侧面板可拖拽调宽。
+- **真实浏览器视图**：基于 Electron `WebContentsView` 和持久化分区，Agent 与人共享同一个页面，不做截图代理。
+- **Agent 工具化操作**：通过 DeepSeek Harness 的工具协议驱动导航、点击、输入、页面信息提取和业务适配器。
+- **人工接管**：遇到登录、验证码或安全验证时暂停任务，在中间视图人工处理，完成后 Agent 继续。
+- **站点适配器**：业务站点的 URL 匹配、会话检查、结构化提取和工具声明全部收在 `adapters/`；平台层不写死站点逻辑。
+- **API-only 模型配置**：设置 → 模型设置，直接读写 dsh 的模型提供商与凭据，不需要 DeepSeek 账号登录。
+- **结构化结果与导出**：提取结果在左栏以表格展示，可导出 CSV / Excel。
+- **桌面安装与在线更新**：NSIS 安装包；客户端从更新服务器读取版本清单，校验 sha256 后下载并启动安装程序。
+- **简洁直接的界面**：统一顶栏、会话标题、设置菜单；空状态和提示保持短句，不使用解释性废话。
+
+## 系统要求
+
+- Windows 10 / 11 x64
+- 首次启动会自动创建运行环境，需要能写入用户目录
+- 使用 Agent 功能前需要配置一个支持 OpenAI / Anthropic / Gemini 协议的模型 API
+
+## 安装
+
+从 [Releases](https://github.com/LanpingTech/DefoBrowser/releases) 下载最新安装包，或直接使用更新源：
+
+- 最新安装包：`https://lanping.tech/defo/Defo-Setup-<version>.exe`
+- 更新清单：`https://lanping.tech/defo/latest.json`
+
+安装包为 NSIS 向导，支持选择安装目录。安装后：
+
+1. 打开「设置 → 模型设置」，填写提供商、协议、Base URL、API Key 和模型 ID。
+2. 在中间地址栏直接打开网页；或把任务交给右侧 Agent。
+3. 需要多步骤操作、提取和导出时，让 Agent 使用浏览器工具执行。
 
 ## 开发
+
+环境：Node.js 24、Windows。
 
 ```bash
 npm install --legacy-peer-deps
@@ -10,9 +48,9 @@ npm run setup
 npm start
 ```
 
-- 开发环境需要 Node.js 24。
-- dsh profile 默认位于 `~/.dsh/profiles/workbench`；`npm run setup` 会创建 profile 并链接 `platform/`、`adapters/` 和浏览器插件。
-- 模型通过「设置 → 模型设置」以 API 方式配置，不使用账号登录。
+- `npm run setup` 会在 `~/.dsh/profiles/workbench` 创建 dsh profile，并链接 `platform/`、`adapters/` 和浏览器插件。
+- 开发版每次启动会重新链接这些目录，确保代码修改立即生效。
+- 模型选择与凭据保存在本机 dsh 配置中，不写入仓库。
 
 ## 构建安装包
 
@@ -20,33 +58,81 @@ npm start
 npm run dist
 ```
 
-产物：`dist/Defo-Setup-<version>.exe`（NSIS，x64，可选安装目录）。
+产物：`dist/Defo-Setup-<version>.exe`。
 
-首次启动安装版时会自动创建 dsh profile，不需要用户手动执行命令。
+- Electron 固定为 `44.11.5`，这是当前 dsh 原生模块支持的运行时版本。
+- 构建在 `afterPack` 阶段写入应用图标、产品名和公司信息。
+- 首次启动安装版会自动创建 dsh profile，并修复到安装目录的插件链接。
 
-## 更新
+网络受限时可使用镜像：
 
-客户端会读取 `package.json` 的 `defo.updateUrl`，或环境变量 `DEFO_UPDATE_URL`，请求一个 JSON 版本清单：
+```bash
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ \
+ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ \
+npm run dist
+```
+
+## 发布与更新
+
+1. 修改 `package.json` 的 `version`。
+2. 执行 `npm run dist` 生成安装包。
+3. 将安装包上传到更新服务器，并更新 `latest.json`：
 
 ```json
 {
-  "version": "0.1.1",
-  "url": "https://<更新服务器>/defo/Defo-Setup-0.1.1.exe",
+  "version": "0.0.1",
+  "url": "https://lanping.tech/defo/Defo-Setup-0.0.1.exe",
   "sha256": "<安装包 sha256>",
   "notes": "更新说明"
 }
 ```
 
-检测到更高版本后，用户确认即可下载安装包、校验 sha256 并启动 NSIS 安装程序；应用会退出以便覆盖安装。
+4. 在 GitHub 创建对应版本的 Release。
 
-当前更新源已部署在阿里机：`https://lanping.tech/defo/latest.json`，安装包与清单位于服务器 `/var/www/aethonswarm-site/defo/`。发布新版本时更新清单中的 version、url、sha256 即可。
+客户端更新地址由 `package.json` 的 `defo.updateUrl` 提供，也可用环境变量 `DEFO_UPDATE_URL` 覆盖。检查到更高版本后，会显示版本与说明，确认后下载安装包、校验 sha256 并启动 NSIS 安装程序，当前应用退出以便覆盖安装。
 
-## 目录
+## 架构
 
-- `electron/`：Electron 主进程、顶栏、左栏、分栏、模型设置。
-- `platform/`：工作台平台插件、SiteAdapter 注册与浏览器桥。
-- `adapters/`：业务站点适配器（当前包含 1688 与示例适配器）。
+```mermaid
+flowchart LR
+  UI[Defo 桌面外壳] -->|WebContentsView| Browser[真实网页视图]
+  UI -->|WebContentsView| Agent[Agent 对话区]
+  UI -->|本地桥 /view /task /trail /result /human| Platform[workbench-platform]
+  Platform --> Adapters[站点适配器]
+  Platform -->|dsh-browser 工具| DSH[DeepSeek Harness Host]
+  DSH --> Models[模型 API]
+  Agent --> DSH
+```
+
+- `electron/`：BaseWindow、顶栏、左栏、分栏、模型设置、更新与安装包资源。
+- `platform/`：工具注册、站点适配器注册表、浏览器视图宿主桥。
+- `adapters/`：各业务站点的匹配、会话检查、提取和工具实现。
 - `patch/`：dsh profile 的补丁层。
-- `assets/`：应用图标与安装包资源。
-- `scripts/`：初始化、测试与开发辅助脚本。
+- `scripts/`：初始化、测试、截图、CDP 辅助与打包资源脚本。
 - `research/`：前期调研资料。
+
+平台层不包含具体站点的 URL、选择器或反爬逻辑；新增站点只需要增加一个 `adapters/<name>` 目录。
+
+## 测试
+
+```bash
+node scripts/test-1688-parse.mjs
+node scripts/test-export.mjs
+```
+
+当前测试覆盖 1688 搜索结果的 GBK URL、价格/起订量解析、筛选与导出。
+
+## 已知限制
+
+- 安装包未做代码签名，Windows SmartScreen 可能给出未知发布者提示。
+- 站点适配器按需增加；当前仓库内置 1688 与示例适配器。
+- Agent 的响应速度取决于所配置模型/网关的延迟。
+- 在线更新需要更新服务器可访问；当前正式更新源为 `https://lanping.tech/defo/latest.json`。
+
+## License
+
+本仓库暂未声明开源许可证。未经授权请勿用于商业分发。
+
+---
+
+由 览平科技工作室 开发与维护。
