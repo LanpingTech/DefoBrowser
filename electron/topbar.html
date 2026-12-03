@@ -30,7 +30,7 @@
     }
     .top-spacer { flex: 1; min-width: 0; }
     .tabs-area {
-      flex: 1 1 auto; width: auto; min-width: 0;
+      flex: 0 0 var(--address-width); width: var(--address-width); min-width: 0;
       height: 100%; display: flex; align-items: center; gap: 3px;
       padding-top: 0; background: #ffffff;
       -webkit-app-region: no-drag; box-sizing: border-box;
@@ -73,10 +73,10 @@
     }
     .bottom-left { flex: 0 0 var(--rail-width); width: var(--rail-width); height: 100%; }
     .left {
-      flex: 0 0 auto;
-      width: auto;
+      flex: 0 0 var(--rail-width);
+      width: var(--rail-width);
       min-width: 0;
-      max-width: none;
+      max-width: var(--rail-width);
       height: 100%;
       display: flex;
       align-items: center;

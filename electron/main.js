@@ -1496,6 +1496,10 @@ async function createWindow() {
     clampWidths(width)
     return { railWidth, centerWidth: Math.max(0, width - railWidth - rightWidth) }
   })
+  ipcMain.handle('workbench:topbar-tabs', (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, tabs: [] }
+    return { ok: true, tabs: viewHost.listHumanTabs() }
+  })
   ipcMain.handle('workbench:ask-ai', async (event, value) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     const question = String(value ?? '').trim().slice(0, 2000)

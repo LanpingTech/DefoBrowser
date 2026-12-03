@@ -56,6 +56,7 @@ function renderTabs(tabs) {
 }
 
 window.topbar.onTabs(renderTabs)
+window.topbar.tabs().then(result => renderTabs(result?.tabs ?? [])).catch(() => {})
 newTabBtn.addEventListener('click', () => window.topbar.newTab())
 
 let state = { url: '', canGoBack: false, canGoForward: false, loading: false }

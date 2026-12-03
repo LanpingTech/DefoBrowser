@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('topbar', {
   onState: callback => listen('workbench:address-state', callback),
   onMetrics: callback => listen('workbench:topbar-metrics', callback),
   metrics: () => ipcRenderer.invoke('workbench:topbar-metrics'),
+  tabs: () => ipcRenderer.invoke('workbench:topbar-tabs'),
   onWindowState: callback => listen('workbench:window-state', callback),
   onSession: callback => listen('workbench:session-state', callback),
   onTabs: callback => listen('workbench:topbar-tabs', callback),
