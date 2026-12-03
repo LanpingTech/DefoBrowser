@@ -27,8 +27,8 @@ const MIN_RAIL_WIDTH = 300
 const MIN_RIGHT_WIDTH = 300
 const MIN_CENTER_WIDTH = 360
 const SPLITTER_WIDTH = 8
-const TOPBAR_HEIGHT = 74
-const RAIL_TOP = 34
+const TOPBAR_HEIGHT = 80
+const RAIL_TOP = 40
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const PROFILE = 'workbench'
 const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE)
@@ -253,12 +253,6 @@ async function exportResult(format) {
   } catch (error) {
     log(`result export failed: ${String(error)}`)
     return { ok: false, error: String(error) }
-  }
-}
-
-function sendSessionState() {
-  if (topbarView && !topbarView.webContents.isDestroyed()) {
-    topbarView.webContents.send('workbench:session-state', currentSession)
   }
 }
 
@@ -575,7 +569,6 @@ async function refreshDshSessions() {
     id: data.currentId || current?.id || '',
     title: current?.title || '',
   }
-  sendSessionState()
   dshSessionsSnapshot = { ...data, sessions }
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:dsh-sessions', dshSessionsSnapshot)
@@ -629,10 +622,7 @@ async function renameDshSession(id, title) {
     const value = await dshRpc('session/rename', { request: { sessionId: id, title: name } })
     const accepted = typeof value?.title === 'string' ? value.title : name
     sessionTitleOverride = { id, title: accepted }
-    if (currentSession.id === id) {
-      currentSession = { id, title: accepted }
-      sendSessionState()
-    }
+    if (currentSession.id === id) currentSession = { id, title: accepted }
     await refreshDshSessions()
     return { ok: true, title: accepted }
   } catch (error) {
@@ -640,29 +630,44 @@ async function renameDshSession(id, title) {
   }
 }
 
-function showSessionMenu(id, title) {
-  if (typeof id !== 'string' || !id) return
-  const menu = Menu.buildFromTemplate([
-    { label: '重命名', click: () => topbarView?.webContents.send('workbench:session-rename-start') },
-    { label: '复制会话 ID', click: () => clipboard.writeText(id) },
-    { type: 'separator' },
-    { label: '删除会话', click: () => { void deleteDshSessionWithConfirm(id, title) } },
-  ])
-  menu.popup()
-}
-
 async function newDshSession() {
   if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  const beforeId = currentSession.id
   try {
-    const result = await rightView.webContents.executeJavaScript(`(() => {
-      const button = document.querySelector('button[class*="newSession"]')
-        || [...document.querySelectorAll('button')].find(item => (item.innerText || '').trim() === '新建会话');
-      if (!button) return { ok: false, error: 'new-session button not found' };
+    const result = await rightView.webContents.executeJavaScript(`(async () => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const findWorkspaceNew = () => [...document.querySelectorAll('button[aria-label]')]
+        .find(button => /^在“.+”中新建会话$/.test(button.getAttribute('aria-label') || ''));
+      const findGlobalNew = () => document.querySelector('button[class*="newSession"]')
+        || [...document.querySelectorAll('button')].find(item => (item.innerText || '').trim().startsWith('新会话'));
+      let opened = false;
+      let button = findWorkspaceNew();
+      if (!button) {
+        const opener = document.querySelector('[data-sidebar-opener="true"], button[aria-label="打开侧边栏"]');
+        if (opener) {
+          opener.click();
+          opened = true;
+          await wait(450);
+        }
+        button = findWorkspaceNew();
+      }
+      if (!button) button = findGlobalNew();
+      if (!button) {
+        if (opened) document.querySelector('button[aria-label="收起侧边栏"]')?.click();
+        return { ok: false, error: '未找到新建会话入口' };
+      }
       button.click();
+      await wait(500);
+      if (opened) document.querySelector('button[aria-label="收起侧边栏"]')?.click();
+      const composer = document.querySelector('[contenteditable="true"]');
+      if (composer) composer.focus();
       return { ok: true };
     })()`, true)
-    setTimeout(() => { void refreshDshSessions() }, 400)
-    return result
+    if (!result?.ok) return result
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await refreshDshSessions()
+    const created = currentSession.id !== '' && currentSession.id !== beforeId
+    return { ok: true, created, sessionId: currentSession.id }
   } catch (error) {
     return { ok: false, error: String(error) }
   }
@@ -1497,7 +1502,6 @@ async function createWindow() {
   topbarView.webContents.send('workbench:address-state', viewHost.addressState())
   layout()
   sendWindowState()
-  sendSessionState()
   await rightView.webContents.loadURL(statusPage('对话正在加载'))
 
   ipcMain.on('workbench:switch-task', (event, key) => {
@@ -1640,9 +1644,11 @@ async function createWindow() {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     return renameDshSession(id, title)
   })
-  ipcMain.on('workbench:session-menu', (event, id, title) => {
-    if (event.sender !== topbarView.webContents) return
-    showSessionMenu(id, title)
+  ipcMain.handle('workbench:topbar-session-copy', (event, id) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
+    clipboard.writeText(id)
+    return { ok: true }
   })
   ipcMain.handle('workbench:topbar-sessions', (event) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized', sessions: [] }

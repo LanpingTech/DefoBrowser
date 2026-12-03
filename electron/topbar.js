@@ -76,9 +76,111 @@ enableWheelScroll(tabsEl)
 const sessionTabsEl = document.getElementById('session-tabs')
 const newSessionBtn = document.getElementById('new-session')
 
+const toastEl = document.getElementById('toast')
+let toastTimer
+function showToast(text) {
+  toastEl.textContent = text
+  toastEl.hidden = false
+  requestAnimationFrame(() => toastEl.classList.add('show'))
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toastEl.classList.remove('show')
+    setTimeout(() => { toastEl.hidden = true }, 180)
+  }, 1600)
+}
+
 let sessionRenderKey = ''
+let pendingSessionsData = null
+let renamingSessionId = ''
+
+function beginSessionRename(element) {
+  if (renamingSessionId) return
+  const id = element.dataset.sessionId
+  if (!id) return
+  const titleEl = element.querySelector('.tab-title')
+  if (!titleEl) return
+  renamingSessionId = id
+  const original = titleEl.textContent
+  const input = document.createElement('input')
+  input.className = 'tab-rename'
+  input.type = 'text'
+  input.value = original
+  input.spellcheck = false
+  input.addEventListener('click', event => event.stopPropagation())
+  input.addEventListener('dblclick', event => event.stopPropagation())
+  titleEl.replaceWith(input)
+  input.focus()
+  input.select()
+  let ended = false
+
+  const finish = (rerenderPending) => {
+    renamingSessionId = ''
+    if (rerenderPending && pendingSessionsData) {
+      const data = pendingSessionsData
+      pendingSessionsData = null
+      renderSessions(data)
+    } else {
+      pendingSessionsData = null
+    }
+  }
+
+  const restore = () => {
+    if (ended) return
+    ended = true
+    if (input.isConnected) {
+      titleEl.textContent = original
+      input.replaceWith(titleEl)
+    }
+    finish(true)
+  }
+
+  const commit = async () => {
+    if (ended) return
+    const value = input.value.trim()
+    if (!value) {
+      showToast('会话名称不能为空')
+      input.focus()
+      return
+    }
+    ended = true
+    if (value === original) {
+      if (input.isConnected) input.replaceWith(titleEl)
+      finish(true)
+      return
+    }
+    const result = await window.topbar.renameSession(id, value)
+    if (!result?.ok) {
+      showToast(result?.error || '重命名失败')
+      ended = false
+      restore()
+      return
+    }
+    const nextTitle = result.title || value
+    titleEl.textContent = nextTitle
+    element.dataset.sessionTitle = nextTitle
+    element.title = nextTitle
+    if (input.isConnected) input.replaceWith(titleEl)
+    finish(false)
+  }
+
+  input.addEventListener('keydown', (event) => {
+    event.stopPropagation()
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void commit()
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      restore()
+    }
+  })
+  input.addEventListener('blur', () => { if (!ended) void commit() })
+}
 
 function renderSessions(data) {
+  if (renamingSessionId) {
+    pendingSessionsData = data
+    return
+  }
   const sessions = Array.isArray(data?.sessions) ? data.sessions : []
   const currentId = String(data?.currentId ?? '')
   const currentTitle = String(data?.current ?? '')
@@ -95,14 +197,22 @@ function renderSessions(data) {
     </div>`
   }).join('')
   for (const element of sessionTabsEl.querySelectorAll('.tab')) {
-    element.addEventListener('click', async () => {
+    element.addEventListener('click', async (event) => {
+      if (event.target.closest('input')) return
       if (element.classList.contains('active')) return
       const result = await window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
       if (!result?.ok) element.title = result?.error ?? '切换会话失败'
     })
-    element.addEventListener('contextmenu', (event) => {
+    element.addEventListener('dblclick', (event) => {
+      if (event.target.closest('button') || event.target.closest('input')) return
+      beginSessionRename(element)
+    })
+    element.addEventListener('contextmenu', async (event) => {
       event.preventDefault()
-      if (element.dataset.sessionId) window.topbar.sessionMenu(element.dataset.sessionId, element.dataset.sessionTitle)
+      const id = element.dataset.sessionId
+      if (!id) return
+      const result = await window.topbar.copySessionId(id)
+      showToast(result?.ok ? '已复制会话 ID' : (result?.error || '复制失败'))
     })
     element.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
@@ -126,7 +236,17 @@ function renderSessions(data) {
 
 window.topbar.onSessions(renderSessions)
 window.topbar.sessions().then(renderSessions).catch(() => {})
-newSessionBtn.addEventListener('click', () => window.topbar.newSession())
+newSessionBtn.addEventListener('click', async () => {
+  if (newSessionBtn.disabled) return
+  newSessionBtn.disabled = true
+  const result = await window.topbar.newSession()
+  newSessionBtn.disabled = false
+  if (!result?.ok) {
+    showToast(result?.error || '新建会话失败')
+    return
+  }
+  if (result.created === false) showToast('当前已是新会话')
+})
 enableWheelScroll(sessionTabsEl)
 
 let state = { url: '', canGoBack: false, canGoForward: false, loading: false }
@@ -233,88 +353,4 @@ document.getElementById('win-min').addEventListener('click', () => window.topbar
 winMax.addEventListener('click', () => window.topbar.toggleMaximize())
 document.getElementById('win-close').addEventListener('click', () => window.topbar.close())
 
-const sessionTitle = document.getElementById('session-title')
-const sessionInput = document.getElementById('session-title-input')
-const sessionMore = document.getElementById('session-more')
-let session = { id: '', title: '' }
-let editing = false
-let savingRename = false
 
-function renderSession() {
-  if (editing) return
-  const title = session.title.trim()
-  sessionTitle.textContent = title || '新会话'
-  sessionTitle.classList.toggle('muted', title === '')
-  sessionMore.disabled = session.id === ''
-}
-
-function endEditing() {
-  editing = false
-  sessionInput.hidden = true
-  sessionTitle.hidden = false
-  sessionInput.classList.remove('error')
-  sessionInput.title = ''
-  renderSession()
-}
-
-function beginRename() {
-  if (!session.id || editing) return
-  editing = true
-  sessionTitle.hidden = true
-  sessionInput.value = session.title
-  sessionInput.classList.remove('error')
-  sessionInput.title = ''
-  sessionInput.hidden = false
-  sessionInput.focus()
-  sessionInput.select()
-}
-
-async function saveRename() {
-  if (!editing || savingRename) return
-  const value = sessionInput.value.trim()
-  if (!value) {
-    sessionInput.classList.add('error')
-    sessionInput.title = '名称不能为空'
-    return
-  }
-  savingRename = true
-  const result = await window.topbar.renameSession(session.id, value)
-  savingRename = false
-  if (result?.ok) {
-    session = { id: session.id, title: result.title || value }
-    endEditing()
-    return
-  }
-  sessionInput.classList.add('error')
-  sessionInput.title = result?.error || '重命名失败'
-  sessionInput.focus()
-}
-
-sessionMore.addEventListener('click', () => {
-  if (session.id) window.topbar.sessionMenu(session.id, session.title)
-})
-sessionInput.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    void saveRename()
-  }
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    endEditing()
-  }
-})
-sessionInput.addEventListener('input', () => {
-  sessionInput.classList.remove('error')
-  sessionInput.title = ''
-})
-sessionInput.addEventListener('blur', () => {
-  if (editing && !savingRename) endEditing()
-})
-window.topbar.onSession((next) => {
-  const incoming = { id: String(next?.id ?? ''), title: String(next?.title ?? '') }
-  if (editing && incoming.id !== session.id) endEditing()
-  session = incoming
-  renderSession()
-})
-window.topbar.onRenameStart(() => beginRename())
-renderSession()
