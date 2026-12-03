@@ -12,7 +12,7 @@ Defo user-data directory.
 For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snapshot`,
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
 `defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
-`defo_select`, `defo_wait`, `defo_files`, `defo_dialog`, `defo_memory`, `defo_workflow`,
+`defo_select`, `defo_wait`, `defo_assert`, `defo_files`, `defo_dialog`, `defo_memory`, `defo_workflow`,
 and `defo_nav`.
 
 ## Space rules
@@ -106,6 +106,7 @@ node skills/defo-browser/scripts/defo-agent.mjs workflow run "导出订单" --sp
 - `hover`, `dblclick`, `drag --from <json> --to <json> [--steps n]`
 - `select --selector css (--value v | --label l | --index n | --values json)`
 - `wait [--selector css] [--text text] [--state visible|attached|hidden|detached] [--url text] [--function expr] [--ms n] [--timeout ms]`
+- `assert [--selector css] [--state exists|visible|hidden|detached] [--text text] [--value v] [--url text] [--function expr] [--mode equals|contains] [--timeout ms]`
 - `screenshot [--full-page] [--save path] [--inline]`
 - `pdf [--save path] [--landscape]`
 - `console [--level level] [--limit n] [--clear]`

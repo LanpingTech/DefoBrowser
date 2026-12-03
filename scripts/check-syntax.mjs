@@ -5,6 +5,7 @@ import { join } from 'node:path'
 const ROOT = join(import.meta.dirname, '..')
 const files = [
   'benchmarks/bridge-bench.mjs',
+  'benchmarks/real-tasks.mjs',
   'electron/agent-server.js',
   'electron/bridge-server.js',
   'electron/export.js',

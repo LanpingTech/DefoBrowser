@@ -131,6 +131,7 @@ Usage:
   defo-agent drag --from <json> --to <json> [--steps n] [--space name]
   defo-agent select --selector css (--value v | --label l | --index n | --values json) [--space name]
   defo-agent wait [--selector css] [--text text] [--state visible|attached|hidden|detached] [--url text] [--function expr] [--ms n] [--timeout ms] [--space name]
+  defo-agent assert [--selector css] [--state exists|visible|hidden|detached] [--text text] [--value v] [--url text] [--function expr] [--mode equals|contains] [--timeout ms] [--space name]
   defo-agent screenshot [--full-page] [--save path] [--inline] [--space name]
   defo-agent pdf [--save path] [--landscape] [--space name]
   defo-agent console [--level level] [--limit n] [--clear] [--space name]
@@ -319,6 +320,31 @@ original receipt instead of running the action again.
         ...(url !== undefined ? { urlContains: url } : {}),
         ...(fn !== undefined ? { expression: fn } : {}),
         ...(ms !== undefined ? { ms: Number(ms) } : {}),
+        ...(timeout !== undefined ? { timeoutMs: Number(timeout) } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'assert') {
+    const selector = option('selector')
+    const state = option('state')
+    const text = option('text')
+    const value = option('value')
+    const url = option('url')
+    const fn = option('function')
+    const mode = option('mode')
+    const timeout = option('timeout')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_assert',
+      args: {
+        ...(selector !== undefined ? { selector } : {}),
+        ...(state !== undefined ? { state } : {}),
+        ...(text !== undefined ? { text } : {}),
+        ...(value !== undefined ? { value } : {}),
+        ...(url !== undefined ? { urlContains: url } : {}),
+        ...(fn !== undefined ? { expression: fn } : {}),
+        ...(mode !== undefined ? { mode } : {}),
         ...(timeout !== undefined ? { timeoutMs: Number(timeout) } : {}),
       },
     }))

@@ -264,6 +264,24 @@ const TOOLS = [
     },
   },
   {
+    name: 'defo_assert',
+    description: 'Assert a selector state, text, value, URL or page expression and wait until it passes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        selector: { type: 'string' },
+        state: { type: 'string', enum: ['exists', 'visible', 'hidden', 'detached'] },
+        text: { type: 'string' },
+        value: { type: 'string' },
+        url: { type: 'string' },
+        expression: { type: 'string' },
+        mode: { type: 'string', enum: ['contains', 'equals'] },
+        timeoutMs: { type: 'number' },
+      },
+    },
+  },
+  {
     name: 'defo_memory',
     description: 'Read, add or clear per-site notes. Notes are also attached to snapshots of that site.',
     inputSchema: {
@@ -320,6 +338,7 @@ const CALL_MAP = {
   defo_network: 'browser_network',
   defo_select: 'browser_select_option',
   defo_wait: 'browser_wait_for',
+  defo_assert: 'browser_assert',
   defo_dialog: 'browser_dialog',
   defo_memory: 'browser_memory',
   defo_workflow: 'browser_workflow',

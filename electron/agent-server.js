@@ -419,6 +419,80 @@ async function waitForCondition(state, input) {
   return await provider.waitForElement(session, { ...input, timeoutMs })
 }
 
+async function assertCondition(state, input) {
+  const timeoutMs = Math.max(0, Math.min(Number(input.timeoutMs) || 3000, 30_000))
+  const deadline = Date.now() + timeoutMs
+  const mode = input.mode === 'equals' ? 'equals' : 'contains'
+  if (input.urlContains === undefined && input.expression === undefined && input.script === undefined && !input.selector) {
+    throw new Error('browser_assert: selector, urlContains or expression is required')
+  }
+  let last = ''
+  while (true) {
+    try {
+      if (input.urlContains !== undefined) {
+        const tabs = await state.provider.listTabs(state.session)
+        const active = tabs.find(tab => tab.active) ?? tabs[0]
+        const actual = String(active?.url ?? '')
+        if (actual.includes(String(input.urlContains))) return { ok: true, matched: true, actual }
+        last = `url=${actual}`
+      } else if (input.expression !== undefined || input.script !== undefined) {
+        const script = input.script !== undefined ? String(input.script) : `return Boolean((${String(input.expression)}))`
+        const result = await state.provider.execute(state.session, { script, timeoutMs: 5000 })
+        if (!result.ok) {
+          last = result.exception ?? 'evaluate failed'
+        } else if (result.value) {
+          return { ok: true, matched: true, actual: result.value }
+        } else {
+          last = 'expression is falsy'
+        }
+      } else {
+        const selector = String(input.selector)
+        const script = `(() => {
+          const el = document.querySelector(${JSON.stringify(selector)})
+          if (!el) return { found: false }
+          const rect = el.getBoundingClientRect()
+          const style = getComputedStyle(el)
+          return {
+            found: true,
+            visible: rect.width >= 4 && rect.height >= 4 && style.visibility !== 'hidden' && style.display !== 'none',
+            text: String(el.innerText ?? el.textContent ?? '').replace(/\\s+/g, ' ').trim().slice(0, 2000),
+            value: 'value' in el ? String(el.value ?? '') : undefined,
+          }
+        })()`
+        const result = await state.provider.execute(state.session, { script, timeoutMs: 5000 })
+        if (!result.ok) {
+          last = result.exception ?? 'evaluate failed'
+        } else {
+          const actual = result.value ?? { found: false }
+          let pass = actual.found === true
+          const wantedState = input.state
+          if (wantedState === 'exists') pass = actual.found === true
+          else if (wantedState === 'visible') pass = actual.found === true && actual.visible === true
+          else if (wantedState === 'hidden') pass = actual.found !== true || actual.visible !== true
+          else if (wantedState === 'detached') pass = actual.found !== true
+          else if (input.text !== undefined || input.textContains !== undefined || input.value !== undefined) pass = actual.found === true
+          if (input.text !== undefined || input.textContains !== undefined) {
+            const wanted = String(input.text ?? input.textContains)
+            const text = String(actual.text ?? '')
+            pass = pass && (mode === 'equals' ? text === wanted : text.includes(wanted))
+          }
+          if (input.value !== undefined) {
+            const wanted = String(input.value)
+            const value = String(actual.value ?? '')
+            pass = pass && (mode === 'equals' ? value === wanted : value.includes(wanted))
+          }
+          if (pass) return { ok: true, matched: true, actual, selector }
+          last = JSON.stringify(actual)
+        }
+      }
+    } catch (error) {
+      last = String(error?.message || error)
+    }
+    if (Date.now() >= deadline) throw new Error(`browser_assert failed after ${timeoutMs}ms: ${last}`)
+    await sleep(250)
+  }
+}
+
 async function selectOption(state, input) {
   const selector = String(input.selector ?? 'select')
   const payload = {
@@ -583,6 +657,8 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       })
     case 'browser_wait_for':
       return await waitForCondition(state, input)
+    case 'browser_assert':
+      return await assertCondition(state, input)
     case 'browser_back':
       return await provider.back(session)
     case 'browser_forward':

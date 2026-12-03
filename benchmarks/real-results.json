@@ -1,0 +1,68 @@
+{
+  "at": "2026-12-03T12:48:59.903Z",
+  "fixture": "http://127.0.0.1:62355/",
+  "live": true,
+  "passed": 7,
+  "total": 7,
+  "results": [
+    {
+      "name": "订单筛选与异步结果",
+      "ok": true,
+      "ms": 1435
+    },
+    {
+      "name": "悬停双击与下拉",
+      "ok": true,
+      "ms": 603
+    },
+    {
+      "name": "上传校验",
+      "ok": true,
+      "ms": 21044,
+      "checks": {
+        "upload": "defo-real-bench-upload.txt"
+      }
+    },
+    {
+      "name": "下载对账单",
+      "ok": true,
+      "ms": 1254,
+      "checks": {
+        "download": {
+          "path": "C:\\Users\\lanping_tech\\Downloads\\Defo Browser\\artifacts\\file.txt",
+          "bytes": 18
+        }
+      }
+    },
+    {
+      "name": "诊断与对话框",
+      "ok": true,
+      "ms": 604,
+      "checks": {
+        "console": 1,
+        "network": [
+          {
+            "method": "GET",
+            "status": 500,
+            "url": "http://127.0.0.1:62355/missing"
+          }
+        ],
+        "dialog": {
+          "type": "confirm",
+          "message": "确认提交？",
+          "prompt": ""
+        }
+      }
+    },
+    {
+      "name": "线上示例页",
+      "ok": true,
+      "ms": 3473
+    },
+    {
+      "name": "线上搜索页",
+      "ok": true,
+      "ms": 1294
+    }
+  ]
+}
