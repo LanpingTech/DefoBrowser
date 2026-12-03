@@ -29,6 +29,24 @@ A single-window desktop agent browser for real web tasks. Browse tabs and agent 
 - **API-only model setup**: configure providers and credentials in Settings → Model, without a DeepSeek account login.
 - **Results and export**: structured result tables with CSV / Excel export.
 
+## Comparison
+
+As of 2026-12-04, based on public materials and local testing; competitor capabilities may change. `—` means not offered or requires custom work.
+
+| Capability | Defo 0.0.4 | Tabbit | ego lite | browser-use |
+| --- | --- | --- | --- | --- |
+| Form | Single-window Electron view + agent panel | AI-native Chromium browser | Agent-first browser + SDK | Python browser automation library |
+| Human / agent isolation | Human tabs separated from agent spaces; 8 spaces / 8 tabs / idle reclamation | Task tab ownership and reclamation | Human / agent Space isolation | Managed by the caller |
+| External agent access | Loopback + CLI / Skill / MCP | CLI + Skill | Skill / SDK | Python API |
+| Login state | Site + account profiles, Chrome import by domain, cookie status | Browser login state | Chrome login migration | Reuses the host browser |
+| Risk and audit | Per-site, per-action allow / ask / block, approvals, audit, request-id receipts | Task receipts and control | Ownership / takeover | Caller responsibility |
+| Execution primitives | Snapshot, role / text / CSS, actionability, hover/drag, upload/download, console / network / dialogs | Playwright-style API | Page API | Browser automation API |
+| Trails and artifacts | Screenshot trails, task replay, artifact gallery, HTML export | Tasks and artifacts | Result-page retention | Caller responsibility |
+| Context and reuse | Ctrl+K, @ references, screenshot questions, workflows, site memory | Tips, schedules, memory, skill marketplace | Site learnings | Build your own |
+| Open source / platform | MIT, Windows x64 | Closed source | Open source | Open source, cross-platform |
+
+**How to read this**: Defo's difference is not model capability, but putting external agents inside a real local browser and making site-level risk policy, login profiles, and replayable evidence one workflow; it does not fork Chromium and does not do bookmarks, history, or cloud batch execution. Tabbit's tips ecosystem, ego lite's kernel-level snapshot and real-world benchmark, and browser-use's ecosystem are all stronger than Defo. The table compares capability shapes only, not overall superiority. Sources: [`docs/competitor-analysis-0.0.4.md`](docs/competitor-analysis-0.0.4.md).
+
 ## Requirements
 
 - Windows 10 / 11 x64

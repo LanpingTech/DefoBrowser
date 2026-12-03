@@ -31,6 +31,24 @@
 - **结构化结果与导出**：提取结果在左栏以表格展示，可导出 CSV / Excel。
 - **桌面安装与在线更新**：Windows 中文安装包；客户端从更新服务器读取版本清单，校验 sha256 后下载并启动安装程序。
 
+## 竞品对照
+
+截至 2026-12-04，基于公开资料与本地实测；对方能力可能随版本变化。`—` 表示未提供或需自行搭建。
+
+| 能力 | Defo 0.0.4 | Tabbit | ego lite | browser-use |
+| --- | --- | --- | --- | --- |
+| 形态 | 单窗口 Electron 真视图 + Agent 面板 | AI 原生 Chromium 浏览器 | Agent 专用浏览器 + SDK | Python 浏览器自动化库 |
+| 人 / Agent 隔离 | 我的浏览与外部空间隔离，8 空间 / 8 标签 / 空闲回收 | 任务标签归属与回收 | 人 / Agent Space 隔离 | 由调用方管理 |
+| 外部 Agent 接入 | 本机 loopback + CLI / Skill / MCP | CLI + Skill | Skill / SDK | Python API |
+| 登录态 | 站点 + 账号分区，Chrome 域名范围导入，Cookie 状态 | 浏览器登录态 | Chrome 登录态迁移 | 复用宿主浏览器 |
+| 风控与审计 | 站点 × 动作允许 / 询问 / 阻止，审批、审计、request-id 回执 | 任务回执与控制 | 所有权 / 接管 | 由调用方负责 |
+| 执行原语 | 快照、role / text / CSS、可操作性、悬停拖拽、上传下载、控制台 / 网络 / 对话框 | Playwright 风格 API | Page API | 浏览器自动化 API |
+| 轨迹与产物 | 截图轨迹、任务回放、产物画廊、HTML 导出 | 任务与产物 | 结果页保留 | 由调用方负责 |
+| 上下文与沉淀 | Ctrl+K、@ 引用、截图提问、工作流、站点经验 | 妙招、定时、记忆、技能广场 | 站点 learnings | 需自行搭建 |
+| 开源 / 平台 | MIT，Windows x64 | 闭源 | 开源 | 开源，跨平台 |
+
+**怎么读这张表**：Defo 的差异点不是模型能力，而是把外部 Agent 接进本机真实浏览器，并把站点级风控、登录态和可回放证据做成一套工作流；不 fork Chromium，也不做书签 / 历史 / 云端批量执行。Tabbit 的妙招生态、ego lite 的内核级快照与真实任务基准、browser-use 的生态规模都强于 Defo，表格只对照能力形态，不代表全面优劣。详细依据与来源见 [`docs/competitor-analysis-0.0.4.md`](docs/competitor-analysis-0.0.4.md)。
+
 ## 系统要求
 
 - Windows 10 / 11 x64
