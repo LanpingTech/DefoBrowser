@@ -37,6 +37,7 @@
     .session-tabs {
       flex: 0 1 auto; min-width: 0; height: 100%;
       display: flex; align-items: flex-end; gap: 4px;
+      padding: 0 10px; margin: 0 -10px;
       overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
       -webkit-app-region: no-drag;
     }
@@ -48,8 +49,9 @@
       -webkit-app-region: drag; box-sizing: border-box;
     }
     .tabs {
-      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 34px); height: 100%;
+      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 14px); height: 100%;
       display: flex; align-items: flex-end; gap: 4px;
+      padding: 0 10px; margin: 0 -10px;
       overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
       -webkit-app-region: no-drag;
     }
@@ -69,10 +71,14 @@
     .tab.active::before,
     .tab.active::after {
       content: ''; position: absolute; bottom: 0; width: 10px; height: 10px;
-      background: var(--tabbar-bg);
+      background: radial-gradient(circle at 0 0, transparent 9.5px, #fff 10px);
+      pointer-events: none;
     }
-    .tab.active::before { left: 0; border-top-right-radius: 10px; }
-    .tab.active::after { right: 0; border-top-left-radius: 10px; }
+    .tab.active::before { left: -10px; }
+    .tab.active::after {
+      right: -10px;
+      background: radial-gradient(circle at 100% 0, transparent 9.5px, #fff 10px);
+    }
     .tab-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
     .tab.active .tab-title { font-weight: 600; }
     .tab-close {
