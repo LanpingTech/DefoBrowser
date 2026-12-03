@@ -1,7 +1,7 @@
 # Defo智能浏览器 0.0.4 更新说明
 
 日期：2026-12-04
-状态：候选版本，已通过本地安装与更新验收，等待发布
+状态：已发布（2026-12-04）
 
 0.0.4 的主题是“把真实网页任务做扎实”：补齐浏览器执行原语，给 Agent 加上可恢复、可审计的执行链路，并把会话、证据和上下文入口收进同一个工作台。
 
@@ -51,6 +51,13 @@
 - `npm run bench`：桥接基准复跑正常退出，p50 为 open 556 ms、diff 快照 30 ms、execute 3.5 ms、click-ref 74 ms（含可操作性检查）；个别 p95 离群值记录在原始数据中。详见 `docs/benchmark.md`。
 - 覆盖安装：0.0.3 → 0.0.4 静默安装退出码 0，安装目录版本 0.0.4，关键文件哈希与构建一致，安装版可正常启动。
 - 更新链路：在真实 0.0.3 安装上检查更新得到 0.0.4，下载 243,212,365 B、sha256 一致，应用退出并拉起 0.0.4 安装器；e2e 脚本在真正写入前终止安装器，未影响最终安装。
+- 线上同步：`https://lanping.tech/defo/latest.json` 返回 0.0.4；线上安装包 HTTP Content-Length 243,212,365，远端 sha256 与本地一致；GitHub Release v0.0.4 与两个附件已发布，附件 digest 一致。
+
+## 发布地址
+
+- GitHub Release：https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.4
+- 更新源：https://lanping.tech/defo/latest.json
+- 下载页：https://lanping.tech/defo/
 
 ## 安装包
 
