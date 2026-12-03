@@ -62,6 +62,7 @@ filesystem or shell access through this skill.
 - `content [--format markdown] [--selector css]`
 - `execute <script>`
 - `tabs`
+- `install-skill [--dir path]` — copy this Skill into `~/.agents/skills/defo-browser`
 - `close` — release this space and its tabs when the goal is done
 - `tasks`
 - `call <tool> <json>` — raw bridge call

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const argv = process.argv.slice(2)
 const command = argv.shift()
@@ -105,12 +107,22 @@ Usage:
   defo-agent tabs [--space name]
   defo-agent close [--space name]
   defo-agent tasks
+  defo-agent install-skill [--dir path]
   defo-agent call <tool> <json> [--space name]
   defo-agent batch <json-array> [--space name]
 
 Endpoint: --endpoint FILE or DEFO_AGENT_ENDPOINT.
 Each --space maps to an isolated Defo agent task; the human's own tab is untouched.
 `)
+    return
+  }
+
+  if (command === 'install-skill') {
+    const target = option('dir', join(homedir(), '.agents', 'skills', 'defo-browser'))
+    const source = dirname(dirname(fileURLToPath(import.meta.url)))
+    mkdirSync(dirname(target), { recursive: true })
+    cpSync(source, target, { recursive: true, force: true })
+    print({ installed: target })
     return
   }
 
