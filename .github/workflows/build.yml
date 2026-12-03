@@ -22,6 +22,8 @@ jobs:
             args: --linux AppImage deb
             artifact: defo-linux
     runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

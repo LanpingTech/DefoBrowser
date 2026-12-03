@@ -1,0 +1,104 @@
+{
+  "at": "2026-12-03T08:55:52.815Z",
+  "bridge": "http://127.0.0.1:56273",
+  "fixture": "http://127.0.0.1:54224/main",
+  "snapshot": {
+    "snapshotId": "snapshot:8aa0fd20-b195-4602-938f-2042f4649523",
+    "url": "http://127.0.0.1:54224/main",
+    "elements": 240,
+    "frameElements": 40,
+    "bytes": 25489
+  },
+  "results": [
+    {
+      "label": "open（导航+快照）",
+      "runs": 15,
+      "p50": 503.9,
+      "p95": 555.1,
+      "max": 555.1,
+      "avg": 506.6,
+      "bytes": 25489
+    },
+    {
+      "label": "snapshot（含跨域框架）",
+      "runs": 15,
+      "p50": 30.4,
+      "p95": 39.5,
+      "max": 39.5,
+      "avg": 31.8,
+      "bytes": 25489
+    },
+    {
+      "label": "snapshot diff（无变化）",
+      "runs": 15,
+      "p50": 31.8,
+      "p95": 43.6,
+      "max": 43.6,
+      "avg": 33.4,
+      "bytes": 435
+    },
+    {
+      "label": "content markdown",
+      "runs": 15,
+      "p50": 6.3,
+      "p95": 7.6,
+      "max": 7.6,
+      "avg": 6.2,
+      "bytes": 10818
+    },
+    {
+      "label": "execute 简单脚本",
+      "runs": 15,
+      "p50": 2.2,
+      "p95": 4.5,
+      "max": 4.5,
+      "avg": 2.4,
+      "bytes": 23
+    },
+    {
+      "label": "click-ref 按钮",
+      "runs": 10,
+      "p50": 11.9,
+      "p95": 14.7,
+      "max": 14.7,
+      "avg": 12.1,
+      "bytes": 4
+    },
+    {
+      "label": "click-ref 跨域框架按钮",
+      "runs": 10,
+      "p50": 1.7,
+      "p95": 2.8,
+      "max": 2.8,
+      "avg": 1.8,
+      "bytes": 4
+    },
+    {
+      "label": "batch 20 步 execute",
+      "runs": 10,
+      "p50": 10.3,
+      "p95": 12.8,
+      "max": 12.8,
+      "avg": 10.8,
+      "bytes": 873
+    },
+    {
+      "label": "open 新标签",
+      "runs": 6,
+      "p50": 635.6,
+      "p95": 647.2,
+      "max": 647.2,
+      "avg": 634,
+      "bytes": 16609
+    },
+    {
+      "label": "list-tabs",
+      "runs": 10,
+      "p50": 1.9,
+      "p95": 12.4,
+      "max": 12.4,
+      "avg": 2.9,
+      "bytes": 110
+    }
+  ]
+}
