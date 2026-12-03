@@ -1,6 +1,6 @@
 ---
 name: defo-browser
-description: Drive a running Defo Browser through its loopback agent bridge. Use for real web navigation, structured page snapshots, ref-based clicks, forms, extraction and multi-step business browsing. Each space is an isolated agent task; never touch the human user's own tabs.
+description: Drive a running Defo Browser through its loopback agent bridge. Use for real web navigation, structured page snapshots, ref-based clicks, forms, screenshots, file upload/download, console/network diagnostics and multi-step business browsing. Each space is an isolated agent task; never touch the human user's own tabs.
 ---
 
 # Defo Browser
@@ -11,7 +11,8 @@ Defo user-data directory.
 
 For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snapshot`,
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
-and `defo_close`.
+`defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
+`defo_select`, `defo_wait`, `defo_files`, `defo_dialog`, and `defo_nav`.
 
 ## Space rules
 
@@ -51,8 +52,21 @@ node skills/defo-browser/scripts/defo-agent.mjs content --format markdown --spac
 node skills/defo-browser/scripts/defo-agent.mjs execute "return document.title" --space "采购比价"
 ```
 
-Page JavaScript is executed in the page, not in the operating system. There is no
-filesystem or shell access through this skill.
+Screenshots, diagnostics, and files:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs screenshot --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs console --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs network --failed --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs upload --file "C:/Users/me/Downloads/合同.pdf" --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs download "https://example.com/file.pdf" --space "采购比价"
+```
+
+Screenshots, PDFs, and downloads default to the Defo artifacts directory under
+`Downloads/Defo Browser/artifacts`. Uploads may read files from Downloads, Documents,
+Desktop, or the temp directory; downloads and screenshots may write only under
+`Downloads/Defo Browser`. Page JavaScript is executed in the page, not in the operating
+system; the bridge does not expose a shell.
 
 ## Commands
 
@@ -65,6 +79,17 @@ filesystem or shell access through this skill.
 - `fill <json-array> [--submit]`
 - `content [--format markdown] [--selector css]`
 - `execute <script>`
+- `back` / `forward` / `reload` / `stop`
+- `hover`, `dblclick`, `drag --from <json> --to <json> [--steps n]`
+- `select --selector css (--value v | --label l | --index n | --values json)`
+- `wait [--selector css] [--text text] [--state visible|attached|hidden|detached] [--url text] [--function expr] [--ms n] [--timeout ms]`
+- `screenshot [--full-page] [--save path] [--inline]`
+- `pdf [--save path] [--landscape]`
+- `console [--level level] [--limit n] [--clear]`
+- `network [--url-contains text] [--failed] [--limit n] [--clear]`
+- `dialog [inspect|accept|dismiss] [--prompt text]`
+- `upload --file path [--selector css]`
+- `download <url> [--save path]`
 - `tabs`
 - `install-skill [--dir path]` — copy this Skill into `~/.agents/skills/defo-browser`
 - `close` — release this space and its tabs when the goal is done

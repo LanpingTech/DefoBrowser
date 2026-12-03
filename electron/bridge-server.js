@@ -83,6 +83,8 @@ export async function startBridge({ token, host, onWebUrl, onResult, onHuman, on
           return send(res, 200, await host.clickFrame(body.id, body.frameToken, body.selector))
         case '/view/pdf':
           return send(res, 200, await host.printToPdf(body.id, body.options ?? {}))
+        case '/view/download':
+          return send(res, 200, await host.download(body.id, body.url, body.target))
         case '/view/console':
           return send(res, 200, { messages: host.readConsole(body.id, body.clear === true) })
         case '/view/network':

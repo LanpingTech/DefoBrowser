@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { mkdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
 
 const MAX_BODY = 1024 * 1024
@@ -96,10 +97,10 @@ class AgentViewHost {
         return host.viewHost.printToPdf(id, options)
       },
       readConsole(clear) {
-        return host.viewHost.readConsole(id, clear)
+        return Promise.resolve({ messages: host.viewHost.readConsole(id, clear) })
       },
       readNetwork(clear) {
-        return host.viewHost.readNetwork(id, clear)
+        return Promise.resolve({ requests: host.viewHost.readNetwork(id, clear) })
       },
       clearCookies(filter) {
         return host.viewHost.clearCookies(id, filter)
@@ -121,6 +122,9 @@ class AgentViewHost {
       },
       async focusWindow() {
         host.viewHost.focus(id)
+      },
+      download(url, target) {
+        return host.viewHost.download(id, url, target)
       },
       async reinstallChrome() {},
     }
@@ -168,14 +172,27 @@ function toolError(error) {
   return { error: message.slice(0, 1200) }
 }
 
-function createProvider(host) {
+function createProvider(host, roots) {
   return new ElectronBrowserProvider(host, {
     httpOnly: true,
     snapshotMaxElements: 80,
     contentMaxChars: 100_000,
-    readRoots: [],
-    writeRoots: [],
+    readRoots: roots.read,
+    writeRoots: roots.write,
   })
+}
+
+function sanitizeFilePart(value) {
+  return String(value || 'file').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 80) || 'file'
+}
+
+function downloadFileName(url) {
+  try {
+    const parsed = new URL(url)
+    const name = sanitizeFilePart(decodeURIComponent(basename(parsed.pathname)))
+    if (name !== 'file') return name
+  } catch {}
+  return `download-${Date.now()}.bin`
 }
 
 function elementKey(element) {
@@ -222,6 +239,103 @@ function diffSnapshot(previous, current) {
     removed,
     unchanged: currentElements.size - added.length - changed.length,
   }
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+async function waitForCondition(state, input) {
+  const { provider, session } = state
+  const timeoutMs = Math.max(250, Math.min(Number(input.timeoutMs) || 15_000, 120_000))
+  const intervalMs = 250
+  const deadline = Date.now() + timeoutMs
+  const kind = String(input.kind ?? '').toLocaleLowerCase()
+
+  if (kind === 'delay' || (kind === '' && typeof input.ms === 'number' && input.selector === undefined)) {
+    const ms = Math.max(0, Math.min(Number(input.ms) || 0, 60_000))
+    await sleep(ms)
+    return { waitedMs: ms }
+  }
+
+  if (kind === 'url' || (kind === '' && (input.urlContains !== undefined || input.url !== undefined))) {
+    const wanted = String(input.urlContains ?? input.url ?? '')
+    if (!wanted) throw new Error('browser_wait_for: url or urlContains is required')
+    const exact = input.match === 'exact'
+    let lastUrl = ''
+    while (Date.now() < deadline) {
+      const tabs = await provider.listTabs(session)
+      const active = tabs.find(tab => tab.active) ?? tabs[0]
+      lastUrl = String(active?.url ?? '')
+      const hit = exact ? lastUrl === wanted : lastUrl.includes(wanted)
+      if (hit) return { matched: true, url: lastUrl }
+      await sleep(intervalMs)
+    }
+    throw new Error(`browser_wait_for: url did not become ${exact ? '' : '*'}${wanted}* (last: ${lastUrl})`)
+  }
+
+  if (kind === 'function' || typeof input.expression === 'string' || typeof input.script === 'string') {
+    const expression = input.script !== undefined
+      ? String(input.script)
+      : `return Boolean((${String(input.expression ?? 'true')}))`
+    let lastError = ''
+    while (Date.now() < deadline) {
+      const result = await provider.execute(session, { script: expression, timeoutMs: 5000 }).catch((error) => {
+        lastError = String(error?.message || error)
+        return undefined
+      })
+      if (result?.ok === false) lastError = result.exception ?? 'evaluate failed'
+      if (result?.ok === true && result.value) return { matched: true, value: result.value }
+      await sleep(intervalMs)
+    }
+    throw new Error(`browser_wait_for: function did not become truthy${lastError ? ` (${lastError})` : ''}`)
+  }
+
+  return await provider.waitForElement(session, { ...input, timeoutMs })
+}
+
+async function selectOption(state, input) {
+  const selector = String(input.selector ?? 'select')
+  const payload = {
+    selector,
+    value: input.value,
+    label: input.label,
+    index: input.index,
+    values: Array.isArray(input.values) ? input.values : undefined,
+  }
+  const script = `(() => {
+    const opts = ${JSON.stringify(payload)}
+    const select = document.querySelector(opts.selector)
+    if (!select) return { ok: false, error: 'select not found: ' + opts.selector }
+    if (!(select instanceof HTMLSelectElement)) return { ok: false, error: 'element is not a native select: ' + opts.selector }
+    const options = [...select.options]
+    let chosen = []
+    if (Array.isArray(opts.values)) {
+      chosen = options.filter(option => opts.values.includes(option.value) || opts.values.includes(option.text))
+    } else if (typeof opts.value === 'string') {
+      chosen = options.filter(option => option.value === opts.value)
+      if (chosen.length === 0) chosen = options.filter(option => option.text === opts.value)
+    } else if (typeof opts.label === 'string') {
+      chosen = options.filter(option => option.text === opts.label)
+    } else if (Number.isInteger(opts.index)) {
+      const option = options[opts.index]
+      if (option) chosen = [option]
+    }
+    if (chosen.length === 0) return { ok: false, error: 'no option matched' }
+    if (!select.multiple && chosen.length > 1) chosen = [chosen[0]]
+    for (const option of options) option.selected = chosen.includes(option)
+    select.dispatchEvent(new Event('input', { bubbles: true }))
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    return {
+      ok: true,
+      values: chosen.map(option => option.value),
+      labels: chosen.map(option => option.text),
+    }
+  })()`
+  const result = await state.provider.execute(state.session, { script })
+  if (!result.ok) throw new Error(result.exception ?? 'select failed')
+  if (!result.value?.ok) throw new Error(result.value?.error ?? 'select failed')
+  return result.value
 }
 
 async function callTool(state, viewHost, { space, tool, args }) {
@@ -297,7 +411,86 @@ async function callTool(state, viewHost, { space, tool, args }) {
         ...(Array.isArray(input.args) ? { args: input.args } : {}),
       })
     case 'browser_wait_for':
-      return await provider.waitForElement(session, input)
+      return await waitForCondition(state, input)
+    case 'browser_back':
+      return await provider.back(session)
+    case 'browser_forward':
+      return await provider.forward(session)
+    case 'browser_reload':
+      return await provider.reload(session)
+    case 'browser_stop':
+      return await provider.stopLoading(session)
+    case 'browser_hover':
+      return await provider.hover(session, input)
+    case 'browser_double_click':
+      return await provider.doubleClick(session, input)
+    case 'browser_drag':
+      return await provider.drag(session, {
+        from: input.from ?? {},
+        to: input.to ?? {},
+        ...(typeof input.steps === 'number' ? { steps: input.steps } : {}),
+      })
+    case 'browser_screenshot': {
+      const savePath = input.savePath ? String(input.savePath) : join(state.artifactDir, `shot-${Date.now()}.png`)
+      const shot = await provider.screenshot(session, {
+        ...(input.fullPage === true ? { fullPage: true } : {}),
+        savePath,
+      })
+      const value = { path: shot.path ?? savePath }
+      try { value.bytes = statSync(value.path).size } catch {}
+      if (input.inline === true && typeof shot.dataUrl === 'string') value.dataUrl = shot.dataUrl
+      return value
+    }
+    case 'browser_pdf': {
+      const savePath = input.savePath ? String(input.savePath) : join(state.artifactDir, `page-${Date.now()}.pdf`)
+      return await provider.pdf(session, {
+        savePath,
+        ...(input.landscape === true ? { landscape: true } : {}),
+        ...(input.printBackground === false ? { printBackground: false } : {}),
+        ...(typeof input.paperWidth === 'number' ? { paperWidth: input.paperWidth } : {}),
+        ...(typeof input.paperHeight === 'number' ? { paperHeight: input.paperHeight } : {}),
+      })
+    }
+    case 'browser_download': {
+      const url = assertHttpUrl(input.url)
+      const savePath = input.savePath ? String(input.savePath) : join(state.artifactDir, downloadFileName(url))
+      const result = await provider.download(session, { url, savePath })
+      try { result.bytes = statSync(result.path).size } catch {}
+      return result
+    }
+    case 'browser_upload_file':
+      return await provider.uploadFile(session, {
+        filePath: String(input.filePath ?? ''),
+        ...(typeof input.selector === 'string' ? { selector: input.selector } : {}),
+      })
+    case 'browser_console':
+      return await provider.consoleMessages(session, {
+        ...(typeof input.level === 'string' ? { level: input.level } : {}),
+        ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+        ...(input.clear === true ? { clear: true } : {}),
+      })
+    case 'browser_network':
+      return await provider.networkRequests(session, {
+        ...(typeof input.urlContains === 'string' ? { urlContains: input.urlContains } : {}),
+        ...(input.failedOnly === true ? { failedOnly: true } : {}),
+        ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
+        ...(input.clear === true ? { clear: true } : {}),
+      })
+    case 'browser_dialog': {
+      const action = String(input.action ?? 'inspect')
+      const stateValue = action === 'inspect'
+        ? await provider.inspectDialog(session)
+        : await provider.setDialogPolicy(session, {
+            behavior: action === 'dismiss' ? 'dismiss' : 'accept',
+            ...(typeof input.promptText === 'string' ? { promptText: input.promptText } : {}),
+          })
+      return {
+        ...(stateValue.dialog ? { dialog: stateValue.dialog } : {}),
+        policy: stateValue.policy ?? { behavior: action === 'dismiss' ? 'dismiss' : 'accept' },
+      }
+    }
+    case 'browser_select_option':
+      return await selectOption(state, input)
     case 'browser_list_tabs':
       return { tabs: await provider.listTabs(session) }
     case 'browser_switch_tab':
@@ -339,11 +532,20 @@ async function callTool(state, viewHost, { space, tool, args }) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, fileRoots }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
   const spaces = new Map()
+  const writeRoots = (Array.isArray(fileRoots?.write) ? fileRoots.write : []).filter(Boolean)
+  const readRoots = (Array.isArray(fileRoots?.read) && fileRoots.read.length > 0 ? fileRoots.read : writeRoots).filter(Boolean)
+  const fallbackWrite = join(tmpdir(), 'defo-agent')
+  if (writeRoots.length === 0) writeRoots.push(fallbackWrite)
+  if (readRoots.length === 0) readRoots.push(...writeRoots)
+  for (const root of writeRoots) mkdirSync(root, { recursive: true })
+  const artifactDir = join(writeRoots[0], 'artifacts')
+  mkdirSync(artifactDir, { recursive: true })
+  const roots = { read: [...new Set(readRoots)], write: [...new Set(writeRoots)] }
 
   async function openSpace(spaceName) {
     const key = spaceKeyOf(spaceName)
@@ -358,7 +560,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit })
     }
     const label = spaceName.trim()
     const host = new AgentViewHost(viewHost)
-    const provider = createProvider(host)
+    const provider = createProvider(host, roots)
     const session = await provider.open({ key, label })
     const state = {
       key,
@@ -366,6 +568,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit })
       host,
       provider,
       session,
+      artifactDir,
+      roots,
       inFlight: 0,
       lastUsedAt: Date.now(),
       lastSnapshot: undefined,

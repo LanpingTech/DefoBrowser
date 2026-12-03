@@ -297,6 +297,15 @@ async function startAgentAccess() {
     viewHost,
     endpointFile: AGENT_ENDPOINT_FILE,
     log,
+    fileRoots: {
+      write: [join(app.getPath('downloads'), 'Defo Browser')],
+      read: [
+        app.getPath('downloads'),
+        app.getPath('documents'),
+        app.getPath('desktop'),
+        app.getPath('temp'),
+      ],
+    },
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)

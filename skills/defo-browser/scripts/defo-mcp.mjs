@@ -142,6 +142,139 @@ const TOOLS = [
     description: 'Release a Defo space and its tabs.',
     inputSchema: { type: 'object', properties: { space: { type: 'string' } } },
   },
+  {
+    name: 'defo_screenshot',
+    description: 'Capture a PNG screenshot of the active page and return it as an image. Saves to the Defo artifacts directory unless savePath is given.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        fullPage: { type: 'boolean' },
+        savePath: { type: 'string', description: 'Absolute path inside the allowed write roots' },
+      },
+    },
+  },
+  {
+    name: 'defo_console',
+    description: 'Read console messages and uncaught exceptions captured for the active tab.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        level: { type: 'string' },
+        limit: { type: 'number' },
+        clear: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'defo_network',
+    description: 'Read network requests captured for the active tab.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        urlContains: { type: 'string' },
+        failedOnly: { type: 'boolean' },
+        limit: { type: 'number' },
+        clear: { type: 'boolean' },
+      },
+    },
+  },
+  {
+    name: 'defo_pointer',
+    description: 'Hover, double-click or drag elements by selector/text/coordinates.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['hover', 'double_click', 'drag'] },
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        x: { type: 'number' },
+        y: { type: 'number' },
+        from: { type: 'object' },
+        to: { type: 'object' },
+        steps: { type: 'number' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'defo_select',
+    description: 'Select an option in a native select element by value, label, index or values array.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        selector: { type: 'string' },
+        value: { type: 'string' },
+        label: { type: 'string' },
+        index: { type: 'number' },
+        values: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['selector'],
+    },
+  },
+  {
+    name: 'defo_wait',
+    description: 'Wait for an element/text/url/function or a fixed delay.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        state: { type: 'string' },
+        url: { type: 'string' },
+        function: { type: 'string' },
+        ms: { type: 'number' },
+        timeoutMs: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'defo_files',
+    description: 'Upload a local file to the page or download a URL using the browser session.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['upload', 'download', 'pdf'] },
+        selector: { type: 'string' },
+        filePath: { type: 'string' },
+        url: { type: 'string' },
+        savePath: { type: 'string' },
+        landscape: { type: 'boolean' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'defo_dialog',
+    description: 'Inspect or set the policy for the next JavaScript dialog.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['inspect', 'accept', 'dismiss'] },
+        promptText: { type: 'string' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'defo_nav',
+    description: 'Go back, forward, reload or stop loading.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['back', 'forward', 'reload', 'stop'] },
+      },
+      required: ['action'],
+    },
+  },
 ]
 
 const CALL_MAP = {
@@ -153,6 +286,34 @@ const CALL_MAP = {
   defo_content: 'browser_content',
   defo_tabs: 'browser_list_tabs',
   defo_close: 'browser_close_space',
+  defo_screenshot: 'browser_screenshot',
+  defo_console: 'browser_console',
+  defo_network: 'browser_network',
+  defo_select: 'browser_select_option',
+  defo_wait: 'browser_wait_for',
+  defo_dialog: 'browser_dialog',
+}
+
+function pointerTool(action) {
+  if (action === 'hover') return { tool: 'browser_hover' }
+  if (action === 'double_click') return { tool: 'browser_double_click' }
+  if (action === 'drag') return { tool: 'browser_drag' }
+  throw new Error(`unknown pointer action: ${action}`)
+}
+
+function navTool(action) {
+  if (action === 'back') return 'browser_back'
+  if (action === 'forward') return 'browser_forward'
+  if (action === 'reload') return 'browser_reload'
+  if (action === 'stop') return 'browser_stop'
+  throw new Error(`unknown nav action: ${action}`)
+}
+
+function fileTool(action) {
+  if (action === 'upload') return 'browser_upload_file'
+  if (action === 'download') return 'browser_download'
+  if (action === 'pdf') return 'browser_pdf'
+  throw new Error(`unknown file action: ${action}`)
 }
 
 function send(message) {
@@ -162,11 +323,40 @@ function send(message) {
 async function callTool(name, args) {
   const endpoint = loadEndpoint()
   if (name === 'defo_tasks') return await request(endpoint, '/spaces')
+  const space = typeof args.space === 'string' && args.space.trim() ? args.space : 'mcp'
+  const { space: _space, action, ...input } = args
+  if (name === 'defo_pointer') {
+    const { tool } = pointerTool(action)
+    return await request(endpoint, '/call', { space, tool, args: input })
+  }
+  if (name === 'defo_nav') {
+    return await request(endpoint, '/call', { space, tool: navTool(action), args: {} })
+  }
+  if (name === 'defo_wait' && input.function !== undefined) {
+    input.expression = input.function
+    delete input.function
+  }
+  if (name === 'defo_files') {
+    const tool = fileTool(action)
+    const fileArgs = tool === 'browser_pdf'
+      ? { ...(input.savePath !== undefined ? { savePath: input.savePath } : {}), ...(input.landscape === true ? { landscape: true } : {}) }
+      : tool === 'browser_download'
+        ? { url: input.url, ...(input.savePath !== undefined ? { savePath: input.savePath } : {}) }
+        : { filePath: input.filePath, ...(input.selector !== undefined ? { selector: input.selector } : {}) }
+    return await request(endpoint, '/call', { space, tool, args: fileArgs })
+  }
   const tool = CALL_MAP[name]
   if (!tool) throw new Error(`unknown tool: ${name}`)
-  const space = typeof args.space === 'string' && args.space.trim() ? args.space : 'mcp'
-  const { space: _space, ...input } = args
   return await request(endpoint, '/call', { space, tool, args: input })
+}
+
+function imageResult(value) {
+  if (!value || typeof value.path !== 'string' || !existsSync(value.path)) return null
+  const data = readFileSync(value.path).toString('base64')
+  return [
+    { type: 'image', data, mimeType: 'image/png' },
+    { type: 'text', text: JSON.stringify({ path: value.path, bytes: value.bytes }, null, 2) },
+  ]
 }
 
 async function handle(message) {
@@ -194,12 +384,14 @@ async function handle(message) {
   }
   if (method === 'tools/call') {
     try {
-      const value = await callTool(message.params?.name, message.params?.arguments ?? {})
+      const name = message.params?.name
+      const value = await callTool(name, message.params?.arguments ?? {})
+      const content = name === 'defo_screenshot'
+        ? (imageResult(value) ?? [{ type: 'text', text: JSON.stringify(value, null, 2) }])
+        : [{ type: 'text', text: JSON.stringify(value, null, 2) }]
       send({
         id,
-        result: {
-          content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
-        },
+        result: { content },
       })
     } catch (error) {
       send({

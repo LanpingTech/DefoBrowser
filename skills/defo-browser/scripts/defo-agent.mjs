@@ -88,6 +88,23 @@ function commonArgs() {
   return { space, newTab }
 }
 
+function pointerArgs() {
+  const selector = option('selector')
+  const text = option('text')
+  const x = option('x')
+  const y = option('y')
+  const button = option('button')
+  const modifiers = option('modifiers')
+  return {
+    ...(selector !== undefined ? { selector } : {}),
+    ...(text !== undefined ? { text } : {}),
+    ...(x !== undefined ? { x: Number(x) } : {}),
+    ...(y !== undefined ? { y: Number(y) } : {}),
+    ...(button !== undefined ? { button } : {}),
+    ...(modifiers !== undefined ? { modifiers: parseJson(modifiers, '--modifiers') } : {}),
+  }
+}
+
 function print(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
 }
@@ -104,6 +121,19 @@ Usage:
   defo-agent fill <json-array> [--submit] [--space name]
   defo-agent content [--format markdown] [--selector css] [--space name]
   defo-agent execute <script> [--space name]
+  defo-agent back|forward|reload|stop [--space name]
+  defo-agent hover [--selector css] [--text text] [--x n] [--y n] [--space name]
+  defo-agent dblclick [--selector css] [--text text] [--x n] [--y n] [--space name]
+  defo-agent drag --from <json> --to <json> [--steps n] [--space name]
+  defo-agent select --selector css (--value v | --label l | --index n | --values json) [--space name]
+  defo-agent wait [--selector css] [--text text] [--state visible|attached|hidden|detached] [--url text] [--function expr] [--ms n] [--timeout ms] [--space name]
+  defo-agent screenshot [--full-page] [--save path] [--inline] [--space name]
+  defo-agent pdf [--save path] [--landscape] [--space name]
+  defo-agent console [--level level] [--limit n] [--clear] [--space name]
+  defo-agent network [--url-contains text] [--failed] [--limit n] [--clear] [--space name]
+  defo-agent dialog [inspect|accept|dismiss] [--prompt text] [--space name]
+  defo-agent upload --file path [--selector css] [--space name]
+  defo-agent download <url> [--save path] [--space name]
   defo-agent tabs [--space name]
   defo-agent close [--space name]
   defo-agent tasks
@@ -215,6 +245,162 @@ Each --space maps to an isolated Defo agent task; the human's own tab is untouch
   }
   if (command === 'tabs') {
     print(await request(loadEndpoint(), '/call', { space, tool: 'browser_list_tabs', args: {} }))
+    return
+  }
+  if (['back', 'forward', 'reload', 'stop'].includes(command)) {
+    print(await request(loadEndpoint(), '/call', { space, tool: `browser_${command}`, args: {} }))
+    return
+  }
+  if (command === 'hover' || command === 'dblclick') {
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: command === 'hover' ? 'browser_hover' : 'browser_double_click',
+      args: pointerArgs(),
+    }))
+    return
+  }
+  if (command === 'drag') {
+    const from = parseJson(option('from') ?? 'null', '--from')
+    const to = parseJson(option('to') ?? 'null', '--to')
+    if (!from || typeof from !== 'object' || !to || typeof to !== 'object') fail('drag requires --from and --to JSON objects')
+    const steps = option('steps')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_drag',
+      args: { from, to, ...(steps !== undefined ? { steps: Number(steps) } : {}) },
+    }))
+    return
+  }
+  if (command === 'select') {
+    const selector = option('selector')
+    if (!selector) fail('select requires --selector')
+    const value = option('value')
+    const label = option('label')
+    const index = option('index')
+    const values = option('values')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_select_option',
+      args: {
+        selector,
+        ...(value !== undefined ? { value } : {}),
+        ...(label !== undefined ? { label } : {}),
+        ...(index !== undefined ? { index: Number(index) } : {}),
+        ...(values !== undefined ? { values: parseJson(values, '--values') } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'wait') {
+    const selector = option('selector')
+    const text = option('text')
+    const state = option('state')
+    const url = option('url')
+    const fn = option('function')
+    const ms = option('ms')
+    const timeout = option('timeout')
+    const kind = url !== undefined ? 'url' : fn !== undefined ? 'function' : ms !== undefined ? 'delay' : ''
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_wait_for',
+      args: {
+        ...(kind ? { kind } : {}),
+        ...(selector !== undefined ? { selector } : {}),
+        ...(text !== undefined ? { text } : {}),
+        ...(state !== undefined ? { state } : {}),
+        ...(url !== undefined ? { urlContains: url } : {}),
+        ...(fn !== undefined ? { expression: fn } : {}),
+        ...(ms !== undefined ? { ms: Number(ms) } : {}),
+        ...(timeout !== undefined ? { timeoutMs: Number(timeout) } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'screenshot') {
+    const save = option('save')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_screenshot',
+      args: {
+        ...(flag('full-page') ? { fullPage: true } : {}),
+        ...(save !== undefined ? { savePath: save } : {}),
+        ...(flag('inline') ? { inline: true } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'pdf') {
+    const save = option('save')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_pdf',
+      args: {
+        ...(save !== undefined ? { savePath: save } : {}),
+        ...(flag('landscape') ? { landscape: true } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'console') {
+    const level = option('level')
+    const limit = option('limit')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_console',
+      args: {
+        ...(level !== undefined ? { level } : {}),
+        ...(limit !== undefined ? { limit: Number(limit) } : {}),
+        ...(flag('clear') ? { clear: true } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'network') {
+    const urlContains = option('url-contains')
+    const limit = option('limit')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_network',
+      args: {
+        ...(urlContains !== undefined ? { urlContains } : {}),
+        ...(limit !== undefined ? { limit: Number(limit) } : {}),
+        ...(flag('failed') ? { failedOnly: true } : {}),
+        ...(flag('clear') ? { clear: true } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'dialog') {
+    const action = positional(0) ?? 'inspect'
+    if (!['inspect', 'accept', 'dismiss'].includes(action)) fail('dialog action must be inspect, accept or dismiss')
+    const prompt = option('prompt')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_dialog',
+      args: { action, ...(prompt !== undefined ? { promptText: prompt } : {}) },
+    }))
+    return
+  }
+  if (command === 'upload') {
+    const file = option('file')
+    if (!file) fail('upload requires --file')
+    const selector = option('selector')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_upload_file',
+      args: { filePath: file, ...(selector !== undefined ? { selector } : {}) },
+    }))
+    return
+  }
+  if (command === 'download') {
+    const url = positional(0)
+    if (!url) fail('download requires a URL')
+    const save = option('save')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_download',
+      args: { url, ...(save !== undefined ? { savePath: save } : {}) },
+    }))
     return
   }
   if (command === 'close') {

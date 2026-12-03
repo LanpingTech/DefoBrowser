@@ -79,6 +79,10 @@ export class ShellViewHost {
         await ready
         return host.request('/view/pdf', { id, options })
       },
+      async download(url, target) {
+        await ready
+        return host.request('/view/download', { id, url, target })
+      },
       async focusWindow() {
         await ready
         await host.request('/view/focus', { id })

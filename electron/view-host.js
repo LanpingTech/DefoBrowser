@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { WebContentsView } from 'electron'
 import { DEFO_MARK_DATA_URL } from './defo-mark-data.js'
 
@@ -156,6 +158,8 @@ export class WorkbenchViewHost {
       view,
       console: [],
       network: [],
+      networkPending: new Map(),
+      networkById: new Map(),
       dialog: null,
       dialogPolicy: { behavior: 'accept' },
     }
@@ -205,17 +209,68 @@ export class WorkbenchViewHost {
       if (record.console.length > MAX_CONSOLE) record.console.splice(0, record.console.length - MAX_CONSOLE)
       return
     }
+    if (method === 'Network.requestWillBeSent') {
+      const request = params.request ?? {}
+      const requestId = String(params.requestId ?? '')
+      if (requestId && request.url && !params.redirectResponse) {
+        record.networkPending.set(requestId, {
+          method: String(request.method ?? ''),
+          url: String(request.url),
+          startedAt: Date.now(),
+          at: nowIso(),
+        })
+        if (record.networkPending.size > MAX_NETWORK) {
+          record.networkPending.delete(record.networkPending.keys().next().value)
+        }
+      }
+      return
+    }
     if (method === 'Network.responseReceived') {
       const response = params.response ?? {}
-      record.network.push({
-        method: '',
+      const requestId = String(params.requestId ?? '')
+      const pending = record.networkPending.get(requestId)
+      const entry = {
+        method: pending?.method ?? '',
         url: String(response.url ?? ''),
         status: typeof response.status === 'number' ? response.status : undefined,
         mime: String(response.mimeType ?? ''),
         kind: String(params.type ?? ''),
-        at: nowIso(),
-      })
+        at: pending?.at ?? nowIso(),
+      }
+      record.network.push(entry)
+      record.networkById.set(requestId, { entry, startedAt: pending?.startedAt ?? Date.now() })
+      record.networkPending.delete(requestId)
       if (record.network.length > MAX_NETWORK) record.network.splice(0, record.network.length - MAX_NETWORK)
+      if (record.networkById.size > MAX_NETWORK) {
+        record.networkById.delete(record.networkById.keys().next().value)
+      }
+      return
+    }
+    if (method === 'Network.loadingFinished') {
+      const requestId = String(params.requestId ?? '')
+      const tracked = record.networkById.get(requestId)
+      if (tracked) {
+        tracked.entry.ms = Math.max(0, Date.now() - tracked.startedAt)
+        record.networkById.delete(requestId)
+      }
+      return
+    }
+    if (method === 'Network.loadingFailed') {
+      const requestId = String(params.requestId ?? '')
+      const pending = record.networkPending.get(requestId)
+      if (pending) {
+        record.network.push({
+          method: pending.method,
+          url: pending.url,
+          failed: String(params.errorText ?? 'request failed'),
+          kind: String(params.type ?? ''),
+          at: pending.at,
+          ms: Math.max(0, Date.now() - pending.startedAt),
+        })
+        if (record.network.length > MAX_NETWORK) record.network.splice(0, record.network.length - MAX_NETWORK)
+      }
+      record.networkPending.delete(requestId)
+      record.networkById.delete(requestId)
       return
     }
     if (method === 'Page.javascriptDialogOpening') {
@@ -543,6 +598,50 @@ export class WorkbenchViewHost {
     return { base64: image.toPNG().toString('base64'), width: size.width, height: size.height }
   }
 
+  async download(id, url, target) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const parsed = new URL(String(url ?? ''))
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('download url must use HTTP(S)')
+    const savePath = String(target ?? '')
+    if (!savePath) throw new Error('download target is required')
+    mkdirSync(dirname(savePath), { recursive: true })
+    const session = record.view.webContents.session
+    return await new Promise((resolve, reject) => {
+      let settled = false
+      const finish = (error, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        session.removeListener('will-download', onWillDownload)
+        if (error) reject(error)
+        else resolve(value)
+      }
+      const timer = setTimeout(() => finish(new Error('download timed out')), 60_000)
+      const onWillDownload = (event, item) => {
+        if (item.getURL() !== parsed.toString()) return
+        try { item.setSavePath(savePath) } catch (error) { finish(error); return }
+        item.once('done', (_event, state) => {
+          if (state !== 'completed') {
+            finish(new Error(`download ${state}`))
+            return
+          }
+          let bytes = item.getTotalBytes()
+          if (!Number.isFinite(bytes) || bytes < 0) {
+            try { bytes = statSync(savePath).size } catch { bytes = 0 }
+          }
+          finish(null, { path: savePath, bytes })
+        })
+      }
+      session.on('will-download', onWillDownload)
+      try {
+        record.view.webContents.downloadURL(parsed.toString())
+      } catch (error) {
+        finish(error)
+      }
+    })
+  }
+
   async printToPdf(id, options = {}) {
     const record = this.views.get(id)
     if (!record) throw new Error(`view ${id} does not exist`)
@@ -580,7 +679,11 @@ export class WorkbenchViewHost {
     const record = this.views.get(id)
     if (!record) return []
     const requests = [...record.network]
-    if (clear) record.network.length = 0
+    if (clear) {
+      record.network.length = 0
+      record.networkPending.clear()
+      record.networkById.clear()
+    }
     return requests
   }
 
