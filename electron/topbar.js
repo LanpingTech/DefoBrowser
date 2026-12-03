@@ -28,10 +28,17 @@ function tabTitle(tab) {
 
 function renderTabs(tabs) {
   const list = Array.isArray(tabs) ? tabs : []
-  tabsEl.innerHTML = list.map(tab => `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tabTitle(tab))}">
+  tabsEl.innerHTML = list.map(tab => {
+    const favicon = typeof tab.favicon === 'string' && /^(https?:|data:image\/)/i.test(tab.favicon) ? tab.favicon : ''
+    return `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tabTitle(tab))}">
+    ${favicon ? `<img class="tab-icon" src="${escapeHtml(favicon)}" alt="" draggable="false">` : ''}
     <span class="tab-title">${escapeHtml(tabTitle(tab))}</span>
     <button class="tab-close" data-tab-close="${escapeHtml(tab.key)}" title="关闭标签页" aria-label="关闭标签页">×</button>
-  </div>`).join('')
+  </div>`
+  }).join('')
+  for (const icon of tabsEl.querySelectorAll('.tab-icon')) {
+    icon.addEventListener('error', () => icon.remove())
+  }
   for (const element of tabsEl.querySelectorAll('.tab')) {
     element.addEventListener('click', () => window.topbar.switchTab(element.dataset.tabKey))
     element.addEventListener('auxclick', (event) => {

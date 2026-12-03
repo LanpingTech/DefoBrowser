@@ -91,11 +91,13 @@ export class WorkbenchViewHost {
           id: item.id,
           label: item.label || '',
           url: /^(about:blank|data:)/i.test(item.url) ? '' : item.url,
+          favicon: typeof item.favicon === 'string' ? item.favicon : '',
           active: item.id === activeId,
         })),
       status: state.status,
       control: state.control,
       ...(record?.url && !/^(about:blank|data:)/i.test(record.url) ? { url: record.url } : {}),
+      ...(record?.favicon ? { favicon: record.favicon } : {}),
       ...(state.latestAction !== undefined ? { latestAction: state.latestAction } : {}),
       updatedAt: state.updatedAt,
       ...(state.error !== undefined ? { error: state.error } : {}),
@@ -163,6 +165,7 @@ export class WorkbenchViewHost {
       kind,
       label,
       url: '',
+      favicon: '',
       view,
       console: [],
       network: [],
@@ -315,6 +318,12 @@ export class WorkbenchViewHost {
     contents.on('did-navigate-in-page', updateAddress)
     contents.on('did-start-loading', updateAddress)
     contents.on('did-stop-loading', updateAddress)
+    contents.on('page-favicon-updated', (_event, favicons) => {
+      const icon = Array.isArray(favicons) ? String(favicons[0] ?? '') : ''
+      if (icon === record.favicon) return
+      record.favicon = icon
+      this.publishTasks()
+    })
     contents.on('page-title-updated', (_event, title) => {
       const text = String(title ?? '').trim()
       if (!text) return
