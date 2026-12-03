@@ -105,6 +105,7 @@ Usage:
   defo-agent tabs [--space name]
   defo-agent tasks
   defo-agent call <tool> <json> [--space name]
+  defo-agent batch <json-array> [--space name]
 
 Endpoint: --endpoint FILE or DEFO_AGENT_ENDPOINT.
 Each --space maps to an isolated Defo agent task; the human's own tab is untouched.
@@ -206,6 +207,16 @@ Each --space maps to an isolated Defo agent task; the human's own tab is untouch
     if (!tool) fail('call requires a tool name')
     const args = parseJson(positional(1) ?? '{}', 'args')
     print(await request(loadEndpoint(), '/call', { space, tool, args }))
+    return
+  }
+  if (command === 'batch') {
+    const steps = parseJson(positional(0) ?? 'null', 'steps')
+    if (!Array.isArray(steps)) fail('batch requires a JSON array of { tool, args } steps')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_batch',
+      args: { steps, stopOnError: !flag('continue-on-error') },
+    }))
     return
   }
   fail(`unknown command: ${command}`)

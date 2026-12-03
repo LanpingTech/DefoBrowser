@@ -59,6 +59,8 @@ filesystem or shell access through this skill.
 - `tabs`
 - `tasks`
 - `call <tool> <json>` — raw bridge call
+- `batch <json-array>` — run a short sequence of `{ tool, args }` steps in one call;
+  add `--continue-on-error` to keep going after a failed step
 
 All commands print JSON. Pass `--endpoint <file>` when the endpoint file is not in
 the default Defo user-data location.

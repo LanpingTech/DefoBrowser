@@ -223,6 +223,30 @@ async function callTool(provider, viewHost, { space, tool, args }) {
       return await provider.updateTask(session, input.state === 'agent'
         ? { status: 'running', control: 'agent' }
         : { status: 'waiting-user', control: 'human' })
+    case 'browser_batch': {
+      const steps = Array.isArray(input.steps) ? input.steps.slice(0, 50) : []
+      if (steps.length === 0) throw new Error('browser_batch: steps must be a non-empty array')
+      const results = []
+      for (const step of steps) {
+        if (!step || typeof step.tool !== 'string' || step.tool === 'browser_batch') {
+          results.push({ ok: false, error: 'invalid batch step' })
+          if (input.stopOnError !== false) break
+          continue
+        }
+        try {
+          const value = await callTool(provider, viewHost, {
+            space,
+            tool: step.tool,
+            args: step.args,
+          })
+          results.push({ ok: true, value })
+        } catch (error) {
+          results.push({ ok: false, ...toolError(error) })
+          if (input.stopOnError !== false) break
+        }
+      }
+      return { results }
+    }
     default:
       throw new Error(`unknown tool: ${tool}`)
   }
