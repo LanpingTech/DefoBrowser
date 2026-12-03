@@ -468,7 +468,7 @@ agentInstallSkill?.addEventListener('click', async () => {
   }
   agentAccess = result
   renderAgentAccess()
-  await showAlert(result.installed ? '技能已安装' : '技能已存在', '智能体接入')
+  await showAlert(result.updated ? '技能已更新' : '技能已安装', '智能体接入')
 })
 agentCopyMcp?.addEventListener('click', async () => {
   const result = await window.workbench.copyAgentMcp()

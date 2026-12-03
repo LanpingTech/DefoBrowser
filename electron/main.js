@@ -268,11 +268,11 @@ function installBundledSkill() {
     if (!existsSync(join(BUNDLED_SKILL_DIR, 'SKILL.md'))) return { installed: false, error: '内置 Skill 不存在' }
     const root = process.env.DEFO_SKILL_DIR || join(homedir(), '.agents', 'skills')
     const target = join(root, 'defo-browser')
-    if (existsSync(target)) return { installed: false, path: target }
+    const existed = existsSync(target)
     mkdirSync(root, { recursive: true })
-    cpSync(BUNDLED_SKILL_DIR, target, { recursive: true })
-    log(`agent skill installed: ${target}`)
-    return { installed: true, path: target }
+    cpSync(BUNDLED_SKILL_DIR, target, { recursive: true, force: true })
+    log(`${existed ? 'agent skill updated' : 'agent skill installed'}: ${target}`)
+    return { installed: true, updated: existed, path: target }
   } catch (error) {
     log(`agent skill install failed: ${String(error)}`)
     return { installed: false, error: String(error) }
