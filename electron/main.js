@@ -14,6 +14,11 @@ import { writeCsv, writeXlsx } from './export.js'
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 let APP_VERSION = '0.0.0'
 try { APP_VERSION = String(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version || APP_VERSION) } catch {}
+try {
+  const legacyUserData = app.getPath('userData')
+  app.setName('Defo智能浏览器')
+  app.setPath('userData', legacyUserData)
+} catch {}
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
 if (!hasSingleInstanceLock) app.quit()
 const RAIL_WIDTH = 360
@@ -223,7 +228,12 @@ async function exportResult(format) {
   const filters = normalized === 'xlsx'
     ? [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
     : [{ name: 'CSV 文件', extensions: ['csv'] }]
-  const selection = await dialog.showSaveDialog({ defaultPath, filters })
+  const selection = await dialog.showSaveDialog({
+    title: '导出结果',
+    buttonLabel: '保存',
+    defaultPath,
+    filters,
+  })
   if (selection.canceled || !selection.filePath) return { ok: false, canceled: true }
   try {
     if (normalized === 'xlsx') writeXlsx(selection.filePath, lastResult)
