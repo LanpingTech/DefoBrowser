@@ -5,6 +5,8 @@ import { DEFO_MARK_DATA_URL } from './defo-mark-data.js'
 const MAX_CONSOLE = 200
 const MAX_NETWORK = 200
 const MAX_TRAIL = 100
+const MAX_AGENT_TASKS = Math.max(1, Number(process.env.DEFO_MAX_AGENT_TASKS) || 32)
+const MAX_TASK_VIEWS = Math.max(1, Number(process.env.DEFO_MAX_TASK_VIEWS) || 16)
 
 function nowIso() {
   return new Date().toISOString()
@@ -118,6 +120,16 @@ export class WorkbenchViewHost {
     const profileKey = separator > 0 ? key.slice(0, separator) : 'default'
     const partition = `persist:workbench-${profileKey.replace(/[^A-Za-z0-9_-]/g, '-')}`
     const kind = options.kind === 'human' ? 'human' : 'agent'
+    const keyViews = [...this.views.values()].filter(record => record.key === key).length
+    if (keyViews >= MAX_TASK_VIEWS) {
+      throw new Error(`task tab limit reached (${MAX_TASK_VIEWS}); close a tab first`)
+    }
+    if (kind !== 'human' && !this.taskStates.has(key)) {
+      const agentTasks = [...this.taskStates.values()].filter(state => state.kind !== 'human').length
+      if (agentTasks >= MAX_AGENT_TASKS) {
+        throw new Error(`agent task limit reached (${MAX_AGENT_TASKS}); close an idle task first`)
+      }
+    }
     this.ensureTask(key, label, kind)
     const view = new WebContentsView({
       webPreferences: {

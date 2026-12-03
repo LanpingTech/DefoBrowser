@@ -8,7 +8,8 @@
   "scripts": {
     "start": "electron .",
     "setup": "node scripts/setup-profile.mjs",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "check": "node scripts/check-syntax.mjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis-plugin-group": "^1.1.0",
