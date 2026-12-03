@@ -454,7 +454,7 @@ async function refreshAgentAccess(attempt = 0) {
 agentAccessToggle?.addEventListener('click', async () => {
   const result = await window.workbench.toggleAgentAccess()
   if (!result?.ok) {
-    await showAlert(result?.error ?? '操作失败', 'Agent 接入')
+    await showAlert(result?.error ?? '操作失败', '智能体接入')
     return
   }
   agentAccess = result
@@ -463,20 +463,20 @@ agentAccessToggle?.addEventListener('click', async () => {
 agentInstallSkill?.addEventListener('click', async () => {
   const result = await window.workbench.installAgentSkill()
   if (!result?.ok) {
-    await showAlert(result?.error ?? '安装失败', 'Agent 接入')
+    await showAlert(result?.error ?? '安装失败', '智能体接入')
     return
   }
   agentAccess = result
   renderAgentAccess()
-  await showAlert(result.installed ? 'Skill 已安装' : 'Skill 已存在', 'Agent 接入')
+  await showAlert(result.installed ? '技能已安装' : '技能已存在', '智能体接入')
 })
 agentCopyMcp?.addEventListener('click', async () => {
   const result = await window.workbench.copyAgentMcp()
   if (!result?.ok) {
-    await showAlert(result?.error ?? '复制失败', 'Agent 接入')
+    await showAlert(result?.error ?? '复制失败', '智能体接入')
     return
   }
-  await showAlert('MCP 命令已复制', 'Agent 接入')
+  await showAlert('MCP 命令已复制', '智能体接入')
 })
 window.workbench.onAgentAudit((entry) => {
   agentAccess.audit = [...(agentAccess.audit ?? []), entry].slice(-30)

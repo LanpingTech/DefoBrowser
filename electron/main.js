@@ -609,7 +609,8 @@ async function importChromeCookies(account) {
     child.on('close', (code) => {
       clearTimeout(timer)
       if (code !== 0) {
-        reject(new Error(stderr.trim().split('\n').pop() || '读取 Chrome Cookies 失败'))
+        const message = (stderr.trim().split('\n').pop() || '读取 Chrome Cookies 失败').replace(/^chrome-import:\s*/, '')
+        reject(new Error(message))
         return
       }
       try { resolve(JSON.parse(stdout.trim().split('\n').pop())) } catch {

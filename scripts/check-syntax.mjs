@@ -17,6 +17,7 @@ const files = [
   'platform/bridge-host.js',
   'platform/index.js',
   'platform/provider.js',
+  'scripts/e2e-update.mjs',
   'scripts/import-chrome-cookies.mjs',
   'scripts/patch-dsh-browser-plus.mjs',
   'scripts/setup.mjs',
