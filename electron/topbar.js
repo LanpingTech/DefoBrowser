@@ -176,6 +176,15 @@ function beginSessionRename(element) {
   input.addEventListener('blur', () => { if (!ended) void commit() })
 }
 
+function markSessionTabActive(id) {
+  for (const element of sessionTabsEl.querySelectorAll('.tab')) {
+    element.classList.toggle('active', element.dataset.sessionId === id)
+  }
+  requestAnimationFrame(() => {
+    sessionTabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
 function renderSessions(data) {
   if (renamingSessionId) {
     pendingSessionsData = data
@@ -201,7 +210,8 @@ function renderSessions(data) {
       if (event.target.closest('input')) return
       if (element.classList.contains('active')) return
       const result = await window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
-      if (!result?.ok) element.title = result?.error ?? '切换会话失败'
+      if (result?.ok) markSessionTabActive(element.dataset.sessionId)
+      else element.title = result?.error ?? '切换会话失败'
     })
     element.addEventListener('dblclick', (event) => {
       if (event.target.closest('button') || event.target.closest('input')) return
@@ -218,7 +228,9 @@ function renderSessions(data) {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         if (!element.classList.contains('active')) {
-          window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
+          window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle).then((result) => {
+            if (result?.ok) markSessionTabActive(element.dataset.sessionId)
+          })
         }
       }
     })

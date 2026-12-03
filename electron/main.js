@@ -162,6 +162,7 @@ let splitterRightView
 let splitterDrag
 let currentSession = { id: '', title: '' }
 let dshSessionsSnapshot = { sessions: [], currentId: '', current: '' }
+const extraSessionTabs = new Map()
 let confirmView
 let confirmReady
 let confirmPending
@@ -569,7 +570,16 @@ async function refreshDshSessions() {
     id: data.currentId || current?.id || '',
     title: current?.title || '',
   }
-  dshSessionsSnapshot = { ...data, sessions }
+  for (const session of sessions) {
+    const extra = extraSessionTabs.get(session.id)
+    const title = String(session.title ?? '').trim()
+    if (extra && title) extra.title = title
+  }
+  const mergedSessions = sessions.filter(session => !extraSessionTabs.has(session.id))
+  for (const extra of extraSessionTabs.values()) {
+    mergedSessions.push({ id: extra.id, title: extra.title || '新会话' })
+  }
+  dshSessionsSnapshot = { ...data, sessions: mergedSessions }
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:dsh-sessions', dshSessionsSnapshot)
   }
@@ -582,6 +592,7 @@ async function archiveDshSession(id) {
   if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
   try {
     const value = await dshRpc('workspace/archiveSession', { request: { sessionId: id } })
+    extraSessionTabs.delete(id)
     await refreshDshSessions()
     log(`dsh session archived: ${id}`)
     return { ok: true, archived: value?.archivedSessionIds ?? [] }
@@ -623,6 +634,8 @@ async function renameDshSession(id, title) {
     const accepted = typeof value?.title === 'string' ? value.title : name
     sessionTitleOverride = { id, title: accepted }
     if (currentSession.id === id) currentSession = { id, title: accepted }
+    const extra = extraSessionTabs.get(id)
+    if (extra) extra.title = accepted
     await refreshDshSessions()
     return { ok: true, title: accepted }
   } catch (error) {
@@ -630,9 +643,117 @@ async function renameDshSession(id, title) {
   }
 }
 
+async function readSessionUiState() {
+  if (!rightView || rightView.webContents.isDestroyed()) return null
+  try {
+    const state = await rightView.webContents.executeJavaScript(`(async () => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      let rows = [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')];
+      let opened = false;
+      if (rows.length === 0) {
+        const opener = document.querySelector('[data-sidebar-opener="true"], button[aria-label="打开侧边栏"]');
+        if (opener) {
+          opener.click();
+          opened = true;
+          await wait(450);
+          rows = [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')];
+        }
+      }
+      const selected = rows.find(row => row.getAttribute('aria-selected') === 'true') || rows[0];
+      const result = { currentId: '', blank: false, workspaceId: '' };
+      if (selected) {
+        result.currentId = (selected.getAttribute('data-row-key') || '').slice('session:'.length);
+        const fiberKey = Object.keys(selected).find(key => key.startsWith('__reactFiber'));
+        let fiber = fiberKey ? selected[fiberKey] : null;
+        let tree = null;
+        for (let i = 0; fiber && i < 30; i++) {
+          if (fiber.memoizedProps && fiber.memoizedProps.workspaces && fiber.memoizedProps.list) {
+            tree = fiber;
+            break;
+          }
+          fiber = fiber.return;
+        }
+        const list = tree?.memoizedProps?.list;
+        result.blank = list?.byId?.[result.currentId]?.blank === true;
+        const raw = tree?.memoizedProps?.workspaces;
+        const workspaces = Array.isArray(raw) ? raw : (raw?.items ?? []);
+        const workspace = workspaces.find(item => Array.isArray(item.sessionIds) && item.sessionIds.includes(result.currentId));
+        if (workspace) result.workspaceId = workspace.workspaceId;
+        else {
+          const cwd = list?.byId?.[result.currentId]?.cwd;
+          const byPath = workspaces.find(item => typeof item.path === 'string' && item.path === cwd);
+          if (byPath) result.workspaceId = byPath.workspaceId;
+        }
+      }
+      if (opened) document.querySelector('button[aria-label="收起侧边栏"]')?.click();
+      return result;
+    })()`, true)
+    return state ?? null
+  } catch {
+    return null
+  }
+}
+
+async function openDshSessionById(id) {
+  if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
+  try {
+    const result = await rightView.webContents.executeJavaScript(`(async () => {
+      const sessionId = ${JSON.stringify(id)};
+      const rows = [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')];
+      const anchor = rows.find(row => row.getAttribute('aria-selected') === 'true') || rows[0];
+      if (!anchor) return { ok: false, error: '会话列表尚未加载' };
+      const fiberKey = Object.keys(anchor).find(key => key.startsWith('__reactFiber'));
+      let fiber = fiberKey ? anchor[fiberKey] : null;
+      for (let i = 0; fiber && i < 30; i++) {
+        const props = fiber.memoizedProps;
+        if (props && typeof props.onOpen === 'function') {
+          const name = fiber.type && typeof fiber.type === 'function' ? fiber.type.name : '';
+          const source = String(props.onOpen);
+          if (name === 'SessionNodeItem' || name === 'SearchResultItem' || source.includes('open(')) {
+            props.onOpen(sessionId);
+            return { ok: true };
+          }
+        }
+        fiber = fiber.return;
+      }
+      return { ok: false, error: '无法打开该会话' };
+    })()`, true)
+    return result ?? { ok: false, error: '无法打开该会话' }
+  } catch (error) {
+    return { ok: false, error: String(error) }
+  }
+}
+
 async function newDshSession() {
   if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
   const beforeId = currentSession.id
+  const uiState = await readSessionUiState()
+  if (uiState?.blank && uiState.currentId && uiState.workspaceId) {
+    extraSessionTabs.set(uiState.currentId, {
+      id: uiState.currentId,
+      title: currentSession.title || '新会话',
+    })
+    try {
+      const value = await dshRpc('session/create', { request: { workspaceId: uiState.workspaceId } })
+      const newId = String(value?.sessionId ?? '')
+      if (!newId) return { ok: false, error: '新建会话失败' }
+      extraSessionTabs.set(newId, { id: newId, title: '新会话' })
+      const opened = await openDshSessionById(newId)
+      if (!opened?.ok) {
+        extraSessionTabs.delete(newId)
+        return { ok: false, error: opened?.error ?? '无法打开新会话' }
+      }
+      await new Promise(resolve => setTimeout(resolve, 700))
+      await refreshDshSessions()
+      try {
+        await rightView.webContents.executeJavaScript(`(() => { const el = document.querySelector('[contenteditable="true"]'); if (el) el.focus(); return true })()`, true)
+      } catch {}
+      return { ok: true, created: true, sessionId: newId }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  }
   try {
     const result = await rightView.webContents.executeJavaScript(`(async () => {
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -681,8 +802,7 @@ async function switchDshSession(id, title) {
       const title = ${JSON.stringify(String(title ?? ''))};
       const findRow = () => {
         if (sessionId) {
-          const exact = document.querySelector('[role="treeitem"][data-row-key="session:' + sessionId + '"]');
-          if (exact) return exact;
+          return document.querySelector('[role="treeitem"][data-row-key="session:' + sessionId + '"]');
         }
         return [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')]
           .find(row => (row.innerText || '').includes(title)) || null;
@@ -697,6 +817,25 @@ async function switchDshSession(id, title) {
         const toggle = document.querySelector('button[aria-label="收起侧边栏"]');
         if (toggle) toggle.click();
       };
+      const openByFiber = (targetId) => {
+        const rows = [...document.querySelectorAll('[role="treeitem"][data-row-key^="session:"]')];
+        const anchor = rows.find(row => row.getAttribute('aria-selected') === 'true') || rows[0];
+        if (!anchor) return false;
+        const fiberKey = Object.keys(anchor).find(key => key.startsWith('__reactFiber'));
+        let fiber = fiberKey ? anchor[fiberKey] : null;
+        for (let i = 0; fiber && i < 30; i++) {
+          const props = fiber.memoizedProps;
+          if (props && typeof props.onOpen === 'function') {
+            const name = fiber.type && typeof fiber.type === 'function' ? fiber.type.name : '';
+            if (name === 'SessionNodeItem' || name === 'SearchResultItem' || String(props.onOpen).includes('open(')) {
+              props.onOpen(targetId);
+              return true;
+            }
+          }
+          fiber = fiber.return;
+        }
+        return false;
+      };
       let openedSidebar = false;
       let exitedPanel = false;
       let row = findRow();
@@ -704,6 +843,11 @@ async function switchDshSession(id, title) {
         openedSidebar = openSidebar();
         if (openedSidebar) await new Promise(resolve => setTimeout(resolve, 400));
         row = findRow();
+      }
+      if (!row && sessionId && openByFiber(sessionId)) {
+        await new Promise(resolve => setTimeout(resolve, 350));
+        if (openedSidebar) closeSidebar();
+        return { ok: true, exitedPanel: false };
       }
       if (!row) {
         const newButton = document.querySelector('button[aria-label="新建会话"]');
