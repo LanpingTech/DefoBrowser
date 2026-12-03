@@ -52,8 +52,19 @@ function renderTabs(tabs) {
       window.topbar.closeTab(button.dataset.tabClose)
     })
   }
+  revealActiveTab(tabsEl)
+}
+
+function revealActiveTab(container) {
+  if (!container) return
+  const active = container.querySelector('.tab.active')
+  if (!active) return
   requestAnimationFrame(() => {
-    tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (active === container.lastElementChild) {
+      container.scrollLeft = container.scrollWidth - container.clientWidth
+    } else {
+      active.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
   })
 }
 
@@ -180,9 +191,7 @@ function markSessionTabActive(id) {
   for (const element of sessionTabsEl.querySelectorAll('.tab')) {
     element.classList.toggle('active', element.dataset.sessionId === id)
   }
-  requestAnimationFrame(() => {
-    sessionTabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  })
+  revealActiveTab(sessionTabsEl)
 }
 
 function renderSessions(data) {
@@ -241,9 +250,7 @@ function renderSessions(data) {
       window.topbar.deleteSession(button.dataset.sessionDelete, button.dataset.sessionTitle)
     })
   }
-  requestAnimationFrame(() => {
-    sessionTabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  })
+  revealActiveTab(sessionTabsEl)
 }
 
 window.topbar.onSessions(renderSessions)
@@ -276,6 +283,10 @@ window.topbar.onState(applyState)
 function applyMetrics({ railWidth, centerWidth } = {}) {
   if (Number.isFinite(railWidth)) document.documentElement.style.setProperty('--rail-width', `${railWidth}px`)
   if (Number.isFinite(centerWidth)) document.documentElement.style.setProperty('--address-width', `${centerWidth}px`)
+  requestAnimationFrame(() => {
+    revealActiveTab(tabsEl)
+    revealActiveTab(sessionTabsEl)
+  })
 }
 
 window.topbar.onMetrics(applyMetrics)

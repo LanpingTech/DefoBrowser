@@ -37,7 +37,7 @@
     .session-tabs {
       flex: 0 1 auto; min-width: 0; height: 100%;
       display: flex; align-items: flex-end; gap: 4px;
-      padding: 0 10px; margin: 0 -10px;
+      padding: 0 0 0 10px; margin: 0 0 0 -10px;
       overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
       -webkit-app-region: no-drag;
     }
@@ -49,13 +49,16 @@
       -webkit-app-region: drag; box-sizing: border-box;
     }
     .tabs {
-      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 14px); height: 100%;
+      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 24px); height: 100%;
       display: flex; align-items: flex-end; gap: 4px;
-      padding: 0 10px; margin: 0 -10px;
+      padding: 0 0 0 10px; margin: 0 0 0 -10px;
       overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
       -webkit-app-region: no-drag;
     }
     .tabs::-webkit-scrollbar { display: none; }
+    .tabs::after, .session-tabs::after {
+      content: ''; flex: none; width: 10px; pointer-events: none;
+    }
     .tab {
       flex: none; display: flex; align-items: center; gap: 5px;
       height: 34px; min-width: 104px; max-width: 190px;
