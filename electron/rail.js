@@ -60,6 +60,18 @@ const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
 const taskCount = document.getElementById('task-count')
 const trailCount = document.getElementById('trail-count')
+const artifactsEl = document.getElementById('artifacts')
+const artifactCount = document.getElementById('artifact-count')
+const refreshArtifactsBtn = document.getElementById('refresh-artifacts')
+const replayModal = document.getElementById('replay-modal')
+const replayTaskSelect = document.getElementById('replay-task')
+const replayShot = document.getElementById('replay-shot')
+const replayEmpty = document.getElementById('replay-empty')
+const replayMeta = document.getElementById('replay-meta')
+const replayPrevBtn = document.getElementById('replay-prev')
+const replayNextBtn = document.getElementById('replay-next')
+const replayPlayBtn = document.getElementById('replay-play')
+const replayCloseBtn = document.getElementById('replay-close')
 const mainEl = document.querySelector('main')
 const scrollHint = document.getElementById('scroll-hint')
 
@@ -1237,6 +1249,184 @@ document.getElementById('export-trail')?.addEventListener('click', async () => {
   await showAlert(`已导出到\n${result.path}`, '导出轨迹')
 })
 
+let artifactItems = []
+let artifactRefreshTimer
+
+function artifactSize(bytes) {
+  const value = Number(bytes) || 0
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / 1024 / 1024).toFixed(1)} MB`
+}
+
+function renderArtifacts() {
+  if (!artifactsEl) return
+  setText(artifactCount, String(artifactItems.length))
+  if (artifactItems.length === 0) {
+    artifactsEl.innerHTML = '<div class="empty">暂无产物</div>'
+    return
+  }
+  artifactsEl.innerHTML = artifactItems.slice(0, 60).map((item, index) => {
+    const thumbnail = typeof item.thumbnail === 'string' && item.thumbnail.startsWith('data:image/') ? item.thumbnail : ''
+    const ext = String(item.ext || 'file').toUpperCase().slice(0, 4)
+    return `<div class="artifact-row" data-artifact-index="${index}">
+      ${thumbnail ? `<img class="artifact-thumb" src="${escapeHtml(thumbnail)}" alt="">` : `<span class="artifact-icon">${escapeHtml(ext)}</span>`}
+      <div class="artifact-main">
+        <div class="artifact-name">${escapeHtml(item.name || '')}</div>
+        <div class="artifact-meta">${escapeHtml([item.kind, artifactSize(item.bytes), timeOf(item.at)].filter(Boolean).join(' · '))}</div>
+      </div>
+    </div>`
+  }).join('')
+  for (const row of artifactsEl.querySelectorAll('[data-artifact-index]')) {
+    row.addEventListener('click', () => {
+      const item = artifactItems[Number(row.dataset.artifactIndex)]
+      if (item?.path) void window.workbench.openArtifact(item.path)
+    })
+  }
+}
+
+async function refreshArtifacts() {
+  try {
+    const result = await window.workbench.artifacts()
+    if (!result?.ok) return
+    artifactItems = Array.isArray(result.artifacts) ? result.artifacts : []
+    renderArtifacts()
+  } catch {}
+}
+
+function scheduleArtifactRefresh() {
+  clearTimeout(artifactRefreshTimer)
+  artifactRefreshTimer = setTimeout(() => { void refreshArtifacts() }, 800)
+}
+
+refreshArtifactsBtn?.addEventListener('click', () => { void refreshArtifacts() })
+
+let replayGroups = []
+let replayIndex = 0
+let replayTimer = null
+
+function replayCurrentGroup() {
+  return replayGroups[Number(replayTaskSelect.value) || 0]
+}
+
+function stopReplayPlayback() {
+  if (replayTimer) clearInterval(replayTimer)
+  replayTimer = null
+  if (replayPlayBtn) replayPlayBtn.textContent = '播放'
+}
+
+function renderReplay() {
+  const group = replayCurrentGroup()
+  if (!group) return
+  const step = group.steps[replayIndex]
+  if (!step) return
+  const thumbnail = typeof step.thumbnail === 'string' && step.thumbnail.startsWith('data:image/') ? step.thumbnail : ''
+  if (thumbnail) {
+    replayShot.src = thumbnail
+    replayShot.hidden = false
+    replayEmpty.hidden = true
+  } else {
+    replayShot.hidden = true
+    replayShot.removeAttribute('src')
+    replayEmpty.hidden = false
+  }
+  const params = step.params && typeof step.params === 'object'
+    ? Object.entries(step.params).slice(0, 4).map(([key, value]) => `${key}=${String(value)}`).join(' ')
+    : ''
+  replayMeta.textContent = `第 ${replayIndex + 1}/${group.steps.length} 步 · ${step.action || '动作'}${step.ok === false ? '（失败）' : ''}\n${params}\n${timeOf(step.at)}`
+  replayPrevBtn.disabled = replayIndex <= 0
+  replayNextBtn.disabled = replayIndex >= group.steps.length - 1
+}
+
+async function openReplay() {
+  const result = await window.workbench.trailSteps()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '读取回放失败', '任务回放')
+    return
+  }
+  const steps = Array.isArray(result.steps) ? result.steps : []
+  const groups = new Map()
+  for (const step of steps) {
+    const key = step.taskKey || 'default'
+    if (!groups.has(key)) groups.set(key, { key, label: step.taskLabel || key, steps: [] })
+    groups.get(key).steps.push(step)
+  }
+  replayGroups = [...groups.values()].sort((a, b) => {
+    const atA = a.steps[a.steps.length - 1]?.at ?? ''
+    const atB = b.steps[b.steps.length - 1]?.at ?? ''
+    return String(atB).localeCompare(String(atA))
+  })
+  if (replayGroups.length === 0) {
+    await showAlert('暂无可回放步骤', '任务回放')
+    return
+  }
+  replayTaskSelect.innerHTML = replayGroups.map((group, index) => `<option value="${index}">${escapeHtml(group.label)} · ${group.steps.length} 步</option>`).join('')
+  replayIndex = 0
+  stopReplayPlayback()
+  renderReplay()
+  replayModal.hidden = false
+  replayTaskSelect.focus()
+}
+
+document.getElementById('replay-trail')?.addEventListener('click', () => { void openReplay() })
+replayCloseBtn?.addEventListener('click', () => { stopReplayPlayback(); replayModal.hidden = true })
+replayModal?.addEventListener('click', (event) => {
+  if (event.target === replayModal) {
+    stopReplayPlayback()
+    replayModal.hidden = true
+  }
+})
+replayTaskSelect?.addEventListener('change', () => {
+  stopReplayPlayback()
+  replayIndex = 0
+  renderReplay()
+})
+replayPrevBtn?.addEventListener('click', () => {
+  stopReplayPlayback()
+  if (replayIndex > 0) {
+    replayIndex -= 1
+    renderReplay()
+  }
+})
+replayNextBtn?.addEventListener('click', () => {
+  stopReplayPlayback()
+  const group = replayCurrentGroup()
+  if (group && replayIndex < group.steps.length - 1) {
+    replayIndex += 1
+    renderReplay()
+  }
+})
+replayPlayBtn?.addEventListener('click', () => {
+  if (replayTimer) {
+    stopReplayPlayback()
+    return
+  }
+  const group = replayCurrentGroup()
+  if (!group || group.steps.length === 0) return
+  if (replayIndex >= group.steps.length - 1) replayIndex = 0
+  replayPlayBtn.textContent = '暂停'
+  replayTimer = setInterval(() => {
+    const current = replayCurrentGroup()
+    if (!current || replayIndex >= current.steps.length - 1) {
+      stopReplayPlayback()
+      return
+    }
+    replayIndex += 1
+    renderReplay()
+  }, 1200)
+})
+replayShot?.addEventListener('click', () => {
+  const group = replayCurrentGroup()
+  const step = group?.steps?.[replayIndex]
+  if (step?.screenshot) void window.workbench.openArtifact(step.screenshot)
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && replayModal && !replayModal.hidden) {
+    stopReplayPlayback()
+    replayModal.hidden = true
+  }
+}, true)
+
 window.workbench.onTasks((tasks) => {
   renderTasks(tasks)
 })
@@ -1263,6 +1453,7 @@ window.workbench.onTrail((item) => {
   trailEntries.unshift(item)
   if (trailEntries.length > 40) trailEntries.length = 40
   renderTrail()
+  scheduleArtifactRefresh()
 })
 window.workbench.onUpdateProgress((progress) => {
   if (progress?.phase === 'downloading') {
@@ -1289,3 +1480,4 @@ void refreshLoginProfiles()
 void refreshAgentAccess()
 void refreshWorkflows()
 void refreshSchedules()
+void refreshArtifacts()

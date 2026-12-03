@@ -1,9 +1,9 @@
 import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WorkbenchViewHost } from './view-host.js'
 import { startBridge } from './bridge-server.js'
@@ -50,6 +50,7 @@ const ADAPTERS_DIR = join(ROOT, 'adapters')
 const LOG_DIR = join(ROOT, 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
 const TRAIL_DIR = join(app.getPath('userData'), 'trail')
+const AGENT_DOWNLOAD_ROOT = join(app.getPath('downloads'), 'Defo Browser')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
 const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
 const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
@@ -420,10 +421,11 @@ function sendTrail(item) {
       ...(capture.thumbnail ? { thumbnail: capture.thumbnail } : {}),
       ...(capture.screenshot ? { screenshot: capture.screenshot } : {}),
     }
-    trailHistory.push({ ...next, viewId: item.viewId ?? '', taskKey: item.taskKey ?? '' })
+    const taskLabel = viewHost?.getTask(item.taskKey)?.label || item.taskKey || ''
+    trailHistory.push({ ...next, viewId: item.viewId ?? '', taskKey: item.taskKey ?? '', taskLabel })
     if (trailHistory.length > 200) trailHistory.splice(0, trailHistory.length - 200)
     if (railView && !railView.webContents.isDestroyed()) {
-      railView.webContents.send('workbench:trail', { ...item, entry: next })
+      railView.webContents.send('workbench:trail', { ...item, taskLabel, entry: next })
     }
   }
   if (!viewHost || !item.viewId || !TRAIL_SHOT_ACTIONS.has(String(entry.action ?? ''))) {
@@ -451,6 +453,51 @@ function trailDisplayTime(value) {
 function trailParamsText(params) {
   if (!params || typeof params !== 'object') return ''
   return Object.entries(params).slice(0, 6).map(([key, value]) => `${key}=${String(value)}`).join(' ')
+}
+
+function listArtifacts() {
+  const sources = [
+    { dir: join(AGENT_DOWNLOAD_ROOT, 'artifacts'), kind: '产物' },
+    { dir: TRAIL_DIR, kind: '步骤截图' },
+  ]
+  const items = []
+  for (const source of sources) {
+    let entries = []
+    try { entries = readdirSync(source.dir, { withFileTypes: true }) } catch { continue }
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const file = join(source.dir, entry.name)
+      let info
+      try { info = statSync(file) } catch { continue }
+      const ext = extname(entry.name).slice(1).toLowerCase()
+      items.push({
+        name: entry.name,
+        path: file,
+        ext,
+        kind: source.kind,
+        bytes: info.size,
+        at: info.mtime.toISOString(),
+      })
+    }
+  }
+  const latest = items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 120)
+  for (const item of latest) {
+    if (!['png', 'jpg', 'jpeg', 'webp'].includes(item.ext)) continue
+    try {
+      const image = nativeImage.createFromPath(item.path)
+      if (!image.isEmpty()) item.thumbnail = image.resize({ width: 240 }).toDataURL()
+    } catch {}
+  }
+  return latest
+}
+
+function isAllowedArtifactPath(filePath) {
+  const target = resolve(String(filePath ?? ''))
+  if (!target) return false
+  return [resolve(TRAIL_DIR), resolve(AGENT_DOWNLOAD_ROOT)].some((root) => {
+    const rel = relative(root, target)
+    return rel !== '' && !rel.startsWith('..') && !rel.includes(':')
+  })
 }
 
 function escapeTrailHtml(value) {
@@ -704,7 +751,7 @@ async function startAgentAccess() {
     endpointFile: AGENT_ENDPOINT_FILE,
     log,
     fileRoots: {
-      write: [join(app.getPath('downloads'), 'Defo Browser')],
+      write: [AGENT_DOWNLOAD_ROOT],
       read: [
         app.getPath('downloads'),
         app.getPath('documents'),
@@ -2506,10 +2553,17 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:open-artifact', async (event, filePath) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    const known = trailHistory.some(entry => typeof entry.screenshot === 'string' && entry.screenshot === filePath)
-    if (!known) return { ok: false, error: '文件不在操作轨迹中' }
+    if (!isAllowedArtifactPath(filePath)) return { ok: false, error: '文件不在产物目录中' }
     const error = await shell.openPath(String(filePath))
     return error ? { ok: false, error } : { ok: true }
+  })
+  ipcMain.handle('workbench:trail-steps', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, steps: trailHistory }
+  })
+  ipcMain.handle('workbench:artifacts', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, artifacts: listArtifacts() }
   })
   ipcMain.handle('workbench:export-trail', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

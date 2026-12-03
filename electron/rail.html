@@ -397,6 +397,40 @@
     }
     .schedule-unit { flex: none; color: var(--muted); font-size: 11px; }
     .workflow-schedule-note { color: var(--accent); }
+    .artifact-row {
+      display: flex; align-items: center; gap: 8px; min-width: 0;
+      padding: 6px; margin-bottom: 6px; cursor: pointer;
+      border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
+    }
+    .artifact-row:hover { background: var(--panel-2); }
+    .artifact-thumb, .artifact-icon {
+      flex: none; width: 46px; height: 38px; border-radius: 6px;
+      border: 1px solid var(--line); background: #f5f7fa; object-fit: cover;
+    }
+    .artifact-icon {
+      display: grid; place-items: center;
+      color: var(--muted); font-size: 10px; font-weight: 600;
+    }
+    .artifact-main { flex: 1; min-width: 0; }
+    .artifact-name { font-size: 11.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .artifact-meta { margin-top: 2px; color: var(--muted); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .replay-modal { max-width: 360px; }
+    .replay-task {
+      width: 100%; height: 30px; margin-top: 10px; padding: 0 8px;
+      border: 1px solid var(--line); border-radius: 8px;
+      background: #fff; color: var(--text); font: inherit; font-size: 12px; outline: none;
+    }
+    .replay-stage {
+      margin-top: 10px; min-height: 110px; max-height: 46vh;
+      display: flex; align-items: center; justify-content: center;
+      border: 1px solid var(--line); border-radius: 9px;
+      background: #f5f7fa; overflow: hidden;
+    }
+    .replay-stage img { display: block; width: 100%; max-height: 46vh; object-fit: contain; cursor: zoom-in; }
+    .replay-empty { padding: 22px; color: var(--muted); font-size: 11px; }
+    .replay-empty[hidden] { display: none; }
+    .replay-meta { min-height: 30px; margin-top: 8px; color: var(--muted); font-size: 11px; line-height: 1.5; word-break: break-word; white-space: pre-line; }
+    .replay-actions { flex-wrap: wrap; gap: 6px; }
     .result-actions { display: flex; gap: 6px; margin-top: 7px; }
     .result-card {
       border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
@@ -459,8 +493,12 @@
       <div class="section-head"><span class="section-label"><i class="chevron"></i>结果</span><span class="count" id="result-count">0</span></div>
       <div class="section-body"><div id="result"><div class="empty">暂无结果</div></div></div>
     </section>
+    <section data-section="artifacts">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>产物</span><span class="section-meta"><span class="count" id="artifact-count">0</span><button class="section-action" id="refresh-artifacts" title="刷新产物">↻</button></span></div>
+      <div class="section-body"><div id="artifacts"><div class="empty">暂无产物</div></div></div>
+    </section>
     <section data-section="trail">
-      <div class="section-head"><span class="section-label"><i class="chevron"></i>操作轨迹</span><span class="section-meta"><span class="count" id="trail-count">0</span><button class="section-action" id="export-trail" hidden>导出</button><button class="section-action" id="clear-trail" hidden>清空</button></span></div>
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>操作轨迹</span><span class="section-meta"><span class="count" id="trail-count">0</span><button class="section-action" id="replay-trail">回放</button><button class="section-action" id="export-trail" hidden>导出</button><button class="section-action" id="clear-trail" hidden>清空</button></span></div>
       <div class="section-body"><div id="trail"><div class="empty">暂无轨迹</div></div></div>
     </section>
   </main>
@@ -500,6 +538,23 @@
         <button class="modal-btn" id="approval-deny">拒绝</button>
         <button class="modal-btn" id="approval-once">允许一次</button>
         <button class="modal-btn primary" id="approval-always">始终允许此类</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="replay-modal" hidden>
+    <div class="modal replay-modal" role="dialog" aria-modal="true" aria-labelledby="replay-title">
+      <div class="modal-title" id="replay-title">任务回放</div>
+      <select id="replay-task" class="replay-task"></select>
+      <div class="replay-stage">
+        <img id="replay-shot" alt="" hidden>
+        <div class="replay-empty" id="replay-empty">该步骤没有截图</div>
+      </div>
+      <div class="replay-meta" id="replay-meta"></div>
+      <div class="modal-actions replay-actions">
+        <button class="modal-btn" id="replay-prev">上一步</button>
+        <button class="modal-btn" id="replay-play">播放</button>
+        <button class="modal-btn" id="replay-next">下一步</button>
+        <button class="modal-btn primary" id="replay-close">关闭</button>
       </div>
     </div>
   </div>
