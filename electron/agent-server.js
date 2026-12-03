@@ -1000,6 +1000,39 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
   return {
     url: endpoint.url,
     endpointFile,
+    listWorkflows: () => listWorkflows(workflowDir),
+    deleteWorkflow: (name) => {
+      const file = workflowPath(workflowDir, String(name ?? ''))
+      try { unlinkSync(file) } catch { throw new Error(`workflow "${name}" not found`) }
+      return { name }
+    },
+    runWorkflow: async (name, params = {}) => {
+      const label = `妙招 · ${String(name ?? '').trim()}`.slice(0, 80)
+      const state = await openSpace(label)
+      state.inFlight += 1
+      state.lastUsedAt = Date.now()
+      let ok = false
+      try {
+        const value = await callTool(state, viewHost, {
+          space: label,
+          tool: 'browser_workflow',
+          args: { action: 'run', name, params },
+        })
+        ok = true
+        return { ...value, space: label }
+      } finally {
+        state.inFlight -= 1
+        state.lastUsedAt = Date.now()
+        try {
+          onAudit?.({
+            at: new Date().toISOString(),
+            space: label,
+            tool: 'workflow_run',
+            ok,
+          })
+        } catch {}
+      }
+    },
     close: async () => {
       clearInterval(pruneTimer)
       await Promise.all([...spaces.values()].map(state => closeSpace(state.label).catch(() => {})))

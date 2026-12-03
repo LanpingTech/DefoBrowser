@@ -34,6 +34,7 @@ const LOG_FILE = join(LOG_DIR, 'dsh.log')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
 const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
 const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
+const AGENT_WORKFLOW_DIR = join(dirname(AGENT_ENDPOINT_FILE), 'workflows')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
@@ -82,6 +83,29 @@ function saveAgentApprovalSites(sites) {
   } catch {}
 }
 
+function workflowFileName(name) {
+  return `${String(name ?? 'workflow').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 80) || 'workflow'}.json`
+}
+
+function listAgentWorkflows() {
+  let files = []
+  try { files = readdirSync(AGENT_WORKFLOW_DIR).filter(file => file.endsWith('.json')) } catch {}
+  const items = []
+  for (const file of files) {
+    try {
+      const value = JSON.parse(readFileSync(join(AGENT_WORKFLOW_DIR, file), 'utf8'))
+      if (!value || !Array.isArray(value.steps)) continue
+      items.push({
+        name: value.name,
+        site: value.site ?? '',
+        steps: value.steps.length,
+        updatedAt: value.updatedAt ?? '',
+      })
+    } catch {}
+  }
+  return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+}
+
 function requestAgentApproval(info) {
   const site = String(info?.site ?? '').trim().toLowerCase()
   const sites = loadAgentApprovalSites()
@@ -114,6 +138,7 @@ function requestAgentApproval(info) {
     })
   })
 }
+
 let dshChild
 let dshRetryCount = 0
 let dshStderrTail = ''
@@ -1550,6 +1575,29 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try { unlinkSync(AGENT_APPROVALS_FILE) } catch {}
     return { ok: true }
+  })
+  ipcMain.handle('workbench:workflows', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, workflows: listAgentWorkflows() }
+  })
+  ipcMain.handle('workbench:workflow-run', async (event, name, params) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!agentServer) return { ok: false, error: '智能体接入未开启' }
+    try {
+      const result = await agentServer.runWorkflow(String(name ?? ''), params && typeof params === 'object' ? params : {})
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:workflow-delete', (event, name) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      unlinkSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name)))
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
   })
   ipcMain.handle('workbench:login-add', (event, payload) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

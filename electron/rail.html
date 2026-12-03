@@ -316,6 +316,23 @@
     .agent-audit-row .space { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
     .agent-audit-row .ok { color: var(--ok); }
     .agent-audit-row .bad { color: var(--bad); }
+    .workflow-row {
+      display: flex; align-items: center; gap: 7px;
+      border: 1px solid var(--line); background: var(--panel);
+      border-radius: 9px; padding: 7px 8px; margin-bottom: 6px;
+    }
+    .workflow-main { flex: 1; min-width: 0; }
+    .workflow-title { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .workflow-meta { color: var(--muted); font-size: 10.5px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .workflow-actions { display: flex; flex: none; gap: 4px; }
+    .workflow-actions button {
+      border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
+      color: var(--text); padding: 3px 7px; font-size: 10.5px; cursor: pointer;
+    }
+    .workflow-actions button:hover { background: #eef2f7; }
+    .workflow-actions button[data-workflow-delete] { color: var(--muted); }
+    .workflow-actions button[data-workflow-delete]:hover { color: var(--bad); }
+    .workflow-actions button:disabled { opacity: .55; cursor: default; }
     .result-actions { display: flex; gap: 6px; margin-top: 7px; }
     .result-card {
       border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
@@ -377,6 +394,10 @@
         </div>
         <div class="agent-audit" id="agent-audit"></div>
       </div>
+    </section>
+    <section data-section="workflows">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>妙招</span><span class="section-meta"><span class="count" id="workflow-count">0</span><button class="mini" id="refresh-workflows" title="刷新妙招">↻</button></span></div>
+      <div class="section-body"><div id="workflows"><div class="empty">暂无妙招</div></div></div>
     </section>
     <section data-section="results">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>结果</span><span class="count" id="result-count">0</span></div>

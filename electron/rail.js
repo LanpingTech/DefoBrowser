@@ -30,6 +30,9 @@ const agentInstallSkill = document.getElementById('agent-install-skill')
 const agentCopyMcp = document.getElementById('agent-copy-mcp')
 const agentClearApprovals = document.getElementById('agent-clear-approvals')
 const agentAuditEl = document.getElementById('agent-audit')
+const workflowsEl = document.getElementById('workflows')
+const workflowCount = document.getElementById('workflow-count')
+const refreshWorkflowsBtn = document.getElementById('refresh-workflows')
 const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
 const taskCount = document.getElementById('task-count')
@@ -329,6 +332,7 @@ function renderDshSessions(data) {
 }
 
 let loginSites = []
+let workflows = []
 let loginEditing
 
 async function refreshLoginProfiles(attempt = 0) {
@@ -532,6 +536,67 @@ document.addEventListener('keydown', (event) => {
 }, true)
 window.workbench.onAgentApproval(showAgentApproval)
 
+function renderWorkflows(error = '') {
+  if (!workflowsEl) return
+  setText(workflowCount, String(workflows.length))
+  if (workflows.length === 0) {
+    workflowsEl.innerHTML = error ? `<div class="empty">${escapeHtml(error)}</div>` : '<div class="empty">暂无妙招</div>'
+    return
+  }
+  workflowsEl.innerHTML = workflows.map(item => `<div class="workflow-row">
+    <div class="workflow-main">
+      <div class="workflow-title">${escapeHtml(item.name || '未命名妙招')}</div>
+      <div class="workflow-meta">${escapeHtml([item.site, `${item.steps ?? 0} 步`, timeOf(item.updatedAt)].filter(Boolean).join(' · '))}</div>
+    </div>
+    <div class="workflow-actions">
+      <button data-workflow-run="${escapeHtml(item.name)}">运行</button>
+      <button data-workflow-delete="${escapeHtml(item.name)}" title="删除妙招">×</button>
+    </div>
+  </div>`).join('')
+  for (const button of workflowsEl.querySelectorAll('[data-workflow-run]')) {
+    button.addEventListener('click', async () => {
+      const name = button.dataset.workflowRun
+      button.disabled = true
+      flashStatus(`正在运行妙招：${name}`)
+      const result = await window.workbench.runWorkflow(name)
+      button.disabled = false
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '妙招运行失败', '妙招')
+        return
+      }
+      flashStatus(`妙招已完成：${result.steps ?? 0} 步`)
+    })
+  }
+  for (const button of workflowsEl.querySelectorAll('[data-workflow-delete]')) {
+    button.addEventListener('click', async () => {
+      const name = button.dataset.workflowDelete
+      if (!(await showConfirm(`删除妙招「${name}」？`, { title: '删除妙招', okText: '删除', danger: true }))) return
+      const result = await window.workbench.deleteWorkflow(name)
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '删除失败', '妙招')
+        return
+      }
+      await refreshWorkflows()
+    })
+  }
+}
+
+async function refreshWorkflows(attempt = 0) {
+  try {
+    const result = await window.workbench.listWorkflows()
+    if (!result?.ok) {
+      renderWorkflows(result?.error ?? '读取妙招失败')
+      return
+    }
+    workflows = Array.isArray(result.workflows) ? result.workflows : []
+    renderWorkflows()
+  } catch {
+    if (attempt < 12) setTimeout(() => { void refreshWorkflows(attempt + 1) }, 300)
+  }
+}
+
+refreshWorkflowsBtn?.addEventListener('click', () => { void refreshWorkflows() })
+
 let agentAccess = { enabled: false, audit: [] }
 
 function renderAgentAccess() {
@@ -705,6 +770,7 @@ const SEARCH_ITEM_SELECTOR = [
   '#login-profiles .login-row',
   '#agent-access .agent-access-actions',
   '#agent-audit .agent-audit-row',
+  '#workflows .workflow-row',
   '#result .result-card',
   '#trail .trail-item',
   '#humans .human-request',
@@ -761,12 +827,14 @@ function applySearch() {
   if (searching) {
     setText(taskCount, String(mainEl.querySelectorAll('#tasks .task-row:not(.search-hidden)').length))
     setText(trailCount, String(mainEl.querySelectorAll('#trail .trail-item:not(.search-hidden)').length))
+    setText(workflowCount, String(mainEl.querySelectorAll('#workflows .workflow-row:not(.search-hidden)').length))
     const resultCard = mainEl.querySelector('#result .result-card')
     const resultVisible = Boolean(resultCard && !resultCard.classList.contains('search-hidden'))
     setText(resultCount, resultVisible ? String(resultCard.querySelectorAll('tbody tr').length) : '0')
   } else {
     setText(taskCount, String(currentTasks.filter(task => task.kind !== 'human').length))
     setText(trailCount, String(trailEntries.length))
+    setText(workflowCount, String(workflows.length))
     setText(resultCount, latestResult ? String(Array.isArray(latestResult.rows) ? latestResult.rows.length : 0) : '0')
   }
   if (searchCount) setText(searchCount, `${total} 项`)
@@ -1023,3 +1091,4 @@ renderTrail()
 updateScrollHint()
 void refreshLoginProfiles()
 void refreshAgentAccess()
+void refreshWorkflows()
