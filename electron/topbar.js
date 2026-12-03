@@ -26,18 +26,25 @@ function tabTitle(tab) {
   }
 }
 
+const TAB_FALLBACK_ICON = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="#9aa3af" stroke-width="1.2"/><ellipse cx="8" cy="8" rx="2.6" ry="6.2" fill="none" stroke="#9aa3af" stroke-width="1.1"/><path d="M1.8 8h12.4" stroke="#9aa3af" stroke-width="1.1"/></svg>')
+
 function renderTabs(tabs) {
   const list = Array.isArray(tabs) ? tabs : []
   tabsEl.innerHTML = list.map(tab => {
     const favicon = typeof tab.favicon === 'string' && /^(https?:|data:image\/)/i.test(tab.favicon) ? tab.favicon : ''
-    return `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tabTitle(tab))}">
-    ${favicon ? `<img class="tab-icon" src="${escapeHtml(favicon)}" alt="" draggable="false">` : ''}
+    const icon = favicon || TAB_FALLBACK_ICON
+    return `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${tab.active === true}" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tabTitle(tab))}">
+    <img class="tab-icon${favicon ? '' : ' placeholder'}" src="${escapeHtml(icon)}" alt="" draggable="false">
     <span class="tab-title">${escapeHtml(tabTitle(tab))}</span>
     <button class="tab-close" data-tab-close="${escapeHtml(tab.key)}" title="关闭标签页" aria-label="关闭标签页">×</button>
   </div>`
   }).join('')
   for (const icon of tabsEl.querySelectorAll('.tab-icon')) {
-    icon.addEventListener('error', () => icon.remove())
+    icon.addEventListener('error', () => {
+      if (icon.classList.contains('placeholder')) return
+      icon.src = TAB_FALLBACK_ICON
+      icon.classList.add('placeholder')
+    })
   }
   for (const element of tabsEl.querySelectorAll('.tab')) {
     element.addEventListener('click', () => window.topbar.switchTab(element.dataset.tabKey))
@@ -47,6 +54,19 @@ function renderTabs(tabs) {
       window.topbar.closeTab(element.dataset.tabKey)
     })
     element.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        const items = [...tabsEl.querySelectorAll('.tab')]
+        const next = items[items.indexOf(element) + (event.key === 'ArrowLeft' ? -1 : 1)]
+        if (!next) return
+        window.topbar.switchTab(next.dataset.tabKey)
+        setTimeout(() => {
+          const active = tabsEl.querySelector('.tab.active')
+          active?.focus()
+          active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }, 80)
+        return
+      }
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         window.topbar.switchTab(element.dataset.tabKey)
@@ -216,7 +236,7 @@ function renderSessions(data) {
     const id = String(session?.id ?? '')
     const title = String(session?.title ?? '').trim() || '新会话'
     const active = id ? id === currentId : title === currentTitle
-    return `<div class="tab${active ? ' active' : ''}" role="tab" tabindex="0" data-session-id="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="${escapeHtml(title)}">
+    return `<div class="tab${active ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${active}" data-session-id="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="${escapeHtml(title)}">
       <span class="tab-title">${escapeHtml(title)}</span>
       ${id ? `<button class="tab-close" data-session-delete="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
     </div>`
@@ -241,6 +261,23 @@ function renderSessions(data) {
       showToast(result?.ok ? '已复制会话 ID' : (result?.error || '复制失败'))
     })
     element.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        const items = [...sessionTabsEl.querySelectorAll('.tab')]
+        const next = items[items.indexOf(element) + (event.key === 'ArrowLeft' ? -1 : 1)]
+        if (!next) return
+        next.focus()
+        window.topbar.switchSession(next.dataset.sessionId, next.dataset.sessionTitle).then((result) => {
+          if (!result?.ok) return
+          markSessionTabActive(next.dataset.sessionId)
+          setTimeout(() => {
+            const active = sessionTabsEl.querySelector('.tab.active')
+            active?.focus()
+            active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          }, 80)
+        })
+        return
+      }
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
         if (!element.classList.contains('active')) {

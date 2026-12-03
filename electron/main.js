@@ -55,6 +55,7 @@ const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath(
 const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
 const AGENT_WORKFLOW_DIR = join(dirname(AGENT_ENDPOINT_FILE), 'workflows')
 const WORKFLOW_SCHEDULES_FILE = join(app.getPath('userData'), 'workflow-schedules.json')
+const SESSION_TABS_FILE = join(app.getPath('userData'), 'session-tabs.json')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
@@ -101,6 +102,25 @@ const TRAIL_SHOT_ACTIONS = new Set([
   'download',
   'uploadFile',
 ])
+
+function loadExtraSessionTabs() {
+  try {
+    const value = JSON.parse(readFileSync(SESSION_TABS_FILE, 'utf8'))
+    for (const item of Array.isArray(value?.tabs) ? value.tabs : []) {
+      const id = String(item?.id ?? '')
+      if (!/^session-[A-Za-z0-9-]+$/.test(id)) continue
+      const title = String(item?.title ?? '').trim() || '新会话'
+      extraSessionTabs.set(id, { id, title })
+    }
+  } catch {}
+}
+
+function saveExtraSessionTabs() {
+  try {
+    mkdirSync(dirname(SESSION_TABS_FILE), { recursive: true })
+    writeFileSync(SESSION_TABS_FILE, `${JSON.stringify({ version: 1, tabs: [...extraSessionTabs.values()] }, null, 2)}\n`)
+  } catch {}
+}
 
 function loadAgentPolicy() {
   try {
@@ -836,11 +856,16 @@ async function refreshDshSessions() {
     id: data.currentId || current?.id || '',
     title: current?.title || '',
   }
+  let extrasChanged = false
   for (const session of sessions) {
     const extra = extraSessionTabs.get(session.id)
     const title = String(session.title ?? '').trim()
-    if (extra && title) extra.title = title
+    if (extra && title && extra.title !== title) {
+      extra.title = title
+      extrasChanged = true
+    }
   }
+  if (extrasChanged) saveExtraSessionTabs()
   const mergedSessions = sessions.filter(session => !extraSessionTabs.has(session.id))
   for (const extra of extraSessionTabs.values()) {
     mergedSessions.push({ id: extra.id, title: extra.title || '新会话' })
@@ -858,7 +883,7 @@ async function archiveDshSession(id) {
   if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
   try {
     const value = await dshRpc('workspace/archiveSession', { request: { sessionId: id } })
-    extraSessionTabs.delete(id)
+    if (extraSessionTabs.delete(id)) saveExtraSessionTabs()
     await refreshDshSessions()
     log(`dsh session archived: ${id}`)
     return { ok: true, archived: value?.archivedSessionIds ?? [] }
@@ -901,7 +926,10 @@ async function renameDshSession(id, title) {
     sessionTitleOverride = { id, title: accepted }
     if (currentSession.id === id) currentSession = { id, title: accepted }
     const extra = extraSessionTabs.get(id)
-    if (extra) extra.title = accepted
+    if (extra && extra.title !== accepted) {
+      extra.title = accepted
+      saveExtraSessionTabs()
+    }
     await refreshDshSessions()
     return { ok: true, title: accepted }
   } catch (error) {
@@ -1000,14 +1028,17 @@ async function newDshSession() {
       id: uiState.currentId,
       title: currentSession.title || '新会话',
     })
+    saveExtraSessionTabs()
     try {
       const value = await dshRpc('session/create', { request: { workspaceId: uiState.workspaceId } })
       const newId = String(value?.sessionId ?? '')
       if (!newId) return { ok: false, error: '新建会话失败' }
       extraSessionTabs.set(newId, { id: newId, title: '新会话' })
+      saveExtraSessionTabs()
       const opened = await openDshSessionById(newId)
       if (!opened?.ok) {
         extraSessionTabs.delete(newId)
+        saveExtraSessionTabs()
         return { ok: false, error: opened?.error ?? '无法打开新会话' }
       }
       await new Promise(resolve => setTimeout(resolve, 700))
@@ -1793,6 +1824,7 @@ async function createWindow() {
   logStream = createWriteStream(LOG_FILE, { flags: 'a' })
   installBundledSkill()
   loadLayoutWidths()
+  loadExtraSessionTabs()
 
   const display = screen.getPrimaryDisplay()
   const workArea = display.workAreaSize
