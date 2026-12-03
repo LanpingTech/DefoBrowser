@@ -13,7 +13,7 @@ For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snap
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
 `defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
 `defo_select`, `defo_wait`, `defo_assert`, `defo_files`, `defo_dialog`, `defo_memory`, `defo_workflow`,
-`defo_checkpoint`, and `defo_nav`.
+`defo_checkpoint`, `defo_ai_query`, `defo_ai_assert`, and `defo_nav`.
 
 ## Space rules
 
@@ -105,6 +105,10 @@ Locators accept CSS (`#id`, `.class`), visible text, or role syntax such as
 visible, enabled, and stable. A failed CSS selector on a known site is healed once from the label of
 the last element that selector successfully matched.
 
+`ai-query` and `ai-assert` provide natural-language page checks for title, URL, contains and count
+questions. Open-ended questions or statements return `needsModel: true` with a page excerpt; the
+calling agent should judge that excerpt with its own model instead of guessing.
+
 ## Commands
 
 - `open <url>` — navigate, then return a snapshot
@@ -131,6 +135,8 @@ the last element that selector successfully matched.
 - `memory [get|add|clear] [text] [--site host]`
 - `workflow list|get|save|run|delete|reset [name] [--steps json] [--params json]`
 - `checkpoint [get|clear]`
+- `ai-query <question>`
+- `ai-assert <statement> [--timeout ms]`
 - `tabs`
 - `install-skill [--dir path]` — copy this Skill into `~/.agents/skills/defo-browser`
 - `close` — release this space and its tabs when the goal is done

@@ -311,6 +311,31 @@ const TOOLS = [
     },
   },
   {
+    name: 'defo_ai_query',
+    description: 'Answer a natural-language question about the current page (title, URL, contains, count). Open-ended questions return an excerpt plus needsModel for the caller to judge.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        question: { type: 'string' },
+      },
+      required: ['question'],
+    },
+  },
+  {
+    name: 'defo_ai_assert',
+    description: 'Evaluate a natural-language page assertion and return {passed}. Unknown statements return needsModel plus an excerpt.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        statement: { type: 'string' },
+        timeoutMs: { type: 'number' },
+      },
+      required: ['statement'],
+    },
+  },
+  {
     name: 'defo_checkpoint',
     description: 'Read the persisted long-task checkpoint (last URL and recent steps) for this space, or clear it.',
     inputSchema: {
@@ -355,6 +380,8 @@ const CALL_MAP = {
   defo_memory: 'browser_memory',
   defo_workflow: 'browser_workflow',
   defo_checkpoint: 'browser_checkpoint',
+  defo_ai_query: 'browser_ai_query',
+  defo_ai_assert: 'browser_ai_assert',
 }
 
 for (const tool of TOOLS) {

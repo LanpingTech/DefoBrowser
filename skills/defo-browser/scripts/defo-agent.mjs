@@ -142,6 +142,8 @@ Usage:
   defo-agent memory [get|add|clear] [text] [--site host] [--space name]
   defo-agent workflow list|get|save|run|delete|reset [name] [--steps json] [--params json] [--space name]
   defo-agent checkpoint [get|clear] [--space name]
+  defo-agent ai-query <question> [--space name]
+  defo-agent ai-assert <statement> [--timeout ms] [--space name]
   defo-agent tabs [--space name]
   defo-agent close [--space name]
   defo-agent tasks
@@ -446,6 +448,27 @@ original receipt instead of running the action again.
       space,
       tool: 'browser_memory',
       args: { action, ...(text ? { text } : {}), ...(site !== undefined ? { site } : {}) },
+    }))
+    return
+  }
+  if (command === 'ai-query') {
+    const question = positional(0) ?? ''
+    if (!question) fail('ai-query requires a question')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_ai_query',
+      args: { question },
+    }))
+    return
+  }
+  if (command === 'ai-assert') {
+    const statement = positional(0) ?? ''
+    if (!statement) fail('ai-assert requires a statement')
+    const timeout = option('timeout')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_ai_assert',
+      args: { statement, ...(timeout !== undefined ? { timeoutMs: Number(timeout) } : {}) },
     }))
     return
   }

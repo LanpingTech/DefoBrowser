@@ -9,6 +9,7 @@ const files = [
   'electron/agent-server.js',
   'electron/agent-policy.js',
   'electron/selector-cache.js',
+  'electron/page-query.js',
   'electron/bridge-server.js',
   'electron/export.js',
   'electron/login-profiles.js',

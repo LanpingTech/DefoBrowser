@@ -6,6 +6,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
 import { POLICY_LABELS } from './agent-policy.js'
 import { SelectorCache } from './selector-cache.js'
+import { answerPageQuestion, evaluateStatement } from './page-query.js'
 
 const MAX_BODY = 1024 * 1024
 const TOOL_PREFIX = 'external:'
@@ -589,6 +590,8 @@ const ACTION_CATEGORIES = {
   browser_list_tabs: 'read',
   browser_list_tasks: 'read',
   browser_assert: 'read',
+  browser_ai_query: 'read',
+  browser_ai_assert: 'read',
   browser_memory: 'read',
   browser_open: 'navigate',
   browser_back: 'navigate',
@@ -931,6 +934,29 @@ async function resolveInteractionTarget(state, input) {
   return target
 }
 
+async function pageQueryData(state) {
+  const tabs = await state.provider.listTabs(state.session)
+  const active = tabs.find(tab => tab.active) ?? tabs[0]
+  let title = String(active?.title ?? '')
+  let url = String(active?.url ?? '')
+  try {
+    const meta = await state.provider.execute(state.session, {
+      script: '/*defo-internal*/ ({ title: document.title, url: location.href })',
+      timeoutMs: 3000,
+    })
+    if (meta?.ok && meta.value && typeof meta.value === 'object') {
+      if (typeof meta.value.title === 'string') title = meta.value.title
+      if (typeof meta.value.url === 'string' && meta.value.url !== '') url = meta.value.url
+    }
+  } catch {}
+  const content = await state.provider.content(state.session, { format: 'txt', maxChars: 8000 })
+  return {
+    title,
+    url,
+    text: String(content?.content ?? ''),
+  }
+}
+
 async function resolveFieldLocator(state, field) {
   const locator = extractLocator(field)
   if (!locator) return field
@@ -1122,6 +1148,39 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       return await waitForCondition(state, await applyConditionLocator(state, input, { allowText: true }))
     case 'browser_assert':
       return await assertCondition(state, await applyConditionLocator(state, input))
+    case 'browser_ai_query': {
+      const question = String(input.question ?? input.query ?? '').trim()
+      if (!question) throw new Error('browser_ai_query: question is required')
+      const page = await pageQueryData(state)
+      const answer = answerPageQuestion(question, page)
+      return {
+        ...answer,
+        title: page.title,
+        url: page.url,
+        ...(answer.needsModel
+          ? { note: 'rule-based check could not answer; judge the excerpt with your own model' }
+          : {}),
+      }
+    }
+    case 'browser_ai_assert': {
+      const statement = String(input.statement ?? input.expectation ?? '').trim()
+      if (!statement) throw new Error('browser_ai_assert: statement is required')
+      const timeoutMs = Math.max(1_000, Math.min(30_000, Math.round(Number(input.timeoutMs) || 8_000)))
+      const deadline = Date.now() + timeoutMs
+      let last = null
+      do {
+        const page = await pageQueryData(state)
+        last = { ...evaluateStatement(statement, page), title: page.title, url: page.url, statement }
+        if (last.needsModel) break
+        if (last.ok && last.passed) return last
+        await sleep(300)
+      } while (Date.now() < deadline)
+      if (!last) return { ok: false, passed: false, needsModel: true, statement }
+      if (last.needsModel) {
+        return { ...last, note: 'rule-based check could not decide; judge the excerpt with your own model' }
+      }
+      return { ...last, passed: false }
+    }
     case 'browser_back':
       return await provider.back(session)
     case 'browser_forward':
