@@ -17,6 +17,11 @@ const loginFormName = document.getElementById('login-form-name')
 const loginFormUrl = document.getElementById('login-form-url')
 const loginFormSave = document.getElementById('login-form-save')
 const loginFormCancel = document.getElementById('login-form-cancel')
+const agentAccessStatus = document.getElementById('agent-access-status')
+const agentAccessToggle = document.getElementById('agent-access-toggle')
+const agentInstallSkill = document.getElementById('agent-install-skill')
+const agentCopyMcp = document.getElementById('agent-copy-mcp')
+const agentAuditEl = document.getElementById('agent-audit')
 const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
 const taskCount = document.getElementById('task-count')
@@ -274,11 +279,15 @@ function renderDshSessions(data) {
 let loginSites = []
 let loginEditing
 
-async function refreshLoginProfiles() {
-  const data = await window.workbench.loginProfiles()
-  if (!data?.ok) return
-  loginSites = Array.isArray(data.sites) ? data.sites : []
-  renderLoginProfiles()
+async function refreshLoginProfiles(attempt = 0) {
+  try {
+    const data = await window.workbench.loginProfiles()
+    if (!data?.ok) return
+    loginSites = Array.isArray(data.sites) ? data.sites : []
+    renderLoginProfiles()
+  } catch {
+    if (attempt < 12) setTimeout(() => { void refreshLoginProfiles(attempt + 1) }, 300)
+  }
 }
 
 function renderLoginProfiles() {
@@ -392,6 +401,71 @@ loginFormSave?.addEventListener('click', async () => {
   loginSites = Array.isArray(result.sites) ? result.sites : []
   closeLoginEditor()
   renderLoginProfiles()
+})
+
+let agentAccess = { enabled: false, audit: [] }
+
+function renderAgentAccess() {
+  if (agentAccessStatus) agentAccessStatus.textContent = agentAccess.enabled ? '已开启' : '已暂停'
+  if (agentAccessToggle) agentAccessToggle.textContent = agentAccess.enabled ? '暂停接入' : '恢复接入'
+  if (!agentAuditEl) return
+  const entries = Array.isArray(agentAccess.audit) ? agentAccess.audit.slice(-12).reverse() : []
+  if (entries.length === 0) {
+    agentAuditEl.innerHTML = '<div class="empty">暂无外部调用</div>'
+    return
+  }
+  agentAuditEl.innerHTML = entries.map(entry => {
+    const at = new Date(entry.at || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })
+    return `<div class="agent-audit-row">
+      <span class="at">${escapeHtml(at)}</span>
+      <span class="${entry.ok ? 'ok' : 'bad'}">${entry.ok ? '成功' : '失败'}</span>
+      <span class="space">${escapeHtml(entry.space || 'default')}</span>
+      <span>${escapeHtml(entry.tool || '')}</span>
+    </div>`
+  }).join('')
+}
+
+async function refreshAgentAccess(attempt = 0) {
+  try {
+    const result = await window.workbench.agentAccess()
+    if (!result?.ok) return
+    agentAccess = result
+    renderAgentAccess()
+  } catch {
+    if (attempt < 12) setTimeout(() => { void refreshAgentAccess(attempt + 1) }, 300)
+  }
+}
+
+agentAccessToggle?.addEventListener('click', async () => {
+  const result = await window.workbench.toggleAgentAccess()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '操作失败', 'Agent 接入')
+    return
+  }
+  agentAccess = result
+  renderAgentAccess()
+})
+agentInstallSkill?.addEventListener('click', async () => {
+  const result = await window.workbench.installAgentSkill()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '安装失败', 'Agent 接入')
+    return
+  }
+  agentAccess = result
+  renderAgentAccess()
+  await showAlert(result.installed ? 'Skill 已安装' : 'Skill 已存在', 'Agent 接入')
+})
+agentCopyMcp?.addEventListener('click', async () => {
+  const result = await window.workbench.copyAgentMcp()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '复制失败', 'Agent 接入')
+    return
+  }
+  await showAlert('MCP 命令已复制', 'Agent 接入')
+})
+window.workbench.onAgentAudit((entry) => {
+  agentAccess.audit = [...(agentAccess.audit ?? []), entry].slice(-30)
+  renderAgentAccess()
 })
 
 newDshBtn.addEventListener('click', async () => {
@@ -679,3 +753,4 @@ renderHumans()
 renderTrail()
 updateScrollHint()
 void refreshLoginProfiles()
+void refreshAgentAccess()

@@ -333,7 +333,7 @@ async function callTool(state, viewHost, { space, tool, args }) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -425,8 +425,19 @@ export async function startAgentServer({ viewHost, endpointFile, log }) {
       const body = await readJson(req)
       if (url.pathname !== '/call') return send(res, 404, { error: 'not found' })
       try {
+        const audit = (ok, state) => {
+        try {
+          onAudit?.({
+            at: new Date().toISOString(),
+            space: state?.label ?? String(body.space ?? ''),
+            tool: String(body.tool ?? ''),
+            ok,
+          })
+        } catch {}
+      }
         if (body.tool === 'browser_close_space') {
           const value = await closeSpace(body.space)
+          audit(true, undefined)
           return send(res, 200, { ok: true, value })
         }
         const state = await openSpace(body.space)
@@ -434,7 +445,11 @@ export async function startAgentServer({ viewHost, endpointFile, log }) {
         state.lastUsedAt = Date.now()
         try {
           const value = await callTool(state, viewHost, body)
+          audit(true, state)
           return send(res, 200, { ok: true, value })
+        } catch (error) {
+          audit(false, state)
+          throw error
         } finally {
           state.inFlight -= 1
           state.lastUsedAt = Date.now()

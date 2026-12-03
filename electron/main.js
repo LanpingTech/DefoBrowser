@@ -32,6 +32,7 @@ const ADAPTERS_DIR = join(ROOT, 'adapters')
 const LOG_DIR = join(ROOT, 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
+const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
@@ -61,6 +62,7 @@ let browserBounds = { x: RAIL_WIDTH, y: TOPBAR_HEIGHT, width: 800, height: 720 }
 let viewHost
 let bridge
 let agentServer
+const agentAudit = []
 let dshChild
 let dshRetryCount = 0
 let dshStderrTail = ''
@@ -263,16 +265,55 @@ function log(line) {
 
 function installBundledSkill() {
   try {
-    if (!existsSync(join(BUNDLED_SKILL_DIR, 'SKILL.md'))) return
+    if (!existsSync(join(BUNDLED_SKILL_DIR, 'SKILL.md'))) return { installed: false, error: '内置 Skill 不存在' }
     const root = process.env.DEFO_SKILL_DIR || join(homedir(), '.agents', 'skills')
     const target = join(root, 'defo-browser')
-    if (existsSync(target)) return
+    if (existsSync(target)) return { installed: false, path: target }
     mkdirSync(root, { recursive: true })
     cpSync(BUNDLED_SKILL_DIR, target, { recursive: true })
     log(`agent skill installed: ${target}`)
+    return { installed: true, path: target }
   } catch (error) {
     log(`agent skill install failed: ${String(error)}`)
+    return { installed: false, error: String(error) }
   }
+}
+
+function agentAccessState() {
+  const root = process.env.DEFO_SKILL_DIR || join(homedir(), '.agents', 'skills')
+  const skill = join(root, 'defo-browser')
+  return {
+    enabled: Boolean(agentServer),
+    endpointFile: AGENT_ENDPOINT_FILE,
+    skillPath: skill,
+    skillInstalled: existsSync(join(skill, 'SKILL.md')),
+    audit: agentAudit.slice(-12),
+  }
+}
+
+async function startAgentAccess() {
+  if (agentServer) return { ok: true, ...agentAccessState() }
+  agentServer = await startAgentServer({
+    viewHost,
+    endpointFile: AGENT_ENDPOINT_FILE,
+    log,
+    onAudit: (entry) => {
+      agentAudit.push(entry)
+      if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
+      if (railView && !railView.webContents.isDestroyed()) {
+        railView.webContents.send('workbench:agent-audit', entry)
+      }
+    },
+  })
+  return { ok: true, ...agentAccessState() }
+}
+
+async function stopAgentAccess() {
+  if (!agentServer) return { ok: true, ...agentAccessState() }
+  const current = agentServer
+  agentServer = undefined
+  await current.close()
+  return { ok: true, ...agentAccessState() }
 }
 
 function extractWebUrl(text) {
@@ -1277,6 +1318,30 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, ...loginProfiles.list() }
   })
+  ipcMain.handle('workbench:agent-access', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, ...agentAccessState() }
+  })
+  ipcMain.handle('workbench:agent-toggle', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return agentServer ? await stopAgentAccess() : await startAgentAccess()
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:agent-install-skill', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = installBundledSkill()
+    return { ok: result.error === undefined, ...result, ...agentAccessState() }
+  })
+  ipcMain.handle('workbench:agent-copy-mcp', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const state = agentAccessState()
+    const command = `node "${join(state.skillPath, 'scripts', 'defo-mcp.mjs')}"`
+    clipboard.writeText(command)
+    return { ok: true, command }
+  })
   ipcMain.handle('workbench:login-add', (event, payload) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
@@ -1437,11 +1502,7 @@ async function createWindow() {
   log(`bridge listening at ${bridge.url}`)
 
   try {
-    agentServer = await startAgentServer({
-      viewHost,
-      endpointFile: process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json'),
-      log,
-    })
+    await startAgentAccess()
   } catch (error) {
     log(`agent bridge failed: ${String(error)}`)
   }
@@ -1454,7 +1515,7 @@ async function shutdown(code) {
   shuttingDown = true
   try { clearInterval(dshSessionsTimer) } catch {}
   try { dshChild?.kill() } catch {}
-  try { await agentServer?.close() } catch {}
+  try { await stopAgentAccess() } catch {}
   try { await bridge?.close() } catch {}
   try { logStream?.end() } catch {}
   app.exit(code)
