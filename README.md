@@ -1,5 +1,7 @@
 # Defo智能浏览器
 
+[English](README.en.md) · 中文
+
 > 一个面向真实网页任务的单窗口桌面智能浏览器：左侧管理会话与结果，中间是真实网页视图，右侧是 Agent 对话区，两侧分隔线可拖拽调整。
 
 [![Release 0.0.2](https://img.shields.io/badge/release-0.0.2-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.2)
