@@ -495,7 +495,7 @@ async function assertCondition(state, input) {
 }
 
 async function selectOption(state, input) {
-  const selector = String(input.selector ?? 'select')
+  const selector = await resolveSelectSelector(state, input)
   const payload = {
     selector,
     value: input.value,
@@ -619,6 +619,231 @@ async function approvalSite(state, tool, args) {
   }
 }
 
+const ROLE_CANDIDATES = {
+  button: 'button, input[type="button"], input[type="submit"], input[type="reset"], [role="button"]',
+  link: 'a[href], [role="link"]',
+  textbox: 'input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="tel"], input[type="url"], textarea, [contenteditable="true"], [role="textbox"]',
+  searchbox: 'input[type="search"], [role="searchbox"]',
+  checkbox: 'input[type="checkbox"], [role="checkbox"]',
+  radio: 'input[type="radio"], [role="radio"]',
+  combobox: 'select, [role="combobox"]',
+  option: 'option, [role="option"]',
+  heading: 'h1, h2, h3, h4, h5, h6, [role="heading"]',
+  img: 'img, [role="img"]',
+  tab: '[role="tab"]',
+  menuitem: '[role="menuitem"]',
+  dialog: 'dialog, [role="dialog"]',
+  switch: '[role="switch"]',
+  slider: 'input[type="range"], [role="slider"]',
+}
+
+function extractLocator(input) {
+  if (typeof input?.role === 'string' && input.role.trim()) {
+    return { role: input.role.trim().toLowerCase(), name: String(input.name ?? input.text ?? '').trim() }
+  }
+  const locator = typeof input?.locator === 'string' ? input.locator.trim() : ''
+  if (locator) {
+    const roleMatch = locator.match(/^role\s*=\s*([a-z-]+)\s*(?:\[\s*name\s*=\s*["']?([^"'\]]*)["']?\s*\])?$/i)
+    if (roleMatch) return { role: roleMatch[1].toLowerCase(), name: String(roleMatch[2] ?? input.name ?? '').trim() }
+    if (/^text\s*=/i.test(locator)) return { text: locator.replace(/^text\s*=/i, '') }
+    if (/^css\s*=/i.test(locator)) return { selector: locator.replace(/^css\s*=/i, '') }
+    if (/^[#.\[]/.test(locator) || locator.includes('>')) return { selector: locator }
+    return { text: locator }
+  }
+  if (typeof input?.text === 'string' && input.text.trim()) return { text: input.text }
+  if (typeof input?.selector === 'string' && input.selector.trim()) return { selector: input.selector }
+  return null
+}
+
+async function resolveRoleTarget(state, role, name = '') {
+  const key = String(role ?? '').trim().toLowerCase()
+  const selector = ROLE_CANDIDATES[key]
+  if (!selector) throw new Error(`browser: unsupported role "${role}"`)
+  const script = `/*defo-internal*/ (async () => {
+    const roleLabel = ${JSON.stringify(key)};
+    const wanted = ${JSON.stringify(String(name ?? '').trim().toLowerCase())};
+    const candidates = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    const clean = (value) => String(value ?? '').replace(/\\s+/g, ' ').trim();
+    const nameOf = (el) => {
+      const aria = clean(el.getAttribute('aria-label'));
+      if (aria) return aria;
+      const labelledby = el.getAttribute('aria-labelledby');
+      if (labelledby) {
+        const text = labelledby.split(/\\s+/).map(id => document.getElementById(id)?.textContent ?? '').join(' ');
+        if (clean(text)) return clean(text);
+      }
+      if (el.labels && el.labels.length) {
+        const text = [...el.labels].map(label => label.textContent ?? '').join(' ');
+        if (clean(text)) return clean(text);
+      }
+      const placeholder = clean(el.getAttribute('placeholder'));
+      if (placeholder) return placeholder;
+      const title = clean(el.getAttribute('title'));
+      if (title) return title;
+      if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(el.type)) return clean(el.value);
+      return clean(el.innerText ?? el.textContent ?? el.value ?? '');
+    };
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width >= 4 && r.height >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    const enabled = (el) => !el.disabled
+      && el.getAttribute('aria-disabled') !== 'true'
+      && !el.closest('[aria-disabled="true"]')
+      && !el.closest('fieldset[disabled]');
+    const named = wanted ? candidates.filter(el => nameOf(el).toLowerCase().includes(wanted)) : candidates;
+    if (named.length === 0) return { ok: false, reason: 'no visible element with role ' + roleLabel + (wanted ? ' and name containing "' + wanted + '"' : '') };
+    const usable = named.filter(el => visible(el) && enabled(el));
+    if (usable.length === 0) return { ok: false, reason: named.some(visible) ? 'the matched element is disabled' : 'the matched element is hidden' };
+    const el = usable[0];
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const first = el.getBoundingClientRect();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const second = el.getBoundingClientRect();
+    if (Math.abs(first.left - second.left) > 0.5 || Math.abs(first.top - second.top) > 0.5
+      || Math.abs(first.width - second.width) > 0.5 || Math.abs(first.height - second.height) > 0.5) {
+      return { ok: false, reason: 'the matched element is moving' };
+    }
+    let stableSelector = '';
+    if (el.id) {
+      stableSelector = '#' + CSS.escape(el.id);
+    } else {
+      const path = [];
+      let node = el;
+      while (node && node.nodeType === 1 && path.length < 6) {
+        let part = node.tagName.toLowerCase();
+        const nameAttr = node.getAttribute('name');
+        if (nameAttr) {
+          part += '[name=' + JSON.stringify(nameAttr) + ']';
+          path.unshift(part);
+          break;
+        }
+        const parent = node.parentElement;
+        if (parent) {
+          const siblings = [...parent.children].filter(item => item.tagName === node.tagName);
+          if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+        }
+        path.unshift(part);
+        node = parent;
+      }
+      stableSelector = path.join(' > ');
+    }
+    return { ok: true, selector: stableSelector, matched: nameOf(el).slice(0, 100) };
+  })()`
+  const result = await state.provider.execute(state.session, { script, timeoutMs: 6000 })
+  if (!result?.ok) throw new Error(`browser: role lookup failed: ${result?.exception ?? 'unknown error'}`)
+  return result.value
+}
+
+async function checkSelectorActionability(state, selector) {
+  const script = `/*defo-internal*/ (async () => {
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width >= 4 && r.height >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find(visible);
+    if (!el) return { ok: false, reason: 'no visible element matches selector' };
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true' || el.closest('[aria-disabled="true"]') || el.closest('fieldset[disabled]')) {
+      return { ok: false, reason: 'the matched element is disabled' };
+    }
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const first = el.getBoundingClientRect();
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const second = el.getBoundingClientRect();
+    if (Math.abs(first.left - second.left) > 0.5 || Math.abs(first.top - second.top) > 0.5
+      || Math.abs(first.width - second.width) > 0.5 || Math.abs(first.height - second.height) > 0.5) {
+      return { ok: false, reason: 'the matched element is moving' };
+    }
+    return { ok: true };
+  })()`
+  const result = await state.provider.execute(state.session, { script, timeoutMs: 6000 })
+  if (!result?.ok) throw new Error(`browser: actionability check failed: ${result?.exception ?? 'unknown error'}`)
+  return result.value
+}
+
+async function resolveInteractionTarget(state, input) {
+  const locator = extractLocator(input)
+  const target = {}
+  if (!locator) {
+    if (typeof input?.x === 'number') target.x = input.x
+    if (typeof input?.y === 'number') target.y = input.y
+  } else if (locator.role) {
+    let checked
+    let lastReason = ''
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      checked = await resolveRoleTarget(state, locator.role, locator.name)
+      if (checked?.ok) break
+      lastReason = checked?.reason ?? 'role target not found'
+      if (!/moving/.test(lastReason)) break
+      await new Promise(resolve => setTimeout(resolve, 150))
+    }
+    if (!checked?.ok) throw new Error(`browser: ${lastReason}`)
+    target.selector = checked.selector
+  } else if (locator.selector) {
+    const checked = await checkSelectorActionability(state, locator.selector)
+    if (!checked?.ok) throw new Error(`browser: ${checked?.reason ?? 'element is not actionable'}`)
+    target.selector = locator.selector
+  } else {
+    target.text = locator.text
+  }
+  if (typeof input?.button === 'string') target.button = input.button
+  if (Array.isArray(input?.modifiers)) target.modifiers = input.modifiers
+  return target
+}
+
+async function resolveFieldLocator(state, field) {
+  const locator = extractLocator(field)
+  if (!locator) return field
+  let resolved
+  if (locator.role) {
+    resolved = await resolveRoleTarget(state, locator.role, locator.name)
+  } else if (locator.selector) {
+    resolved = await checkSelectorActionability(state, locator.selector).then(value => value?.ok ? { ok: true, selector: locator.selector } : value)
+  } else if (locator.text) {
+    resolved = await resolveRoleTarget(state, 'textbox', locator.text)
+  }
+  if (!resolved?.ok) throw new Error(`browser: ${resolved?.reason ?? 'field locator not found'}`)
+  return { ...field, selector: resolved.selector, role: undefined, locator: undefined, text: undefined }
+}
+
+async function applyConditionLocator(state, input, { allowText = false } = {}) {
+  if (typeof input?.role !== 'string' && typeof input?.locator !== 'string') return input
+  const locator = extractLocator({ role: input.role, locator: input.locator, name: input.name })
+  if (!locator) return input
+  if (locator.role) {
+    const resolved = await resolveRoleTarget(state, locator.role, locator.name)
+    if (!resolved?.ok) throw new Error(`browser: ${resolved?.reason ?? 'role target not found'}`)
+    return { ...input, selector: resolved.selector, role: undefined, locator: undefined }
+  }
+  if (locator.selector) return { ...input, selector: locator.selector, locator: undefined }
+  if (allowText && locator.text !== undefined) return { ...input, text: locator.text, locator: undefined }
+  return input
+}
+
+async function resolveSelectSelector(state, input) {
+  const selector = String(input?.selector ?? '').trim()
+  if (selector) return selector
+  if (typeof input?.role !== 'string' && typeof input?.locator !== 'string') return 'select'
+  const locator = extractLocator({ role: input.role, locator: input.locator, name: input.name })
+  if (!locator) return 'select'
+  if (locator.role) {
+    const resolved = await resolveRoleTarget(state, locator.role, locator.name)
+    if (!resolved?.ok) throw new Error(`browser: ${resolved?.reason ?? 'select not found'}`)
+    return resolved.selector
+  }
+  if (locator.selector) return locator.selector
+  if (locator.text) {
+    const resolved = await resolveRoleTarget(state, 'combobox', locator.text)
+    if (!resolved?.ok) throw new Error(`browser: ${resolved?.reason ?? 'select not found'}`)
+    return resolved.selector
+  }
+  return 'select'
+}
+
 async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   if (typeof tool !== 'string' || tool === '') throw new Error('tool is required')
   const { provider, session } = state
@@ -709,18 +934,34 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
         },
       })
     }
-    case 'browser_click_ref':
+    case 'browser_click_ref': {
+      const hasLocator = Boolean(input.locator || input.role || input.selector || input.text)
+      if ((input.ref === undefined || Number.isNaN(Number(input.ref))) && hasLocator) {
+        return await provider.click(session, await resolveInteractionTarget(state, input))
+      }
+      const snapshotId = String(input.snapshotId ?? state.lastSnapshot?.snapshotId ?? '')
+      if (!snapshotId) throw new Error('browser_click_ref: take a snapshot first, or pass snapshotId')
       return await provider.clickRef(session, {
-        snapshotId: String(input.snapshotId ?? ''),
+        snapshotId,
         ref: Number(input.ref),
       })
+    }
     case 'browser_click':
-      return await provider.click(session, input)
-    case 'browser_fill':
+      return await provider.click(session, await resolveInteractionTarget(state, input))
+    case 'browser_fill': {
+      const fields = []
+      for (const field of Array.isArray(input.fields) ? input.fields : []) {
+        if (!field || typeof field !== 'object') {
+          fields.push(field)
+          continue
+        }
+        fields.push(await resolveFieldLocator(state, field))
+      }
       return await provider.fillForm(session, {
-        fields: Array.isArray(input.fields) ? input.fields : [],
+        fields,
         ...(input.submit === true ? { submit: true } : {}),
       })
+    }
     case 'browser_type':
       return await provider.type(session, { text: String(input.text ?? '') })
     case 'browser_press_key':
@@ -742,9 +983,9 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
         ...(Array.isArray(input.args) ? { args: input.args } : {}),
       })
     case 'browser_wait_for':
-      return await waitForCondition(state, input)
+      return await waitForCondition(state, await applyConditionLocator(state, input, { allowText: true }))
     case 'browser_assert':
-      return await assertCondition(state, input)
+      return await assertCondition(state, await applyConditionLocator(state, input))
     case 'browser_back':
       return await provider.back(session)
     case 'browser_forward':
@@ -754,13 +995,13 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
     case 'browser_stop':
       return await provider.stopLoading(session)
     case 'browser_hover':
-      return await provider.hover(session, input)
+      return await provider.hover(session, await resolveInteractionTarget(state, input))
     case 'browser_double_click':
-      return await provider.doubleClick(session, input)
+      return await provider.doubleClick(session, await resolveInteractionTarget(state, input))
     case 'browser_drag':
       return await provider.drag(session, {
-        from: input.from ?? {},
-        to: input.to ?? {},
+        from: await resolveInteractionTarget(state, input.from ?? {}),
+        to: await resolveInteractionTarget(state, input.to ?? {}),
         ...(typeof input.steps === 'number' ? { steps: input.steps } : {}),
       })
     case 'browser_screenshot': {

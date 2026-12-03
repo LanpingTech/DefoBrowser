@@ -15,7 +15,10 @@ function fail(message) {
   process.exit(1)
 }
 
-const domain = String(arg('domain') ?? '').trim().toLowerCase()
+const domainList = String(arg('domains') ?? '').trim().toLowerCase()
+const domains = (domainList ? domainList.split(',') : [String(arg('domain') ?? '').trim().toLowerCase()])
+  .map(value => value.trim())
+  .filter(Boolean)
 const userData = process.env.DEFO_CHROME_USER_DATA || join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data')
 const profile = String(arg('profile') ?? 'Default')
 
@@ -95,7 +98,7 @@ try {
   for (const row of rows) {
     const host = String(row.host_key ?? '').replace(/^\./, '').toLowerCase()
     if (!host) continue
-    if (domain && !(host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`))) continue
+    if (domains.length > 0 && !domains.some(domain => host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`))) continue
     const value = decryptValue(key, row.encrypted_value)
     if (value === undefined) { skipped += 1; continue }
     const expires = Number(row.expires_utc ?? 0)

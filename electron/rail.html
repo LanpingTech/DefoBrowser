@@ -120,6 +120,13 @@
       margin-top: 7px; color: #4b5563; font-size: 12px; line-height: 1.65;
       white-space: pre-wrap; word-break: break-word;
     }
+    .modal textarea {
+      width: 100%; min-height: 64px; margin-top: 10px; padding: 8px 9px;
+      border: 1px solid var(--line); border-radius: 8px; background: #fff;
+      color: var(--text); font: inherit; font-size: 12px; line-height: 1.5;
+      resize: vertical; outline: none;
+    }
+    .modal textarea:focus { border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .modal-btn {
       height: 30px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px;
@@ -375,6 +382,21 @@
     .workflow-actions button[data-workflow-delete] { color: var(--muted); }
     .workflow-actions button[data-workflow-delete]:hover { color: var(--bad); }
     .workflow-actions button:disabled { opacity: .55; cursor: default; }
+    .schedule-row {
+      display: flex; align-items: center; gap: 8px; margin-top: 10px;
+    }
+    .schedule-row[hidden] { display: none; }
+    .schedule-row label { flex: none; width: 48px; color: var(--muted); font-size: 11.5px; }
+    .schedule-row select, .schedule-row input {
+      flex: 1; min-width: 0; height: 30px; padding: 0 8px;
+      border: 1px solid var(--line); border-radius: 8px;
+      background: #fff; color: var(--text); font: inherit; font-size: 12px; outline: none;
+    }
+    .schedule-row select:focus, .schedule-row input:focus {
+      border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1);
+    }
+    .schedule-unit { flex: none; color: var(--muted); font-size: 11px; }
+    .workflow-schedule-note { color: var(--accent); }
     .result-actions { display: flex; gap: 6px; margin-top: 7px; }
     .result-card {
       border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
@@ -414,7 +436,7 @@
     </section>
     <section data-section="login">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>登录态</span><button class="mini" id="new-login" title="添加登录账号">＋</button></div>
-      <div class="section-body"><button class="login-import-all" id="login-import-all">从 Chrome 导入全部登录态</button><div id="login-profiles"><div class="empty">暂无登录账号</div></div></div>
+      <div class="section-body"><button class="login-import-all" id="login-import-all">从 Chrome 导入登录态</button><div id="login-profiles"><div class="empty">暂无登录账号</div></div></div>
     </section>
     <section data-section="agent-access">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>智能体接入</span><span class="count" id="agent-access-status">读取中…</span></div>
@@ -478,6 +500,44 @@
         <button class="modal-btn" id="approval-deny">拒绝</button>
         <button class="modal-btn" id="approval-once">允许一次</button>
         <button class="modal-btn primary" id="approval-always">始终允许此类</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="schedule-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="schedule-title">
+      <div class="modal-title" id="schedule-title">定时运行妙招</div>
+      <div class="modal-message" id="schedule-name"></div>
+      <div class="schedule-row">
+        <label for="schedule-mode">频率</label>
+        <select id="schedule-mode">
+          <option value="off">不定时</option>
+          <option value="interval">按间隔</option>
+          <option value="daily">每天固定时间</option>
+        </select>
+      </div>
+      <div class="schedule-row" id="schedule-interval-row">
+        <label for="schedule-interval">间隔</label>
+        <input id="schedule-interval" type="number" min="5" max="10080" step="5" value="60">
+        <span class="schedule-unit">分钟</span>
+      </div>
+      <div class="schedule-row" id="schedule-time-row">
+        <label for="schedule-time">时间</label>
+        <input id="schedule-time" type="time" value="09:00">
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="schedule-cancel">取消</button>
+        <button class="modal-btn primary" id="schedule-save">保存</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="chrome-import-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="chrome-import-title">
+      <div class="modal-title" id="chrome-import-title">从 Chrome 导入登录态</div>
+      <div class="modal-message">请先完全关闭 Chrome。留空表示导入全部站点；也可以填写域名，多个用逗号或换行分隔。</div>
+      <textarea id="chrome-import-domains" rows="3" placeholder="example.com, taobao.com" spellcheck="false"></textarea>
+      <div class="modal-actions">
+        <button class="modal-btn" id="chrome-import-cancel">取消</button>
+        <button class="modal-btn primary" id="chrome-import-confirm">导入</button>
       </div>
     </div>
   </div>

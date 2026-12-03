@@ -54,6 +54,7 @@ const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath(
 const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
 const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
 const AGENT_WORKFLOW_DIR = join(dirname(AGENT_ENDPOINT_FILE), 'workflows')
+const WORKFLOW_SCHEDULES_FILE = join(app.getPath('userData'), 'workflow-schedules.json')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
@@ -150,6 +151,155 @@ function listAgentWorkflows() {
   return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
 }
 
+function normalizeWorkflowSchedule(value) {
+  const name = String(value?.name ?? '').trim().slice(0, 80)
+  if (!name) return null
+  const mode = value?.mode === 'interval' || value?.mode === 'daily' ? value.mode : 'off'
+  const intervalMinutes = Math.max(5, Math.min(10080, Math.round(Number(value?.intervalMinutes) || 60)))
+  const time = /^\d{2}:\d{2}$/.test(String(value?.time ?? '')) ? String(value.time) : '09:00'
+  return {
+    name,
+    mode,
+    intervalMinutes,
+    time,
+    enabled: value?.enabled === true && mode !== 'off',
+    lastRunAt: typeof value?.lastRunAt === 'string' ? value.lastRunAt : '',
+    nextRunAt: Number(value?.nextRunAt) || 0,
+  }
+}
+
+function computeNextWorkflowRun(schedule, from = Date.now()) {
+  if (!schedule || schedule.enabled !== true) return 0
+  if (schedule.mode === 'interval') return from + schedule.intervalMinutes * 60_000
+  if (schedule.mode === 'daily') {
+    const [hours, minutes] = schedule.time.split(':').map(Number)
+    const next = new Date(from)
+    next.setHours(hours, minutes, 0, 0)
+    if (next.getTime() <= from) next.setDate(next.getDate() + 1)
+    return next.getTime()
+  }
+  return 0
+}
+
+function loadWorkflowSchedules() {
+  try {
+    const value = JSON.parse(readFileSync(WORKFLOW_SCHEDULES_FILE, 'utf8'))
+    return (Array.isArray(value?.schedules) ? value.schedules : []).map(normalizeWorkflowSchedule).filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+function initializeWorkflowSchedules() {
+  const schedules = loadWorkflowSchedules()
+  const now = Date.now()
+  let changed = false
+  for (const schedule of schedules) {
+    if (schedule.enabled && (!schedule.nextRunAt || schedule.nextRunAt <= now)) {
+      schedule.nextRunAt = computeNextWorkflowRun(schedule, now)
+      changed = true
+    }
+  }
+  if (changed) saveWorkflowSchedules(schedules)
+}
+
+function saveWorkflowSchedules(schedules) {
+  try {
+    mkdirSync(dirname(WORKFLOW_SCHEDULES_FILE), { recursive: true })
+    writeFileSync(WORKFLOW_SCHEDULES_FILE, `${JSON.stringify({ version: 1, schedules }, null, 2)}\n`)
+  } catch {}
+}
+
+function workflowScheduleState() {
+  return { ok: true, schedules: loadWorkflowSchedules() }
+}
+
+function notifyWorkflowSchedules() {
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:workflow-schedules', workflowScheduleState())
+  }
+}
+
+function upsertWorkflowSchedule(payload) {
+  const name = String(payload?.name ?? '').trim().slice(0, 80)
+  const workflows = listAgentWorkflows()
+  if (!name || !workflows.some(item => item.name === name)) return { ok: false, error: '妙招不存在' }
+  const schedules = loadWorkflowSchedules()
+  const existing = schedules.find(item => item.name === name)
+  const next = normalizeWorkflowSchedule({
+    ...existing,
+    ...payload,
+    name,
+    enabled: payload?.mode !== 'off' && payload?.enabled !== false,
+  })
+  if (!next) return { ok: false, error: '无效的定时设置' }
+  next.lastRunAt = existing?.lastRunAt ?? ''
+  next.nextRunAt = next.enabled ? computeNextWorkflowRun(next) : 0
+  const index = schedules.findIndex(item => item.name === name)
+  if (index >= 0) schedules[index] = next
+  else schedules.push(next)
+  saveWorkflowSchedules(schedules)
+  notifyWorkflowSchedules()
+  return { ok: true, schedules }
+}
+
+let workflowScheduleTimer
+let workflowScheduleBusy = false
+const runningScheduledWorkflows = new Set()
+
+async function tickWorkflowSchedules() {
+  if (workflowScheduleBusy) return
+  workflowScheduleBusy = true
+  try {
+    if (!agentServer) return
+    const now = Date.now()
+    const due = loadWorkflowSchedules().filter(schedule => schedule.enabled
+      && schedule.nextRunAt > 0
+      && schedule.nextRunAt <= now
+      && !runningScheduledWorkflows.has(schedule.name))
+    for (const schedule of due) {
+      runningScheduledWorkflows.add(schedule.name)
+      void (async () => {
+        let ok = false
+        let error = ''
+        try {
+          await agentServer.runWorkflow(schedule.name)
+          ok = true
+        } catch (failure) {
+          error = String(failure?.message || failure)
+        } finally {
+          runningScheduledWorkflows.delete(schedule.name)
+          const schedules = loadWorkflowSchedules()
+          const entry = schedules.find(item => item.name === schedule.name)
+          if (entry) {
+            entry.lastRunAt = new Date().toISOString()
+            entry.nextRunAt = computeNextWorkflowRun(entry)
+            saveWorkflowSchedules(schedules)
+          }
+          if (railView && !railView.webContents.isDestroyed()) {
+            railView.webContents.send('workbench:workflow-scheduled', {
+              name: schedule.name,
+              ok,
+              ...(error ? { error } : {}),
+              at: new Date().toISOString(),
+            })
+          }
+          notifyWorkflowSchedules()
+        }
+      })()
+    }
+  } finally {
+    workflowScheduleBusy = false
+  }
+}
+
+function startWorkflowScheduler() {
+  if (workflowScheduleTimer) return
+  initializeWorkflowSchedules()
+  workflowScheduleTimer = setInterval(() => { void tickWorkflowSchedules() }, 30_000)
+  workflowScheduleTimer.unref?.()
+}
+
 function requestAgentApproval(info) {
   const site = String(info?.site ?? '').trim().toLowerCase()
   const category = String(info?.category ?? '')
@@ -241,6 +391,9 @@ function sendTrail(item) {
   if (!railView || railView.webContents.isDestroyed()) return
   const entry = item?.entry
   if (!entry) return
+  if (entry.action === 'execute'
+    && typeof entry.params?.script === 'string'
+    && entry.params.script.includes('/*defo-internal*/')) return
   const deliver = (capture = {}) => {
     const next = {
       ...entry,
@@ -1005,10 +1158,21 @@ async function clearLoginState(account) {
   await target.clearCache()
 }
 
-async function runChromeImport(domain) {
+function normalizeChromeDomain(value) {
+  const text = String(value ?? '').trim().toLowerCase()
+  if (!text) return ''
+  try {
+    return new URL(text.includes('://') ? text : `http://${text}`).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
+async function runChromeImport(domains = []) {
   const script = join(ROOT, 'scripts', 'import-chrome-cookies.mjs')
   return await new Promise((resolve, reject) => {
-    const args = [script, ...(domain ? ['--domain', domain] : [])]
+    const list = [...new Set((Array.isArray(domains) ? domains : [domains]).map(normalizeChromeDomain).filter(Boolean))]
+    const args = [script, ...(list.length > 0 ? ['--domains', list.join(',')] : [])]
     const child = spawn(process.execPath, args, {
       cwd: ROOT,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -1082,14 +1246,14 @@ async function importChromeCookies(account) {
   let host = ''
   try { host = new URL(account.loginUrl).hostname } catch {}
   if (!host) throw new Error('账号需要先填写登录网址')
-  const result = await runChromeImport(host)
+  const result = await runChromeImport([host])
   const target = session.fromPartition(loginPartition(account.profileKey))
   const summary = await importCookiesInto(target, result.cookies)
   return { ...summary, skipped: Number(result.skipped || 0) }
 }
 
-async function importAllChromeCookies() {
-  const result = await runChromeImport('')
+async function importAllChromeCookies(domains = []) {
+  const result = await runChromeImport(domains)
   const target = session.fromPartition('persist:workbench-default')
   const summary = await importCookiesInto(target, result.cookies)
   return { ...summary, skipped: Number(result.skipped || 0) }
@@ -1746,6 +1910,7 @@ async function createWindow() {
 
   layout()
   dshSessionsTimer = setInterval(() => { void refreshDshSessions() }, 3000)
+  startWorkflowScheduler()
   win.on('resize', layout)
   win.on('maximize', () => { layout(); sendWindowState() })
   win.on('unmaximize', () => { layout(); sendWindowState() })
@@ -2080,10 +2245,21 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
       unlinkSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name)))
+      const schedules = loadWorkflowSchedules().filter(item => item.name !== name)
+      saveWorkflowSchedules(schedules)
+      notifyWorkflowSchedules()
       return { ok: true }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }
+  })
+  ipcMain.handle('workbench:workflow-schedules', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return workflowScheduleState()
+  })
+  ipcMain.handle('workbench:workflow-schedule-set', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return upsertWorkflowSchedule(payload && typeof payload === 'object' ? payload : {})
   })
   ipcMain.handle('workbench:login-add', (event, payload) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2127,10 +2303,11 @@ async function createWindow() {
       return { ok: false, error: String(error?.message || error) }
     }
   })
-  ipcMain.handle('workbench:login-import-all', async (event) => {
+  ipcMain.handle('workbench:login-import-all', async (event, domains) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
-      return { ok: true, ...(await importAllChromeCookies()) }
+      const list = Array.isArray(domains) ? domains.slice(0, 20) : []
+      return { ok: true, ...(await importAllChromeCookies(list)) }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }

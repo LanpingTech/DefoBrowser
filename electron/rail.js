@@ -15,6 +15,10 @@ const loginFormSave = document.getElementById('login-form-save')
 const loginFormCancel = document.getElementById('login-form-cancel')
 const loginImportChrome = document.getElementById('login-import-chrome')
 const loginImportAll = document.getElementById('login-import-all')
+const chromeImportModal = document.getElementById('chrome-import-modal')
+const chromeImportDomains = document.getElementById('chrome-import-domains')
+const chromeImportCancel = document.getElementById('chrome-import-cancel')
+const chromeImportConfirm = document.getElementById('chrome-import-confirm')
 const approvalModal = document.getElementById('approval-modal')
 const approvalMessage = document.getElementById('approval-message')
 const approvalDeny = document.getElementById('approval-deny')
@@ -41,6 +45,17 @@ const POLICY_LEVEL_TEXT = { allow: '允许', ask: '询问', block: '禁止' }
 const workflowsEl = document.getElementById('workflows')
 const workflowCount = document.getElementById('workflow-count')
 const refreshWorkflowsBtn = document.getElementById('refresh-workflows')
+const scheduleModal = document.getElementById('schedule-modal')
+const scheduleNameEl = document.getElementById('schedule-name')
+const scheduleMode = document.getElementById('schedule-mode')
+const scheduleInterval = document.getElementById('schedule-interval')
+const scheduleIntervalRow = document.getElementById('schedule-interval-row')
+const scheduleTime = document.getElementById('schedule-time')
+const scheduleTimeRow = document.getElementById('schedule-time-row')
+const scheduleSaveBtn = document.getElementById('schedule-save')
+const scheduleCancelBtn = document.getElementById('schedule-cancel')
+let workflowSchedules = []
+let scheduleWorkflowName = ''
 const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
 const taskCount = document.getElementById('task-count')
@@ -413,11 +428,28 @@ loginImportChrome?.addEventListener('click', async () => {
   await showAlert(`已导入 ${result.imported} 个 Cookie${result.skipped ? `，跳过 ${result.skipped} 个` : ''}`, '导入 Chrome')
 })
 
-loginImportAll?.addEventListener('click', async () => {
-  if (!(await showConfirm('请先完全关闭 Chrome。将把 Chrome 全部站点的 Cookie 导入当前浏览分区，「我的浏览」和 Agent 任务会共用这些登录态。是否继续？', { title: '从 Chrome 导入全部登录态', okText: '导入' }))) return
-  loginImportAll.disabled = true
-  const result = await window.workbench.importAllChromeCookies()
-  loginImportAll.disabled = false
+loginImportAll?.addEventListener('click', () => {
+  chromeImportDomains.value = ''
+  chromeImportModal.hidden = false
+  chromeImportDomains.focus()
+})
+chromeImportCancel?.addEventListener('click', () => { chromeImportModal.hidden = true })
+chromeImportModal?.addEventListener('click', (event) => {
+  if (event.target === chromeImportModal) chromeImportModal.hidden = true
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && chromeImportModal && !chromeImportModal.hidden) {
+    chromeImportModal.hidden = true
+  }
+}, true)
+chromeImportConfirm?.addEventListener('click', async () => {
+  const domains = [...new Set(chromeImportDomains.value.split(/[\s,，]+/).map(value => value.trim()).filter(Boolean))]
+  chromeImportConfirm.disabled = true
+  chromeImportConfirm.textContent = '导入中…'
+  const result = await window.workbench.importAllChromeCookies(domains)
+  chromeImportConfirm.disabled = false
+  chromeImportConfirm.textContent = '导入'
+  chromeImportModal.hidden = true
   if (!result?.ok) {
     await showAlert(result?.error ?? '导入失败', '导入 Chrome')
     return
@@ -482,6 +514,52 @@ document.addEventListener('keydown', (event) => {
 }, true)
 window.workbench.onAgentApproval(showAgentApproval)
 
+function scheduleNextText(value) {
+  const date = new Date(Number(value) || 0)
+  if (!Number.isFinite(date.getTime()) || date.getTime() <= 0) return ''
+  const now = new Date()
+  const sameDay = date.toDateString() === now.toDateString()
+  return sameDay
+    ? date.toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
+
+function scheduleSummary(schedule) {
+  if (!schedule?.enabled) return ''
+  const base = schedule.mode === 'daily' ? `每天 ${schedule.time}` : `每 ${schedule.intervalMinutes} 分钟`
+  const next = scheduleNextText(schedule.nextRunAt)
+  return next ? `${base} · 下次 ${next}` : base
+}
+
+function updateScheduleRows() {
+  if (!scheduleMode) return
+  scheduleIntervalRow.hidden = scheduleMode.value !== 'interval'
+  scheduleTimeRow.hidden = scheduleMode.value !== 'daily'
+}
+
+function openScheduleEditor(name) {
+  const workflow = workflows.find(item => item.name === name)
+  if (!workflow || !scheduleModal) return
+  scheduleWorkflowName = name
+  const schedule = workflowSchedules.find(item => item.name === name)
+  scheduleNameEl.textContent = `妙招：${name}`
+  scheduleMode.value = schedule?.enabled ? schedule.mode : 'off'
+  scheduleInterval.value = String(schedule?.intervalMinutes ?? 60)
+  scheduleTime.value = schedule?.time ?? '09:00'
+  updateScheduleRows()
+  scheduleModal.hidden = false
+  scheduleMode.focus()
+}
+
+async function refreshSchedules() {
+  try {
+    const result = await window.workbench.workflowSchedules()
+    if (!result?.ok) return
+    workflowSchedules = Array.isArray(result.schedules) ? result.schedules : []
+    renderWorkflows()
+  } catch {}
+}
+
 function renderWorkflows(error = '') {
   if (!workflowsEl) return
   setText(workflowCount, String(workflows.length))
@@ -489,16 +567,22 @@ function renderWorkflows(error = '') {
     workflowsEl.innerHTML = error ? `<div class="empty">${escapeHtml(error)}</div>` : '<div class="empty">暂无妙招</div>'
     return
   }
-  workflowsEl.innerHTML = workflows.map(item => `<div class="workflow-row">
-    <div class="workflow-main">
-      <div class="workflow-title">${escapeHtml(item.name || '未命名妙招')}</div>
-      <div class="workflow-meta">${escapeHtml([item.site, `${item.steps ?? 0} 步`, timeOf(item.updatedAt)].filter(Boolean).join(' · '))}</div>
-    </div>
-    <div class="workflow-actions">
-      <button data-workflow-run="${escapeHtml(item.name)}">运行</button>
-      <button data-workflow-delete="${escapeHtml(item.name)}" title="删除妙招">×</button>
-    </div>
-  </div>`).join('')
+  workflowsEl.innerHTML = workflows.map(item => {
+    const schedule = workflowSchedules.find(entry => entry.name === item.name && entry.enabled)
+    const summary = scheduleSummary(schedule)
+    const meta = [item.site, `${item.steps ?? 0} 步`, summary ? '' : timeOf(item.updatedAt)].filter(Boolean).join(' · ')
+    return `<div class="workflow-row">
+      <div class="workflow-main">
+        <div class="workflow-title">${escapeHtml(item.name || '未命名妙招')}</div>
+        <div class="workflow-meta">${summary ? `<span class="workflow-schedule-note">${escapeHtml(summary)}</span> · ` : ''}${escapeHtml(meta)}</div>
+      </div>
+      <div class="workflow-actions">
+        <button data-workflow-run="${escapeHtml(item.name)}">运行</button>
+        <button data-workflow-schedule="${escapeHtml(item.name)}" title="设置定时">定时</button>
+        <button data-workflow-delete="${escapeHtml(item.name)}" title="删除妙招">×</button>
+      </div>
+    </div>`
+  }).join('')
   for (const button of workflowsEl.querySelectorAll('[data-workflow-run]')) {
     button.addEventListener('click', async () => {
       const name = button.dataset.workflowRun
@@ -523,9 +607,52 @@ function renderWorkflows(error = '') {
         return
       }
       await refreshWorkflows()
+      await refreshSchedules()
     })
   }
+  for (const button of workflowsEl.querySelectorAll('[data-workflow-schedule]')) {
+    button.addEventListener('click', () => openScheduleEditor(button.dataset.workflowSchedule))
+  }
 }
+
+scheduleMode?.addEventListener('change', updateScheduleRows)
+scheduleCancelBtn?.addEventListener('click', () => { scheduleModal.hidden = true })
+scheduleModal?.addEventListener('click', (event) => {
+  if (event.target === scheduleModal) scheduleModal.hidden = true
+})
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && scheduleModal && !scheduleModal.hidden) {
+    scheduleModal.hidden = true
+  }
+}, true)
+scheduleSaveBtn?.addEventListener('click', async () => {
+  if (!scheduleWorkflowName) return
+  scheduleSaveBtn.disabled = true
+  const result = await window.workbench.setWorkflowSchedule({
+    name: scheduleWorkflowName,
+    mode: scheduleMode.value,
+    enabled: scheduleMode.value !== 'off',
+    intervalMinutes: Number(scheduleInterval.value),
+    time: scheduleTime.value,
+  })
+  scheduleSaveBtn.disabled = false
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '保存定时失败', '妙招定时')
+    return
+  }
+  workflowSchedules = Array.isArray(result.schedules) ? result.schedules : []
+  scheduleModal.hidden = true
+  renderWorkflows()
+})
+window.workbench.onWorkflowSchedules((state) => {
+  workflowSchedules = Array.isArray(state?.schedules) ? state.schedules : []
+  renderWorkflows()
+})
+window.workbench.onWorkflowScheduled((event) => {
+  flashStatus(event?.ok ? `定时妙招完成：${event.name}` : `定时妙招失败：${event.name}`)
+  void refreshWorkflows()
+  void refreshSchedules()
+})
 
 async function refreshWorkflows(attempt = 0) {
   try {
@@ -541,7 +668,10 @@ async function refreshWorkflows(attempt = 0) {
   }
 }
 
-refreshWorkflowsBtn?.addEventListener('click', () => { void refreshWorkflows() })
+refreshWorkflowsBtn?.addEventListener('click', () => {
+  void refreshWorkflows()
+  void refreshSchedules()
+})
 
 let agentAccess = { enabled: false, audit: [] }
 
@@ -1158,3 +1288,4 @@ updateScrollHint()
 void refreshLoginProfiles()
 void refreshAgentAccess()
 void refreshWorkflows()
+void refreshSchedules()
