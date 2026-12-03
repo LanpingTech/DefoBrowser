@@ -96,7 +96,7 @@ async function main() {
 
 Usage:
   defo-agent open <url> [--space name] [--new-tab]
-  defo-agent snapshot [--query text] [--limit n] [--space name]
+  defo-agent snapshot [--query text] [--limit n] [--diff] [--space name]
   defo-agent click-ref <snapshotId> <ref> [--space name]
   defo-agent click [--selector css] [--text text] [--x n] [--y n] [--space name]
   defo-agent fill <json-array> [--submit] [--space name]
@@ -129,12 +129,14 @@ Each --space maps to an isolated Defo agent task; the human's own tab is untouch
   if (command === 'snapshot') {
     const query = option('query')
     const limit = option('limit')
+    const diff = flag('diff')
     print(await request(loadEndpoint(), '/call', {
       space,
       tool: 'browser_snapshot',
       args: {
         ...(query !== undefined ? { query } : {}),
         ...(limit !== undefined ? { limit: Number(limit) } : {}),
+        ...(diff ? { diff: true } : {}),
       },
     }))
     return

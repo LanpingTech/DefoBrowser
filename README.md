@@ -50,7 +50,7 @@ node skills/defo-browser/scripts/defo-agent.mjs open "https://example.com" --spa
 node skills/defo-browser/scripts/defo-agent.mjs snapshot --space "research"
 ```
 
-每个 `--space` 对应一个隔离的 Agent 任务视图，默认不接触“我的浏览”标签页。外部空间默认最多 8 个、每个最多 8 个标签页，空闲 2 小时后回收；任务完成后建议执行 `defo-agent.mjs close --space <name>`。完整用法见 [`skills/defo-browser/SKILL.md`](skills/defo-browser/SKILL.md)。
+每个 `--space` 对应一个隔离的 Agent 任务视图，默认不接触“我的浏览”标签页。外部空间默认最多 8 个、每个最多 8 个标签页，空闲 2 小时后回收；任务完成后建议执行 `defo-agent.mjs close --space <name>`。`snapshot --diff` 只返回新增或移动的交互元素，适合轮询和重复读取。完整用法见 [`skills/defo-browser/SKILL.md`](skills/defo-browser/SKILL.md)。
 
 ## 开发
 

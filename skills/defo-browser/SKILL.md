@@ -53,7 +53,9 @@ filesystem or shell access through this skill.
 ## Commands
 
 - `open <url>` — navigate, then return a snapshot
-- `snapshot [--query text] [--limit n]`
+- `snapshot [--query text] [--limit n] [--diff]` — with `--diff`, return only
+  added or moved interactive elements; `unchanged`/`removed` counts and the
+  previous snapshot id are included
 - `click-ref <snapshotId> <ref>`
 - `click [--selector css] [--text text] [--x n] [--y n]`
 - `fill <json-array> [--submit]`

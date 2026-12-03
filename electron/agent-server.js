@@ -172,6 +172,52 @@ function createProvider(host) {
   })
 }
 
+function elementKey(element) {
+  return `${element.kind}\u001f${element.loc ?? ''}\u001f${element.label ?? ''}`
+}
+
+function rememberSnapshot(state, snapshot) {
+  state.lastSnapshot = {
+    snapshotId: snapshot.snapshotId,
+    url: snapshot.url,
+    title: snapshot.title,
+    elements: snapshot.elements,
+  }
+}
+
+function diffSnapshot(previous, current) {
+  const previousElements = new Map(previous.elements.map(element => [elementKey(element), element]))
+  const currentElements = new Map(current.elements.map(element => [elementKey(element), element]))
+  const added = []
+  const changed = []
+  const removed = []
+  for (const [key, element] of currentElements) {
+    const old = previousElements.get(key)
+    if (!old) {
+      added.push(element)
+      continue
+    }
+    if (Math.abs((old.x ?? 0) - (element.x ?? 0)) > 1 || Math.abs((old.y ?? 0) - (element.y ?? 0)) > 1) {
+      changed.push({ ...element, previousRef: old.ref })
+    }
+  }
+  for (const [key, element] of previousElements) {
+    if (currentElements.has(key)) continue
+    removed.push({
+      ref: element.ref,
+      kind: element.kind,
+      label: element.label,
+      loc: element.loc,
+    })
+  }
+  return {
+    added,
+    changed,
+    removed,
+    unchanged: currentElements.size - added.length - changed.length,
+  }
+}
+
 async function callTool(state, viewHost, { space, tool, args }) {
   if (typeof tool !== 'string' || tool === '') throw new Error('tool is required')
   const { provider, session } = state
@@ -187,13 +233,31 @@ async function callTool(state, viewHost, { space, tool, args }) {
         }
       }
       await provider.openUrl(session, { url, ...(input.newTab === true ? { newTab: true } : {}) })
-      return await provider.snapshot(session, { limit: input.limit ?? 60 })
+      const snapshot = await provider.snapshot(session, { limit: input.limit ?? 60 })
+      rememberSnapshot(state, snapshot)
+      return snapshot
     }
-    case 'browser_snapshot':
-      return await provider.snapshot(session, {
+    case 'browser_snapshot': {
+      const snapshot = await provider.snapshot(session, {
         ...(typeof input.query === 'string' ? { query: input.query } : {}),
         ...(typeof input.limit === 'number' ? { limit: input.limit } : {}),
       })
+      const previous = state.lastSnapshot
+      rememberSnapshot(state, snapshot)
+      if (input.diff !== true || !previous) {
+        return snapshot
+      }
+      const diff = diffSnapshot(previous, snapshot)
+      return {
+        ...snapshot,
+        elements: [...diff.added, ...diff.changed],
+        diff: {
+          ...diff,
+          previousSnapshotId: previous.snapshotId,
+          urlChanged: previous.url !== snapshot.url,
+        },
+      }
+    }
     case 'browser_click_ref':
       return await provider.clickRef(session, {
         snapshotId: String(input.snapshotId ?? ''),
@@ -298,6 +362,7 @@ export async function startAgentServer({ viewHost, endpointFile, log }) {
       session,
       inFlight: 0,
       lastUsedAt: Date.now(),
+      lastSnapshot: undefined,
     }
     spaces.set(key, state)
     return state
