@@ -2,27 +2,34 @@
 
 [English](README.en.md) · 中文
 
-> 一个面向真实网页任务的单窗口桌面智能浏览器：左侧管理会话与结果，中间是真实网页视图，右侧是 Agent 对话区，两侧分隔线可拖拽调整。
+> 一个面向真实网页任务的单窗口桌面智能浏览器：顶栏切换浏览标签与会话标签，中间是真实网页视图，右侧是 Agent 对话区，左侧管理登录态、结果与产物；两侧分隔线可拖拽调整。
 
-[![Release 0.0.3](https://img.shields.io/badge/release-0.0.3-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.3)
+[![Release 0.0.4](https://img.shields.io/badge/release-0.0.4-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.4)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-2f6fdf)](#系统要求)
 
 ![Defo智能浏览器界面](docs/screenshot.png)
 
 ## 特性
 
-- **单窗口三栏布局**：智能体会话、真实网页、Agent 对话同屏协作；中间与两侧面板可拖拽调宽。
+- **顶栏双组标签**：浏览标签与会话标签统一到顶栏；可新建、关闭、双击改名、右键复制会话 ID，滚轮横向滚动，标签状态在重启后保留。
+- **单窗口三栏布局**：会话、真实网页与 Agent 对话同屏；中间与两侧面板可拖拽调宽。
 - **真实浏览器视图**：基于 Electron `WebContentsView` 和持久化分区，Agent 与人共享同一个页面，不做截图代理。
-- **Agent 工具化操作**：通过 DeepSeek Harness 的工具协议驱动导航、点击、输入、页面信息提取和业务适配器。
-- **标准 / PTC 双模式**：聊天顶部可切换；PTC 模式让 Agent 用 `run_code` 组织批量工具调用，适合抓取、筛选、去重、统计与汇总。
+- **完整的页面执行原语**：导航、快照、ref / role / 文本 / CSS 定位、可操作性检查、点击、悬停、双击、拖拽、下拉、按键、滚动、等待与断言。
+- **自然语言查询与断言**：页面问答和语句校验先走本地规则（标题、URL、包含文本、数量）；需要模型判断时明确返回 `needsModel`，不伪造结论。
+- **文件与诊断**：上传、下载、截图、PDF、控制台、网络请求和原生对话框；产物统一进入左栏，可打开或导出。
+- **Agent 空间与外部接入**：外部 Agent 通过本机 loopback token 接入，每个任务独立空间；提供 CLI、Skill 和 MCP stdio；空间有标签数与空闲回收上限，增量快照只返回变化元素。
+- **风险策略与审计**：按站点和动作类别（读取 / 导航 / 交互 / 脚本 / 下载 / 上传）设置允许、询问或阻止；审批带风险提示，审计记录策略结果。
+- **可恢复执行**：重复 `request-id` 返回原回执；选择器失效时按站点缓存自愈；长任务可保存断点并在重启后继续。
+- **任务轨迹与回放**：关键操作带页面截图，按任务分组回放；产物画廊展示截图、下载和 PDF，轨迹可导出为 HTML。
+- **上下文入口**：`Ctrl+K` 命令栏、`@` 引用标签页 / 空间 / 文件、整页或区域截图提问，以及把当前页面作为对话上下文。
+- **定时工作流与站点经验**：把重复任务保存为间隔或每日工作流；站点经验随快照返回，减少重复探索。
+- **站点账号登录态**：左侧按“站点 + 账号”管理独立登录分区；可从 Chrome 按域名范围导入 Cookie，并显示账号 Cookie 状态。
+- **标准 / PTC 双模式**：PTC 模式让 Agent 用 `run_code` 组织批量工具调用，适合抓取、筛选、去重、统计与汇总。
 - **人工接管**：遇到登录、验证码或安全验证时暂停任务，在中间视图人工处理，完成后 Agent 继续。
-- **站点账号登录态**：左侧栏按“站点 + 账号”管理独立登录分区，可添加、切换、打开登录、清除和删除；Agent 默认使用该站点当前账号。
-- **Chrome 登录态迁移**：关闭 Chrome 后，可在账号编辑中导入该站点已保存的 Cookie，不需要重新登录。
 - **站点适配器**：业务站点的 URL 匹配、会话检查、结构化提取和工具声明全部收在 `adapters/`；平台层不写死站点逻辑。
 - **API-only 模型配置**：设置 → 模型设置，直接读写 dsh 的模型提供商与凭据，不需要 DeepSeek 账号登录。
 - **结构化结果与导出**：提取结果在左栏以表格展示，可导出 CSV / Excel。
 - **桌面安装与在线更新**：Windows 中文安装包；客户端从更新服务器读取版本清单，校验 sha256 后下载并启动安装程序。
-- **简洁直接的界面**：统一顶栏、会话标题、设置菜单；空状态和提示保持短句，不使用解释性废话。
 
 ## 系统要求
 
@@ -73,12 +80,13 @@ npm start
 
 ## 构建安装包
 
+需要 Inno Setup 6（默认安装在 `%LOCALAPPDATA%\Programs\Inno Setup 6`，也可用 `INNO_SETUP_ISCC` 指定 ISCC 路径）：
+
 ```bash
-npx electron-builder --win dir
-"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\defo-setup.iss
+npm run dist
 ```
 
-产物：`dist/Defo-Setup-<version>.exe`。
+该命令先用 electron-builder 生成 `dist/win-unpacked`，再调用 ISCC 生成中文安装包，产物为 `dist/Defo-Setup-<version>.exe`。
 
 - Electron 固定为 `44.11.5`，这是当前 dsh 原生模块支持的运行时版本。
 - 构建在 `afterPack` 阶段写入应用图标、产品名和公司信息。
@@ -137,15 +145,18 @@ flowchart LR
 ## 测试
 
 ```bash
-node scripts/test-1688-parse.mjs
-node scripts/test-export.mjs
+npm run check
+npm test
+npm run bench:real   # 先 npm start，保持开发版运行
 ```
 
+`bench:real` 会在本机启动夹具站点并跑真实任务，覆盖筛选、异步等待、悬停双击、角色定位、AI 查询/断言、断点、上传、下载、控制台/网络与对话框；结果写入 `benchmarks/real-results.json`。2026-12-04 的 0.0.4 候选版本为 8/8 通过。桥接性能见 [`docs/benchmark.md`](docs/benchmark.md)。
 
 ## 已知限制
 
 - 安装包未做代码签名，Windows SmartScreen 可能给出未知发布者提示。
 - 站点适配器按需增加；当前仓库内置 1688 与示例适配器。
+- 页面问答和断言默认使用本地规则；开放式语义会返回 `needsModel`，需要接入模型才能自动判断。
 - Agent 的响应速度取决于所配置模型/网关的延迟。
 - 在线更新需要更新服务器可访问；当前正式更新源为 `https://lanping.tech/defo/latest.json`。
 

@@ -1,19 +1,32 @@
 # Defo Browser
 
-A single-window desktop agent browser for real web tasks. Manage agent sessions and results on the left, keep a real web page in the center, and talk to the agent on the right. Both side panels are resizable.
+A single-window desktop agent browser for real web tasks. Browse tabs and agent sessions share the top bar, a real web page stays in the center, the agent talks on the right, and the left rail manages login profiles, results, and artifacts. Both side panels are resizable.
 
 [中文](README.md) · English
 
+[![Release 0.0.4](https://img.shields.io/badge/release-0.0.4-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.4)
+
+![Defo Browser](docs/screenshot.png)
+
 ## Features
 
-- **One window, three panes**: agent sessions, a real browser view, and the agent conversation side by side.
+- **Tabbed top bar**: browse tabs and agent sessions live in the same top bar, with create, close, rename, copy session ID, wheel scrolling, and persisted tab state.
+- **One window, three panes**: agent sessions, a real browser view, and the agent conversation side by side; both side panels are resizable.
 - **Real browser view**: Electron `WebContentsView` with persistent profiles; no screenshot proxy and no external browser window.
-- **Agent tools**: navigation, snapshots, ref-based clicks, forms, extraction, downloads, and business adapters.
-- **Human takeover**: when a login or verification is required, the agent pauses and the same page is handed to the user.
+- **Complete page primitives**: navigation, snapshots, ref / role / text / CSS locators, actionability checks, click, hover, double-click, drag, select, key press, scroll, wait, and assert.
+- **Natural-language checks**: page questions and statement assertions use local rules for title, URL, contained text, and counts; open-ended semantics return `needsModel` instead of a guessed verdict.
+- **Files and diagnostics**: upload, download, screenshots, PDF, console, network requests, and native dialogs; artifacts land in the rail and can be opened or exported.
+- **Agent spaces and external access**: loopback-token bridge, isolated task spaces, CLI, Skill, and MCP stdio; spaces have tab and idle limits, and diff snapshots return only changed elements.
+- **Risk policy and audit**: per-site and per-category (read / navigate / interact / execute / download / upload) allow, ask, or block; approvals show risk and the audit records the policy outcome.
+- **Recoverable execution**: repeating a `request-id` returns the original receipt; stale selectors heal from a per-site cache; long tasks can checkpoint and resume after restart.
+- **Trails and replay**: key operations capture page screenshots, replay is grouped by task, the artifact gallery shows screenshots, downloads, and PDFs, and trails export to HTML.
+- **Context entry points**: `Ctrl+K` command palette, `@` references for tabs, spaces, and files, full-page or region screenshot questions, and the current page as chat context.
+- **Scheduled workflows and site memory**: save repeated tasks as interval or daily workflows; site notes ride along with snapshots.
+- **Site account login management**: independent login profiles per site and account, Chrome cookie import by domain scope, and cookie status per account.
 - **Standard / PTC modes**: switch agent modes in chat. PTC uses `run_code` to organize batch tool calls, filtering, deduplication, and summaries.
-- **Site account login management**: store independent login profiles per site and account from the left rail; switch the active account, open a login tab, clear, or delete it. The agent uses the active account by default.
-- **External agents**: a local loopback bridge, a portable Skill, a CLI, and an MCP stdio server let other agent hosts drive Defo without commandeering the user's tabs.
+- **Human takeover**: when a login or verification is required, the agent pauses and the same page is handed to the user.
 - **Business adapters**: all site-specific URL, selector, and extraction logic lives under `adapters/`.
+- **API-only model setup**: configure providers and credentials in Settings → Model, without a DeepSeek account login.
 - **Results and export**: structured result tables with CSV / Excel export.
 
 ## Requirements
@@ -61,11 +74,13 @@ npm start
 
 ## Build
 
+Requires Inno Setup 6 (default location `%LOCALAPPDATA%\Programs\Inno Setup 6`; override the compiler with `INNO_SETUP_ISCC`):
+
 ```bash
 npm run dist
 ```
 
-The Windows unpacked app is built with electron-builder; the delivered Chinese installer is generated with Inno Setup from `installer/defo-setup.iss`.
+This builds `dist/win-unpacked` with electron-builder and then generates `dist/Defo-Setup-<version>.exe` with `installer/defo-setup.iss`.
 
 ## Architecture
 
@@ -77,10 +92,21 @@ The Windows unpacked app is built with electron-builder; the delivered Chinese i
 
 Site-specific details never enter the platform or shell layer.
 
+## Testing
+
+```bash
+npm run check
+npm test
+npm run bench:real   # requires the dev app to be running (npm start)
+```
+
+`bench:real` starts a local fixture site and runs real tasks covering filtering, async waits, hover/double-click, role locators, AI query/assert, checkpoints, upload, download, console/network, and dialogs. Results go to `benchmarks/real-results.json`; the 2026-12-04 0.0.4 candidate passed 8/8. Bridge timings are in [`docs/benchmark.md`](docs/benchmark.md).
+
 ## Known limitations
 
 - The installer is not code-signed, so Windows SmartScreen may show an unknown publisher warning.
 - The official build currently targets Windows x64.
+- Page questions and assertions use local rules by default; open-ended semantics return `needsModel` and require a configured model.
 - Some site-specific extraction depends on the corresponding adapter.
 - Online updates require the update host to be reachable.
 

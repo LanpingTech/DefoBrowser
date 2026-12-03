@@ -193,6 +193,7 @@ async function main() {
     body: JSON.stringify({ space, tool: 'browser_close_space', args: {} }),
   }).catch(() => {})
   fixture.server.close()
+  fixture.server.closeAllConnections?.()
 
   const snapshotInfo = {
     snapshotId: snapshot.snapshotId,
