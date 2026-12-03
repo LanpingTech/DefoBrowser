@@ -1400,12 +1400,7 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return
     railView.webContents.openDevTools({ mode: 'detach' })
   })
-  ipcMain.handle('workbench:address-navigate', (event, url) => {
-    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
-    return viewHost.navigateActive(url)
-  })
-  ipcMain.handle('workbench:cite-page', async (event) => {
-    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+  async function readActivePageContext() {
     const record = viewHost.activeRecord()
     if (!record) return { ok: false, error: '当前没有打开的页面' }
     let url = ''
@@ -1423,9 +1418,11 @@ async function createWindow() {
     } catch {}
     const selection = String(page?.selection || '').trim()
     const pageText = String(page?.pageText || '').trim()
-    if (!selection && !pageText) return { ok: false, error: '当前页面没有可引用的内容' }
+    return { ok: true, url, title: title || '未命名', selection, pageText }
+  }
+
+  async function insertIntoChat(text) {
     if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板尚未就绪' }
-    const context = `【引用页面】\n标题：${title || '未命名'}\n网址：${url}\n${selection ? `选中内容：\n${selection}` : `页面内容：\n${pageText}`}\n\n`
     try {
       if (win.isMinimized?.()) win.restore?.()
       win.show()
@@ -1438,17 +1435,47 @@ async function createWindow() {
         return true
       })()`, true)
       if (!focused) return { ok: false, error: '对话输入框尚未就绪' }
-      rightView.webContents.insertText(context)
+      rightView.webContents.insertText(text)
       await new Promise((resolve) => setTimeout(resolve, 120))
       const length = await rightView.webContents.executeJavaScript(
         `document.querySelector('[contenteditable="true"]')?.textContent?.length || 0`,
         true,
       )
-      if (!length) return { ok: false, error: '引用内容未能写入对话输入框' }
-      return { ok: true, selected: selection !== '', chars: context.length }
+      if (!length) return { ok: false, error: '内容未能写入对话输入框' }
+      return { ok: true }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }
+  }
+
+  ipcMain.handle('workbench:address-navigate', (event, value) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    const text = String(value ?? '').trim().slice(0, 500)
+    if (!text) return { ok: false, error: '请输入内容' }
+    if (viewHost.normalizeAddress(text) === undefined && !/^[a-z][a-z0-9+.-]*:/i.test(text)) {
+      return viewHost.navigateActive(`https://www.bing.com/search?q=${encodeURIComponent(text)}`)
+    }
+    return viewHost.navigateActive(text)
+  })
+  ipcMain.handle('workbench:ask-ai', async (event, value) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    const question = String(value ?? '').trim().slice(0, 2000)
+    if (!question) return { ok: false, error: '请输入问题' }
+    const page = await readActivePageContext()
+    const context = page.ok
+      ? `【提问】\n${question}\n\n【当前页面】\n标题：${page.title}\n网址：${page.url}\n${page.selection ? `选中内容：\n${page.selection}` : page.pageText ? `页面内容：\n${page.pageText}` : ''}\n\n`
+      : `【提问】\n${question}\n\n`
+    return insertIntoChat(context)
+  })
+  ipcMain.handle('workbench:cite-page', async (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    const page = await readActivePageContext()
+    if (!page.ok) return page
+    if (!page.selection && !page.pageText) return { ok: false, error: '当前页面没有可引用的内容' }
+    const context = `【引用页面】\n标题：${page.title}\n网址：${page.url}\n${page.selection ? `选中内容：\n${page.selection}` : `页面内容：\n${page.pageText}`}\n\n`
+    const inserted = await insertIntoChat(context)
+    if (!inserted.ok) return inserted
+    return { ok: true, selected: page.selection !== '', chars: context.length }
   })
   ipcMain.on('workbench:address-back', (event) => {
     if (event.sender !== topbarView.webContents) return

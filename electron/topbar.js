@@ -40,11 +40,33 @@ async function navigate() {
   }
 }
 
+async function askAi() {
+  const value = input.value.trim()
+  if (!value) return
+  input.disabled = true
+  const result = await window.topbar.askAi(value)
+  input.disabled = false
+  if (result?.ok) {
+    input.value = ''
+    input.classList.remove('error')
+    input.title = ''
+    input.blur()
+  } else {
+    input.classList.add('error')
+    input.title = result?.error ?? '未能放入对话'
+  }
+}
+
 input.addEventListener('input', () => {
   input.classList.remove('error')
   input.title = ''
 })
 input.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault()
+    void askAi()
+    return
+  }
   if (event.key === 'Enter') {
     event.preventDefault()
     void navigate()
