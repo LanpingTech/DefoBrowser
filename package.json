@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbench",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "Single-window agent browser workbench on DeepSeek Harness (stage 1 spike)",
