@@ -28,6 +28,7 @@ const MIN_RIGHT_WIDTH = 300
 const MIN_CENTER_WIDTH = 360
 const SPLITTER_WIDTH = 8
 const TOPBAR_HEIGHT = 96
+const RAIL_TOP = 48
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const PROFILE = 'workbench'
 const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE)
@@ -307,8 +308,9 @@ function layout() {
   const [width, height] = win.getContentSize()
   clampWidths(width)
   const bodyHeight = Math.max(0, height - TOPBAR_HEIGHT)
+  const railHeight = Math.max(0, height - RAIL_TOP)
   topbarView.setBounds({ x: 0, y: 0, width, height: TOPBAR_HEIGHT })
-  railView.setBounds({ x: 0, y: TOPBAR_HEIGHT, width: railWidth, height: bodyHeight })
+  railView.setBounds({ x: 0, y: RAIL_TOP, width: railWidth, height: railHeight })
   rightView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: bodyHeight })
   if (splitterLeftView && !splitterLeftView.webContents.isDestroyed()) {
     splitterLeftView.setBounds({ x: railWidth - SPLITTER_WIDTH / 2, y: TOPBAR_HEIGHT, width: SPLITTER_WIDTH, height: bodyHeight })
@@ -1372,6 +1374,12 @@ async function createWindow() {
 
   splitterLeftView = createSplitterView('left')
   splitterRightView = createSplitterView('right')
+  try { win.contentView.removeChildView(railView) } catch {}
+  try { win.contentView.addChildView(railView) } catch {}
+  try { win.contentView.removeChildView(splitterLeftView) } catch {}
+  try { win.contentView.addChildView(splitterLeftView) } catch {}
+  try { win.contentView.removeChildView(splitterRightView) } catch {}
+  try { win.contentView.addChildView(splitterRightView) } catch {}
 
   viewHost = new WorkbenchViewHost({
     window: win,
