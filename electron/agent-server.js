@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
+import { POLICY_LABELS } from './agent-policy.js'
 
 const MAX_BODY = 1024 * 1024
 const TOOL_PREFIX = 'external:'
@@ -537,13 +538,59 @@ async function selectOption(state, input) {
   return result.value
 }
 
+const ACTION_CATEGORIES = {
+  browser_snapshot: 'read',
+  browser_content: 'read',
+  browser_screenshot: 'read',
+  browser_pdf: 'read',
+  browser_console: 'read',
+  browser_network: 'read',
+  browser_list_tabs: 'read',
+  browser_list_tasks: 'read',
+  browser_assert: 'read',
+  browser_memory: 'read',
+  browser_open: 'navigate',
+  browser_back: 'navigate',
+  browser_forward: 'navigate',
+  browser_reload: 'navigate',
+  browser_stop: 'navigate',
+  browser_switch_tab: 'navigate',
+  browser_close_tab: 'navigate',
+  browser_click: 'interact',
+  browser_click_ref: 'interact',
+  browser_double_click: 'interact',
+  browser_hover: 'interact',
+  browser_drag: 'interact',
+  browser_fill: 'interact',
+  browser_type: 'interact',
+  browser_press_key: 'interact',
+  browser_scroll: 'interact',
+  browser_select_option: 'interact',
+  browser_dialog: 'interact',
+  browser_execute: 'execute',
+  browser_download: 'download',
+  browser_upload_file: 'upload',
+}
+
+export function actionCategory(tool) {
+  return ACTION_CATEGORIES[String(tool ?? '')] ?? ''
+}
+
+function batchCategories(args) {
+  const steps = Array.isArray(args?.steps) ? args.steps : []
+  const categories = steps.map(step => actionCategory(step?.tool)).filter(Boolean)
+  return [...new Set(categories)]
+}
+
+function toolCategories(tool, args) {
+  if (tool === 'browser_batch') return batchCategories(args)
+  const category = actionCategory(tool)
+  return category ? [category] : []
+}
+
 function needsApproval(tool, args) {
-  if (tool === 'browser_upload_file' || tool === 'browser_download') return true
-  if (tool === 'browser_batch') {
-    const steps = Array.isArray(args?.steps) ? args.steps : []
-    return steps.some(step => needsApproval(step?.tool, step?.args))
-  }
-  return false
+  const categories = toolCategories(tool, args)
+  return categories.includes('download') || categories.includes('upload')
 }
 
 function approvalSummary(tool, args) {
@@ -552,15 +599,15 @@ function approvalSummary(tool, args) {
     try { return `下载文件：${new URL(String(args?.url ?? '')).hostname}` } catch { return '下载文件' }
   }
   if (tool === 'browser_batch') {
-    const steps = Array.isArray(args?.steps) ? args.steps : []
-    const kinds = [...new Set(steps.filter(step => needsApproval(step?.tool, step?.args)).map(step => approvalSummary(step.tool, step.args)))]
-    return `批量操作：${kinds.join('；')}`
+    const labels = toolCategories(tool, args).map(category => POLICY_LABELS[category] ?? category)
+    return `批量操作：${labels.join('；') || '网页操作'}`
   }
-  return String(tool)
+  const category = actionCategory(tool)
+  return category ? `${POLICY_LABELS[category] ?? '网页操作'}：${tool}` : String(tool)
 }
 
 async function approvalSite(state, tool, args) {
-  if (tool === 'browser_download') {
+  if (tool === 'browser_download' || tool === 'browser_open') {
     try { return new URL(String(args?.url ?? '')).hostname } catch {}
   }
   try {
@@ -577,15 +624,54 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   const { provider, session } = state
   const input = args && typeof args === 'object' ? args : {}
 
-  if (options.skipApproval !== true && needsApproval(tool, input) && typeof state.onApproval === 'function') {
+  const meta = options.meta
+  const categories = toolCategories(tool, input)
+  if (options.skipApproval !== true && categories.length > 0) {
     const site = await approvalSite(state, tool, input)
-    const allowed = await state.onApproval({
-      site,
-      tool,
-      space: state.label,
-      summary: approvalSummary(tool, input),
-    })
-    if (allowed !== true) throw new Error('用户拒绝了该操作')
+    let decision = 'allow'
+    if (typeof state.onAuthorize === 'function') {
+      for (const category of categories) {
+        const next = await state.onAuthorize({
+          site,
+          category,
+          tool,
+          space: state.label,
+          summary: approvalSummary(tool, input),
+        })
+        if (next === 'block') {
+          if (meta) {
+            meta.site = site
+            meta.category = categories.join(',')
+            meta.policy = 'block'
+          }
+          throw new Error(`站点策略禁止：${POLICY_LABELS[category] ?? category}`)
+        }
+        if (next === 'ask') decision = 'ask'
+      }
+    } else if (needsApproval(tool, input)) {
+      decision = 'ask'
+    }
+    if (decision === 'ask' && typeof state.onApproval === 'function') {
+      const allowed = await state.onApproval({
+        site,
+        tool,
+        space: state.label,
+        summary: approvalSummary(tool, input),
+        category: categories[0],
+        categories,
+      })
+      if (allowed !== true) {
+        if (meta) meta.policy = 'ask-denied'
+        throw new Error('用户拒绝了该操作')
+      }
+      if (meta) meta.policy = 'ask-allowed'
+    } else if (meta) {
+      meta.policy = decision
+    }
+    if (meta) {
+      meta.site = site
+      meta.category = categories.join(',')
+    }
   }
 
   switch (tool) {
@@ -862,7 +948,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, fileRoots, memoryDir }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, fileRoots, memoryDir }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -911,6 +997,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       workflowDir,
       history: [],
       onApproval,
+      onAuthorize,
       inFlight: 0,
       lastUsedAt: Date.now(),
       lastSnapshot: undefined,
@@ -964,6 +1051,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
   }
 
   async function executeCall(body, requestId) {
+    const meta = {}
     const audit = (ok, state) => {
       try {
         onAudit?.({
@@ -972,6 +1060,9 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
           tool: String(body.tool ?? ''),
           ok,
           ...(requestId ? { requestId } : {}),
+          ...(meta.site ? { site: meta.site } : {}),
+          ...(meta.category ? { category: meta.category } : {}),
+          ...(meta.policy ? { policy: meta.policy } : {}),
         })
       } catch {}
     }
@@ -985,7 +1076,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       state.inFlight += 1
       state.lastUsedAt = Date.now()
       try {
-        const value = await callTool(state, viewHost, body)
+        const value = await callTool(state, viewHost, body, { meta })
         recordWorkflowStep(state, { tool: body.tool, args: body.args })
         audit(true, state)
         return { status: 200, body: { ok: true, value } }

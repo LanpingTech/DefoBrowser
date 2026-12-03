@@ -7,6 +7,7 @@ const files = [
   'benchmarks/bridge-bench.mjs',
   'benchmarks/real-tasks.mjs',
   'electron/agent-server.js',
+  'electron/agent-policy.js',
   'electron/bridge-server.js',
   'electron/export.js',
   'electron/login-profiles.js',

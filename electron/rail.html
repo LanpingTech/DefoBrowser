@@ -292,6 +292,62 @@
       display: flex; align-items: center; gap: 7px; min-width: 0;
       color: var(--muted); font-size: 10.5px; white-space: nowrap;
     }
+    .agent-audit-row .tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .agent-audit-row .risk { flex: none; font-size: 10px; opacity: .85; }
+    .policy-modal { max-width: 340px; }
+    .policy-scroll {
+      max-height: min(66vh, 520px); overflow: auto;
+      margin-top: 10px; padding-right: 2px;
+    }
+    .policy-heading {
+      margin: 9px 0 6px; color: var(--muted); font-size: 10.5px;
+      text-transform: uppercase; letter-spacing: .06em;
+    }
+    .policy-heading:first-child { margin-top: 0; }
+    .policy-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin-bottom: 6px; font-size: 12px;
+    }
+    .policy-row select, .policy-add-row select {
+      height: 28px; min-width: 0; padding: 0 6px;
+      border: 1px solid var(--line); border-radius: 7px;
+      background: #fff; color: var(--text); font-size: 11.5px;
+    }
+    .policy-site {
+      margin-bottom: 7px; padding: 8px;
+      border: 1px solid var(--line); border-radius: 9px; background: #fafbfc;
+    }
+    .policy-site-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; font-weight: 600; min-width: 0;
+    }
+    .policy-site-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .policy-site-head button {
+      flex: none; height: 22px; padding: 0 7px;
+      border: 1px solid var(--line); border-radius: 6px;
+      background: #fff; color: var(--muted); font-size: 10.5px; cursor: pointer;
+    }
+    .policy-site-head button:hover { color: var(--bad); border-color: #f2c9c9; }
+    .policy-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .policy-chip {
+      border: 1px solid var(--line); border-radius: 999px;
+      background: #fff; color: var(--muted);
+      padding: 2px 7px; font-size: 10.5px; cursor: pointer;
+    }
+    .policy-chip.level-allow { color: #1f7a4c; border-color: rgba(31,157,85,.25); background: rgba(31,157,85,.07); }
+    .policy-chip.level-ask { color: #9a6a00; border-color: rgba(183,121,31,.3); background: rgba(183,121,31,.08); }
+    .policy-chip.level-block { color: #b33a3a; border-color: rgba(214,69,69,.3); background: rgba(214,69,69,.07); }
+    .policy-empty { color: var(--muted); font-size: 11px; padding: 4px 2px; }
+    .policy-add { display: grid; gap: 6px; margin-top: 10px; }
+    .policy-add input {
+      height: 30px; width: 100%; padding: 0 9px;
+      border: 1px solid var(--line); border-radius: 8px;
+      background: #fff; color: var(--text); font: inherit; font-size: 12px; outline: none;
+    }
+    .policy-add input:focus { border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
+    .policy-add-row { display: flex; gap: 6px; }
+    .policy-add-row select { flex: 1 1 0; height: 30px; }
+    .policy-add-row button { flex: none; height: 30px; padding: 0 10px; }
     .agent-audit-row .at { opacity: .6; flex: none; }
     .agent-audit-row .space { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
     .agent-audit-row .ok { color: var(--ok); }
@@ -361,6 +417,7 @@
           <button id="agent-access-toggle">暂停接入</button>
           <button id="agent-install-skill">安装技能</button>
           <button id="agent-copy-mcp">复制 MCP</button>
+          <button id="agent-policy">操作策略</button>
           <button id="agent-clear-approvals">清除授权</button>
         </div>
         <div class="agent-audit" id="agent-audit"></div>
@@ -414,7 +471,30 @@
       <div class="modal-actions">
         <button class="modal-btn" id="approval-deny">拒绝</button>
         <button class="modal-btn" id="approval-once">允许一次</button>
-        <button class="modal-btn primary" id="approval-always">始终允许</button>
+        <button class="modal-btn primary" id="approval-always">始终允许此类</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="policy-modal" hidden>
+    <div class="modal policy-modal" role="dialog" aria-modal="true" aria-labelledby="policy-title">
+      <div class="modal-title" id="policy-title">操作策略</div>
+      <div class="policy-scroll">
+        <div class="policy-heading">默认策略</div>
+        <div id="policy-defaults"></div>
+        <div class="policy-heading">站点覆盖</div>
+        <div id="policy-sites"></div>
+        <div class="policy-add">
+          <input id="policy-site-input" placeholder="站点域名，如 example.com" autocomplete="off" spellcheck="false">
+          <div class="policy-add-row">
+            <select id="policy-category-select"></select>
+            <select id="policy-level-select"></select>
+            <button class="modal-btn primary" id="policy-add-btn">添加</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="policy-reset">恢复默认</button>
+        <button class="modal-btn primary" id="policy-close">关闭</button>
       </div>
     </div>
   </div>

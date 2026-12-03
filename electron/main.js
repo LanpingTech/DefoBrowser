@@ -10,6 +10,18 @@ import { startBridge } from './bridge-server.js'
 import { startAgentServer } from './agent-server.js'
 import { LoginProfileStore } from './login-profiles.js'
 import { writeCsv, writeXlsx } from './export.js'
+import {
+  POLICY_CATEGORIES,
+  POLICY_LABELS,
+  POLICY_LEVELS,
+  clearSitePolicies,
+  decidePolicy,
+  defaultPolicy,
+  removeSitePolicy,
+  serializePolicy,
+  setPolicyLevel,
+  normalizePolicy,
+} from './agent-policy.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 let APP_VERSION = '0.0.0'
@@ -75,20 +87,30 @@ let agentServer
 const agentAudit = []
 const agentApprovals = new Map()
 
-function loadAgentApprovalSites() {
+function loadAgentPolicy() {
   try {
-    const value = JSON.parse(readFileSync(AGENT_APPROVALS_FILE, 'utf8'))
-    return value && typeof value.sites === 'object' && value.sites !== null ? value.sites : {}
+    return normalizePolicy(JSON.parse(readFileSync(AGENT_APPROVALS_FILE, 'utf8')))
   } catch {
-    return {}
+    return defaultPolicy()
   }
 }
 
-function saveAgentApprovalSites(sites) {
+function saveAgentPolicy(policy) {
   try {
     mkdirSync(dirname(AGENT_APPROVALS_FILE), { recursive: true })
-    writeFileSync(AGENT_APPROVALS_FILE, `${JSON.stringify({ version: 1, sites }, null, 2)}\n`)
+    writeFileSync(AGENT_APPROVALS_FILE, serializePolicy(policy))
   } catch {}
+}
+
+function agentPolicyState() {
+  return {
+    ok: true,
+    policy: loadAgentPolicy(),
+    categories: POLICY_CATEGORIES,
+    levels: POLICY_LEVELS,
+    labels: POLICY_LABELS,
+    defaults: defaultPolicy().defaults,
+  }
 }
 
 function workflowFileName(name) {
@@ -116,8 +138,8 @@ function listAgentWorkflows() {
 
 function requestAgentApproval(info) {
   const site = String(info?.site ?? '').trim().toLowerCase()
-  const sites = loadAgentApprovalSites()
-  if (site && sites[site] === 'allow') return Promise.resolve(true)
+  const category = String(info?.category ?? '')
+  const categories = [...new Set((Array.isArray(info?.categories) ? info.categories : [category]).filter(value => POLICY_CATEGORIES.includes(value)))]
   if (!railView || railView.webContents.isDestroyed()) return Promise.resolve(false)
   const id = randomUUID()
   return new Promise((resolve) => {
@@ -127,12 +149,14 @@ function requestAgentApproval(info) {
     }, 120_000)
     agentApprovals.set(id, {
       site,
+      category,
+      categories,
       resolve: (allow, always) => {
         clearTimeout(timer)
-        if (allow && always && site) {
-          const next = loadAgentApprovalSites()
-          next[site] = 'allow'
-          saveAgentApprovalSites(next)
+        if (allow && always && site && categories.length > 0) {
+          let policy = loadAgentPolicy()
+          for (const value of categories) policy = setPolicyLevel(policy, site, value, 'allow')
+          saveAgentPolicy(policy)
         }
         resolve(allow)
       },
@@ -143,6 +167,10 @@ function requestAgentApproval(info) {
       tool: String(info?.tool ?? ''),
       space: String(info?.space ?? ''),
       summary: String(info?.summary ?? ''),
+      category,
+      categories: Array.isArray(info?.categories) ? info.categories : (category ? [category] : []),
+      categoryLabel: POLICY_LABELS[category] ?? '',
+      level: 'ask',
     })
   })
 }
@@ -428,6 +456,7 @@ async function startAgentAccess() {
       ],
     },
     onApproval: requestAgentApproval,
+    onAuthorize: ({ site, category }) => decidePolicy(loadAgentPolicy(), site, category),
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
@@ -1896,8 +1925,32 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:agent-approvals-clear', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    try { unlinkSync(AGENT_APPROVALS_FILE) } catch {}
-    return { ok: true }
+    saveAgentPolicy(clearSitePolicies(loadAgentPolicy()))
+    return agentPolicyState()
+  })
+  ipcMain.handle('workbench:agent-policy', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return agentPolicyState()
+  })
+  ipcMain.handle('workbench:agent-policy-set', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const site = typeof payload?.site === 'string' ? payload.site : ''
+    const category = String(payload?.category ?? '')
+    const level = String(payload?.level ?? '')
+    if (!POLICY_CATEGORIES.includes(category)) return { ok: false, error: '无效的操作类别' }
+    if (!POLICY_LEVELS.includes(level)) return { ok: false, error: '无效的策略级别' }
+    saveAgentPolicy(setPolicyLevel(loadAgentPolicy(), site, category, level))
+    return agentPolicyState()
+  })
+  ipcMain.handle('workbench:agent-policy-remove', (event, site) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    saveAgentPolicy(removeSitePolicy(loadAgentPolicy(), String(site ?? '')))
+    return agentPolicyState()
+  })
+  ipcMain.handle('workbench:agent-policy-reset', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    saveAgentPolicy(defaultPolicy())
+    return agentPolicyState()
   })
   ipcMain.handle('workbench:workflows', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

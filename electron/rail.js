@@ -25,7 +25,19 @@ const agentAccessToggle = document.getElementById('agent-access-toggle')
 const agentInstallSkill = document.getElementById('agent-install-skill')
 const agentCopyMcp = document.getElementById('agent-copy-mcp')
 const agentClearApprovals = document.getElementById('agent-clear-approvals')
+const agentPolicyBtn = document.getElementById('agent-policy')
 const agentAuditEl = document.getElementById('agent-audit')
+const policyModal = document.getElementById('policy-modal')
+const policyDefaultsEl = document.getElementById('policy-defaults')
+const policySitesEl = document.getElementById('policy-sites')
+const policySiteInput = document.getElementById('policy-site-input')
+const policyCategorySelect = document.getElementById('policy-category-select')
+const policyLevelSelect = document.getElementById('policy-level-select')
+const policyAddBtn = document.getElementById('policy-add-btn')
+const policyResetBtn = document.getElementById('policy-reset')
+const policyCloseBtn = document.getElementById('policy-close')
+const POLICY_CATEGORY_TEXT = { read: '读取', navigate: '导航', interact: '交互', execute: '脚本', download: '下载', upload: '上传' }
+const POLICY_LEVEL_TEXT = { allow: '允许', ask: '询问', block: '禁止' }
 const workflowsEl = document.getElementById('workflows')
 const workflowCount = document.getElementById('workflow-count')
 const refreshWorkflowsBtn = document.getElementById('refresh-workflows')
@@ -448,7 +460,9 @@ function showAgentApproval(request) {
     return
   }
   pendingApprovalId = request.id
-  approvalMessage.textContent = `站点：${request.site || '未知站点'}\n操作：${request.summary || request.tool || '网页操作'}\n空间：${request.space || '默认'}`
+  const categories = Array.isArray(request.categories) ? request.categories : (request.category ? [request.category] : [])
+  const risk = categories.map(category => POLICY_CATEGORY_TEXT[category] ?? category).join('、')
+  approvalMessage.textContent = `站点：${request.site || '未知站点'}\n风险：${risk || '网页操作'}（需确认）\n操作：${request.summary || request.tool || '网页操作'}\n空间：${request.space || '默认'}`
   approvalModal.hidden = false
   approvalOnce.focus()
 }
@@ -542,11 +556,18 @@ function renderAgentAccess() {
   }
   agentAuditEl.innerHTML = entries.map(entry => {
     const at = new Date(entry.at || Date.now()).toLocaleTimeString('zh-CN', { hour12: false })
+    const categories = String(entry.category ?? '').split(',').filter(Boolean)
+    const policy = entry.policy === 'block' ? '已阻止'
+      : entry.policy === 'ask-allowed' ? '已确认'
+        : entry.policy === 'ask-denied' ? '已拒绝'
+          : entry.policy === 'ask' ? '需确认'
+            : entry.policy === 'allow' ? '允许' : ''
+    const risk = [categories.map(category => POLICY_CATEGORY_TEXT[category] ?? category).join('/'), policy].filter(Boolean).join(' · ')
     return `<div class="agent-audit-row">
       <span class="at">${escapeHtml(at)}</span>
       <span class="${entry.ok ? 'ok' : 'bad'}">${entry.ok ? '成功' : '失败'}</span>
       <span class="space">${escapeHtml(entry.space || 'default')}</span>
-      <span>${escapeHtml(entry.tool || '')}</span>
+      <span class="tool">${escapeHtml(entry.tool || '')}${risk ? ` · ${escapeHtml(risk)}` : ''}</span>
     </div>`
   }).join('')
 }
@@ -589,12 +610,120 @@ agentCopyMcp?.addEventListener('click', async () => {
   }
   await showAlert('MCP 命令已复制', '智能体接入')
 })
+let policyState = null
+
+function policyLevelOptions(selected) {
+  const levels = policyState?.levels ?? ['allow', 'ask', 'block']
+  return levels.map(level => `<option value="${level}"${level === selected ? ' selected' : ''}>${POLICY_LEVEL_TEXT[level] ?? level}</option>`).join('')
+}
+
+function renderPolicy() {
+  if (!policyState?.policy) return
+  const { policy, categories } = policyState
+  policyDefaultsEl.innerHTML = categories.map(category => `<div class="policy-row">
+    <span>${escapeHtml(policyState.labels?.[category] ?? POLICY_CATEGORY_TEXT[category] ?? category)}</span>
+    <select data-policy-default="${escapeHtml(category)}">${policyLevelOptions(policy.defaults?.[category])}</select>
+  </div>`).join('')
+  const sites = Object.entries(policy.sites ?? {}).sort(([a], [b]) => a.localeCompare(b))
+  if (sites.length === 0) {
+    policySitesEl.innerHTML = '<div class="policy-empty">暂无站点覆盖</div>'
+  } else {
+    policySitesEl.innerHTML = sites.map(([site, levels]) => `<div class="policy-site">
+      <div class="policy-site-head"><span class="name">${escapeHtml(site)}</span><button data-policy-remove="${escapeHtml(site)}">移除</button></div>
+      <div class="policy-chips">${Object.entries(levels).map(([category, level]) => `<button class="policy-chip level-${escapeHtml(level)}" data-policy-site="${escapeHtml(site)}" data-policy-category="${escapeHtml(category)}" title="点击切换级别">${escapeHtml(POLICY_CATEGORY_TEXT[category] ?? category)} · ${escapeHtml(POLICY_LEVEL_TEXT[level] ?? level)}</button>`).join('')}</div>
+    </div>`).join('')
+  }
+  policyCategorySelect.innerHTML = categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(POLICY_CATEGORY_TEXT[category] ?? category)}</option>`).join('')
+  policyLevelSelect.innerHTML = policyLevelOptions(policyLevelSelect.value || 'ask')
+}
+
+async function loadPolicy(open = false) {
+  const result = await window.workbench.agentPolicy()
+  if (!result?.ok) {
+    if (open) await showAlert(result?.error ?? '读取策略失败', '操作策略')
+    return
+  }
+  policyState = result
+  renderPolicy()
+  if (open) {
+    policyModal.hidden = false
+    policySiteInput.focus()
+  }
+}
+
+async function savePolicy(site, category, level) {
+  const result = await window.workbench.setAgentPolicy({ site, category, level })
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '保存策略失败', '操作策略')
+    return
+  }
+  policyState = result
+  renderPolicy()
+}
+
+agentPolicyBtn?.addEventListener('click', () => { void loadPolicy(true) })
+policyCloseBtn?.addEventListener('click', () => { policyModal.hidden = true })
+policyModal?.addEventListener('click', (event) => {
+  if (event.target === policyModal) policyModal.hidden = true
+})
+policyDefaultsEl.addEventListener('change', (event) => {
+  const select = event.target.closest('[data-policy-default]')
+  if (select) void savePolicy('', select.dataset.policyDefault, select.value)
+})
+policySitesEl.addEventListener('click', (event) => {
+  const remove = event.target.closest('[data-policy-remove]')
+  if (remove) {
+    void (async () => {
+      const result = await window.workbench.removeAgentPolicy(remove.dataset.policyRemove)
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '移除失败', '操作策略')
+        return
+      }
+      policyState = result
+      renderPolicy()
+    })()
+    return
+  }
+  const chip = event.target.closest('[data-policy-site][data-policy-category]')
+  if (!chip) return
+  const order = ['allow', 'ask', 'block']
+  const current = chip.className.match(/level-(\w+)/)?.[1] ?? 'ask'
+  const next = order[(order.indexOf(current) + 1) % order.length]
+  void savePolicy(chip.dataset.policySite, chip.dataset.policyCategory, next)
+})
+policyAddBtn?.addEventListener('click', () => {
+  const site = policySiteInput.value.trim()
+  if (!site) {
+    void showAlert('请输入站点域名', '操作策略')
+    return
+  }
+  void (async () => {
+    await savePolicy(site, policyCategorySelect.value, policyLevelSelect.value)
+    policySiteInput.value = ''
+  })()
+})
+policyResetBtn?.addEventListener('click', () => {
+  void (async () => {
+    if (!(await showConfirm('恢复默认策略并清除所有站点覆盖？', { title: '恢复默认', okText: '恢复', danger: true }))) return
+    const result = await window.workbench.resetAgentPolicy()
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '恢复失败', '操作策略')
+      return
+    }
+    policyState = result
+    renderPolicy()
+  })()
+})
 agentClearApprovals?.addEventListener('click', async () => {
-  if (!(await showConfirm('清除所有站点“始终允许”的外部操作授权？下次上传/下载会重新询问。', { title: '清除站点授权', okText: '清除', danger: true }))) return
+  if (!(await showConfirm('清除所有站点覆盖？默认策略保留，下载/上传仍按默认级别询问。', { title: '清除站点授权', okText: '清除', danger: true }))) return
   const result = await window.workbench.clearAgentApprovals()
   if (!result?.ok) {
     await showAlert(result?.error ?? '清除失败', '智能体接入')
     return
+  }
+  if (result.policy) {
+    policyState = result
+    renderPolicy()
   }
   await showAlert('站点授权已清除', '智能体接入')
 })
