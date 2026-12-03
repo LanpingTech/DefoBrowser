@@ -3,6 +3,60 @@ const back = document.getElementById('back')
 const forward = document.getElementById('forward')
 const reload = document.getElementById('reload')
 const winMax = document.getElementById('win-max')
+const tabsEl = document.getElementById('tabs')
+const newTabBtn = document.getElementById('new-tab')
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function tabTitle(tab) {
+  const label = String(tab.label || '').trim()
+  if (!tab.url) return '新标签页'
+  if (label && label !== '我的浏览') return label
+  try {
+    return new URL(tab.url).hostname || '新标签页'
+  } catch {
+    return '新标签页'
+  }
+}
+
+function renderTabs(tabs) {
+  const list = Array.isArray(tabs) ? tabs : []
+  tabsEl.innerHTML = list.map(tab => `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tabTitle(tab))}">
+    <span class="tab-title">${escapeHtml(tabTitle(tab))}</span>
+    <button class="tab-close" data-tab-close="${escapeHtml(tab.key)}" title="关闭标签页" aria-label="关闭标签页">×</button>
+  </div>`).join('')
+  for (const element of tabsEl.querySelectorAll('.tab')) {
+    element.addEventListener('click', () => window.topbar.switchTab(element.dataset.tabKey))
+    element.addEventListener('auxclick', (event) => {
+      if (event.button !== 1) return
+      event.preventDefault()
+      window.topbar.closeTab(element.dataset.tabKey)
+    })
+    element.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        window.topbar.switchTab(element.dataset.tabKey)
+      }
+    })
+  }
+  for (const button of tabsEl.querySelectorAll('[data-tab-close]')) {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation()
+      window.topbar.closeTab(button.dataset.tabClose)
+    })
+  }
+  tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+window.topbar.onTabs(renderTabs)
+newTabBtn.addEventListener('click', () => window.topbar.newTab())
 
 let state = { url: '', canGoBack: false, canGoForward: false, loading: false }
 

@@ -4,8 +4,6 @@ const resultEl = document.getElementById('result')
 const resultCount = document.getElementById('result-count')
 const humanSection = document.getElementById('human-section')
 const humansEl = document.getElementById('humans')
-const humanTabsEl = document.getElementById('human-tabs')
-const newHumanBtn = document.getElementById('new-human')
 const dshSessionsEl = document.getElementById('dsh-sessions')
 const newDshBtn = document.getElementById('new-dsh-session')
 const loginProfilesEl = document.getElementById('login-profiles')
@@ -261,34 +259,6 @@ function renderTasks(tasks) {
       if (!(await showConfirm('移除该任务记录并关闭其页面？', { title: '移除任务', okText: '移除' }))) return
       const result = await window.workbench.dismissTask(key)
       if (!result?.ok) await showAlert(result?.error ?? '移除任务失败', '移除失败')
-    })
-  }
-}
-
-function renderHumanTabs() {
-  const humanTasks = currentTasks.filter(task => task.kind === 'human')
-  if (humanTasks.length === 0) {
-    humanTabsEl.innerHTML = '<div class="empty">暂无浏览标签</div>'
-    return
-  }
-  humanTabsEl.innerHTML = humanTasks.map(task => `<div class="task-row">
-    <button class="task human${task.active ? ' active' : ''}" data-key="${escapeHtml(task.key)}">
-      <span class="task-head">
-        <span class="title">${escapeHtml(task.label || '我的浏览')}</span>
-        <span class="badge">浏览</span>
-      </span>
-      <span class="meta">${escapeHtml(task.url || '空白页')}</span>
-    </button>
-    <button class="task-close" data-close-human="${escapeHtml(task.key)}" title="关闭标签">×</button>
-  </div>`).join('')
-  for (const button of humanTabsEl.querySelectorAll('.task')) {
-    button.addEventListener('click', () => window.workbench.switchTask(button.dataset.key))
-  }
-  for (const button of humanTabsEl.querySelectorAll('[data-close-human]')) {
-    button.addEventListener('click', async (event) => {
-      event.stopPropagation()
-      const result = await window.workbench.closeHumanTab(button.dataset.closeHuman)
-      if (!result?.ok) await showAlert(result?.error ?? '关闭标签失败', '关闭失败')
     })
   }
 }
@@ -766,7 +736,6 @@ let searchComposing = false
 const SEARCH_ITEM_SELECTOR = [
   '.dsh-session-row',
   '#tasks .task-row',
-  '#human-tabs .task-row',
   '#login-profiles .login-row',
   '#agent-access .agent-access-actions',
   '#agent-audit .agent-audit-row',
@@ -1031,9 +1000,7 @@ function renderTrail() {
 
 window.workbench.onTasks((tasks) => {
   renderTasks(tasks)
-  renderHumanTabs()
 })
-newHumanBtn.addEventListener('click', () => window.workbench.newHumanTab())
 window.workbench.onResult((result) => {
   latestResult = result
   renderResult()
@@ -1084,7 +1051,6 @@ window.workbench.onStatus((status) => {
 })
 
 renderTasks([])
-renderHumanTabs()
 renderResult()
 renderHumans()
 renderTrail()

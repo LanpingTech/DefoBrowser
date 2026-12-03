@@ -23,13 +23,55 @@
       color: var(--text);
       font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
     }
+    .shell { height: 100%; display: flex; flex-direction: column; }
+    .toprow {
+      flex: none; height: 48px; display: flex; align-items: center;
+      background: #ffffff; -webkit-app-region: drag;
+    }
+    .top-spacer { flex: 1; min-width: 0; }
+    .tabs-area {
+      flex: 0 0 var(--address-width); width: var(--address-width); min-width: 0;
+      height: 100%; display: flex; align-items: flex-end; gap: 3px;
+      padding-top: 8px; background: #eef2f7;
+      -webkit-app-region: no-drag; box-sizing: border-box;
+    }
+    .tabs {
+      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 30px); height: 32px;
+      display: flex; align-items: flex-end; gap: 2px;
+      overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+      -webkit-app-region: no-drag;
+    }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab {
+      flex: none; display: flex; align-items: center; gap: 5px;
+      height: 32px; min-width: 104px; max-width: 190px;
+      padding: 0 6px 0 10px; border: 1px solid transparent; border-bottom: 0;
+      border-radius: 8px 8px 0 0; background: #e3e9f2; color: #4b5563;
+      cursor: pointer; user-select: none;
+    }
+    .tab:hover { background: #dbe3ee; }
+    .tab.active { background: #fff; border-color: #dbe2ea; color: #111827; }
+    .tab-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
+    .tab-close {
+      flex: none; width: 16px; height: 16px; padding: 0; line-height: 1;
+      border: 0; border-radius: 4px; background: transparent; color: #6b7280;
+      font-size: 12px; cursor: pointer; -webkit-app-region: no-drag;
+    }
+    .tab-close:hover { background: #f0f2f5; color: #b33a3a; }
+    .new-tab {
+      flex: none; width: 26px; height: 26px; margin-bottom: 2px; padding: 0;
+      border: 0; border-radius: 6px; background: transparent; color: #4b5563;
+      font-size: 16px; line-height: 1; cursor: pointer; -webkit-app-region: no-drag;
+    }
+    .new-tab:hover { background: #dde5f0; }
     .bar {
-      height: 100%;
+      flex: none; height: 48px;
       display: flex;
       align-items: center;
       background: #ffffff;
       -webkit-app-region: drag;
     }
+    .bottom-left { flex: 0 0 var(--rail-width); width: var(--rail-width); height: 100%; }
     .left {
       width: var(--rail-width);
       min-width: var(--rail-width);
@@ -136,40 +178,50 @@
   </style>
 </head>
 <body>
-  <div class="bar">
-    <div class="left">
-      <div class="brand">
-        <img class="mark" src="./defo-mark.png" alt="">
-        <span class="name">Defo智能浏览器</span>
+  <div class="shell">
+    <div class="toprow">
+      <div class="left">
+        <div class="brand">
+          <img class="mark" src="./defo-mark.png" alt="">
+          <span class="name">Defo智能浏览器</span>
+        </div>
+        <div class="nav">
+          <button id="back" title="后退" aria-label="后退">‹</button>
+          <button id="forward" title="前进" aria-label="前进">›</button>
+          <button id="reload" title="刷新" aria-label="刷新">↻</button>
+        </div>
       </div>
-      <div class="nav">
-        <button id="back" title="后退" aria-label="后退">‹</button>
-        <button id="forward" title="前进" aria-label="前进">›</button>
-        <button id="reload" title="刷新" aria-label="刷新">↻</button>
+      <div class="tabs-area">
+        <div class="tabs" id="tabs" role="tablist"></div>
+        <button class="new-tab" id="new-tab" title="新建标签页" aria-label="新建标签页">＋</button>
+      </div>
+      <div class="top-spacer"></div>
+      <div class="win">
+        <button id="win-min" title="最小化" aria-label="最小化">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
+        <button id="win-max" title="最大化" aria-label="最大化">
+          <svg class="max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.6" y="0.6" width="8.8" height="8.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          <svg class="restore" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 2.6V0.6h6.8v6.8H7.4" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="0.6" y="2.6" width="6.8" height="6.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
+        <button id="win-close" title="关闭" aria-label="关闭">
+          <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.6 0.6l8.8 8.8M9.4 0.6L0.6 9.4" stroke="currentColor" stroke-width="1.2"/></svg>
+        </button>
       </div>
     </div>
-    <div class="address">
-      <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索，Ctrl+Enter 问 AI">
-      <button class="cite-btn" id="cite" title="把当前页选区或页面内容引用到右侧对话">引用</button>
-    </div>
-    <div class="sessionbar">
-      <span class="session-title muted" id="session-title">新会话</span>
-      <input class="session-title-input" id="session-title-input" hidden spellcheck="false" autocomplete="off">
-      <button class="session-more" id="session-more" title="会话操作" aria-label="会话操作" disabled>
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="13" cy="8" r="1.2" fill="currentColor"/></svg>
-      </button>
-    </div>
-    <div class="win">
-      <button id="win-min" title="最小化" aria-label="最小化">
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1.2"/></svg>
-      </button>
-      <button id="win-max" title="最大化" aria-label="最大化">
-        <svg class="max" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.6" y="0.6" width="8.8" height="8.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
-        <svg class="restore" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.6 2.6V0.6h6.8v6.8H7.4" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="0.6" y="2.6" width="6.8" height="6.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
-      </button>
-      <button id="win-close" title="关闭" aria-label="关闭">
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0.6 0.6l8.8 8.8M9.4 0.6L0.6 9.4" stroke="currentColor" stroke-width="1.2"/></svg>
-      </button>
+    <div class="bar">
+      <div class="bottom-left"></div>
+      <div class="address">
+        <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索，Ctrl+Enter 问 AI">
+        <button class="cite-btn" id="cite" title="把当前页选区或页面内容引用到右侧对话">引用</button>
+      </div>
+      <div class="sessionbar">
+        <span class="session-title muted" id="session-title">新会话</span>
+        <input class="session-title-input" id="session-title-input" hidden spellcheck="false" autocomplete="off">
+        <button class="session-more" id="session-more" title="会话操作" aria-label="会话操作" disabled>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.2" fill="currentColor"/><circle cx="8" cy="8" r="1.2" fill="currentColor"/><circle cx="13" cy="8" r="1.2" fill="currentColor"/></svg>
+        </button>
+      </div>
     </div>
   </div>
   <script src="./topbar.js"></script>

@@ -805,6 +805,12 @@ export class WorkbenchViewHost {
       .map(key => this.taskInfo(key))
   }
 
+  listHumanTabs() {
+    return [...this.taskStates.keys()]
+      .filter(key => (this.taskStates.get(key)?.kind ?? 'agent') === 'human')
+      .map(key => this.taskInfo(key))
+  }
+
   setTaskTodos(key, todos) {
     const state = this.ensureTask(key)
     state.todos = Array.isArray(todos) ? todos : []

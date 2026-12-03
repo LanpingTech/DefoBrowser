@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('topbar', {
   onMetrics: callback => listen('workbench:topbar-metrics', callback),
   onWindowState: callback => listen('workbench:window-state', callback),
   onSession: callback => listen('workbench:session-state', callback),
+  onTabs: callback => listen('workbench:topbar-tabs', callback),
   onRenameStart: callback => listen('workbench:session-rename-start', callback),
   navigate: url => ipcRenderer.invoke('workbench:address-navigate', url),
   askAi: value => ipcRenderer.invoke('workbench:ask-ai', value),
@@ -24,4 +25,7 @@ contextBridge.exposeInMainWorld('topbar', {
   close: () => ipcRenderer.send('workbench:window-close'),
   renameSession: (id, title) => ipcRenderer.invoke('workbench:rename-session', id, title),
   sessionMenu: (id, title) => ipcRenderer.send('workbench:session-menu', id, title),
+  switchTab: key => ipcRenderer.send('workbench:topbar-tab-switch', key),
+  newTab: () => ipcRenderer.send('workbench:topbar-tab-new'),
+  closeTab: key => ipcRenderer.send('workbench:topbar-tab-close', key),
 })

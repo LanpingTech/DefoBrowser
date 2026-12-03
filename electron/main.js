@@ -27,7 +27,7 @@ const MIN_RAIL_WIDTH = 300
 const MIN_RIGHT_WIDTH = 300
 const MIN_CENTER_WIDTH = 360
 const SPLITTER_WIDTH = 8
-const TOPBAR_HEIGHT = 48
+const TOPBAR_HEIGHT = 96
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const PROFILE = 'workbench'
 const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE)
@@ -181,6 +181,9 @@ function sendStatus(phase, text, detail = '') {
 function sendTasks(tasks) {
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:tasks', tasks)
+  }
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:topbar-tabs', (Array.isArray(tasks) ? tasks : []).filter(task => task.kind === 'human'))
   }
 }
 
@@ -1405,6 +1408,18 @@ async function createWindow() {
   ipcMain.on('workbench:switch-task', (event, key) => {
     if (event.sender !== railView.webContents) return
     if (typeof key === 'string') viewHost.setVisibleTask(key)
+  })
+  ipcMain.on('workbench:topbar-tab-switch', (event, key) => {
+    if (event.sender !== topbarView.webContents) return
+    if (typeof key === 'string') viewHost.setVisibleTask(key)
+  })
+  ipcMain.on('workbench:topbar-tab-new', (event) => {
+    if (event.sender !== topbarView.webContents) return
+    viewHost.createHumanTab({ forceNew: true })
+  })
+  ipcMain.on('workbench:topbar-tab-close', (event, key) => {
+    if (event.sender !== topbarView.webContents) return
+    if (typeof key === 'string') viewHost.closeHumanTask(key)
   })
   ipcMain.on('workbench:rail-devtools', (event) => {
     if (event.sender !== railView.webContents) return
