@@ -31,22 +31,22 @@
     .top-spacer { flex: 1; min-width: 0; }
     .tabs-area {
       flex: 0 0 var(--address-width); width: var(--address-width); min-width: 0;
-      height: 100%; display: flex; align-items: flex-end; gap: 3px;
-      padding-top: 8px; background: #ffffff;
+      height: 100%; display: flex; align-items: center; gap: 3px;
+      padding-top: 0; background: #ffffff;
       -webkit-app-region: no-drag; box-sizing: border-box;
     }
     .tabs {
-      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 30px); height: 32px;
-      display: flex; align-items: flex-end; gap: 2px;
+      flex: 0 1 auto; min-width: 0; max-width: calc(100% - 30px); height: 28px;
+      display: flex; align-items: center; gap: 2px;
       overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
       -webkit-app-region: no-drag;
     }
     .tabs::-webkit-scrollbar { display: none; }
     .tab {
       flex: none; display: flex; align-items: center; gap: 5px;
-      height: 32px; min-width: 104px; max-width: 190px;
-      padding: 0 6px 0 10px; border: 1px solid transparent; border-bottom: 0;
-      border-radius: 8px 8px 0 0; background: #e3e9f2; color: #4b5563;
+      height: 28px; min-width: 104px; max-width: 190px;
+      padding: 0 6px 0 10px; border: 1px solid transparent;
+      border-radius: 8px; background: #e3e9f2; color: #4b5563;
       cursor: pointer; user-select: none;
     }
     .tab:hover { background: #dbe3ee; }
@@ -59,7 +59,7 @@
     }
     .tab-close:hover { background: #f0f2f5; color: #b33a3a; }
     .new-tab {
-      flex: none; width: 26px; height: 26px; margin-bottom: 2px; padding: 0;
+      flex: none; width: 28px; height: 28px; margin-bottom: 0; padding: 0;
       border: 0; border-radius: 6px; background: transparent; color: #4b5563;
       font-size: 16px; line-height: 1; cursor: pointer; -webkit-app-region: no-drag;
     }
