@@ -59,6 +59,7 @@
       "electron/**/*",
       "platform/**/*",
       "adapters/**/*",
+      "skills/**/*",
       "patch/**/*",
       "assets/defo-icon.png",
       "assets/defo.ico",

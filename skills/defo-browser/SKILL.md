@@ -1,0 +1,70 @@
+---
+name: defo-browser
+description: Drive a running Defo Browser through its loopback agent bridge. Use for real web navigation, structured page snapshots, ref-based clicks, forms, extraction and multi-step business browsing. Each space is an isolated agent task; never touch the human user's own tabs.
+---
+
+# Defo Browser
+
+Use `defo-agent.mjs` to operate the Defo browser that is already running on this machine.
+The agent bridge is local-only and authenticated with a short-lived token stored in the
+Defo user-data directory.
+
+## Space rules
+
+- Give every user goal one `--space` name, for example `采购比价`.
+- Reuse the same space across commands for that goal.
+- A space is isolated from the human's "我的浏览" tabs and from other agents' spaces.
+- Do not switch to or operate the human's tabs. If the page needs a human login or
+  CAPTCHA, ask the user to complete it in the Defo window, then re-snapshot.
+- Close the task from the Defo UI when the goal is finished.
+
+## Workflow
+
+Start with a real navigation, then read the snapshot:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs open "https://example.com" --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs snapshot --space "采购比价"
+```
+
+The snapshot returns `snapshotId` and numbered element refs. Prefer refs:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs click-ref "<snapshotId>" 12 --space "采购比价"
+```
+
+Re-snapshot after navigation or DOM changes. If a ref is stale, do not guess another
+number; take a fresh snapshot.
+
+Forms, text, and extraction:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs fill '[{"selector":"input[name=q]","value":"咖啡杯"}]' --submit --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs content --format markdown --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs execute "return document.title" --space "采购比价"
+```
+
+Page JavaScript is executed in the page, not in the operating system. There is no
+filesystem or shell access through this skill.
+
+## Commands
+
+- `open <url>` — navigate, then return a snapshot
+- `snapshot [--query text] [--limit n]`
+- `click-ref <snapshotId> <ref>`
+- `click [--selector css] [--text text] [--x n] [--y n]`
+- `fill <json-array> [--submit]`
+- `content [--format markdown] [--selector css]`
+- `execute <script>`
+- `tabs`
+- `tasks`
+- `call <tool> <json>` — raw bridge call
+
+All commands print JSON. Pass `--endpoint <file>` when the endpoint file is not in
+the default Defo user-data location.
+
+## Setup check
+
+If the command reports that Defo is not running, ask the user to open the Defo app
+first. Do not start a second browser instance and do not use Playwright or
+Selenium against the same task.

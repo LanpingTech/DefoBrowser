@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WorkbenchViewHost } from './view-host.js'
 import { startBridge } from './bridge-server.js'
+import { startAgentServer } from './agent-server.js'
 import { writeCsv, writeXlsx } from './export.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -53,6 +54,7 @@ let topbarView
 let browserBounds = { x: RAIL_WIDTH, y: TOPBAR_HEIGHT, width: 800, height: 720 }
 let viewHost
 let bridge
+let agentServer
 let dshChild
 let dshRetryCount = 0
 let dshStderrTail = ''
@@ -1332,6 +1334,16 @@ async function createWindow() {
   })
   log(`bridge listening at ${bridge.url}`)
 
+  try {
+    agentServer = await startAgentServer({
+      viewHost,
+      endpointFile: process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json'),
+      log,
+    })
+  } catch (error) {
+    log(`agent bridge failed: ${String(error)}`)
+  }
+
   void startDsh(bridge.url, token)
 }
 
@@ -1340,6 +1352,7 @@ async function shutdown(code) {
   shuttingDown = true
   try { clearInterval(dshSessionsTimer) } catch {}
   try { dshChild?.kill() } catch {}
+  try { await agentServer?.close() } catch {}
   try { await bridge?.close() } catch {}
   try { logStream?.end() } catch {}
   app.exit(code)

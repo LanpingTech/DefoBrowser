@@ -38,6 +38,19 @@
 2. 在中间地址栏直接打开网页；或把任务交给右侧 Agent。
 3. 需要多步骤操作、提取和导出时，让 Agent 使用浏览器工具执行。
 
+## 外部 Agent 接入（实验）
+
+Defo 启动后会在用户数据目录写入 `agent-endpoint.json`（也可用 `DEFO_AGENT_ENDPOINT` 覆盖路径）。外部 Agent 通过本机 loopback token 连接，不需要打开远程端口。
+
+仓库内置了可移植的 Skill 和 CLI：
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs open "https://example.com" --space "research"
+node skills/defo-browser/scripts/defo-agent.mjs snapshot --space "research"
+```
+
+每个 `--space` 对应一个隔离的 Agent 任务视图，默认不接触“我的浏览”标签页。完整用法见 [`skills/defo-browser/SKILL.md`](skills/defo-browser/SKILL.md)。
+
 ## 开发
 
 环境：Node.js 24、Windows。
@@ -107,6 +120,7 @@ flowchart LR
 - `electron/`：BaseWindow、顶栏、左栏、分栏、模型设置、更新与安装包资源。
 - `platform/`：工具注册、站点适配器注册表、浏览器视图宿主桥。
 - `adapters/`：各业务站点的匹配、会话检查、提取和工具实现。
+- `skills/`：可移植的 Agent Skill 与外部 `defo-agent` CLI。
 - `patch/`：dsh profile 的补丁层。
 - `scripts/`：初始化、测试、截图、CDP 辅助与打包资源脚本。
 - `research/`：前期调研资料。
