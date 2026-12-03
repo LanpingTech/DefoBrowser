@@ -51,6 +51,8 @@ const TOPBAR_PRELOAD = join(ROOT, 'electron', 'topbar-preload.cjs')
 const APP_ICON = join(ROOT, 'assets', 'defo.ico')
 const SPLITTER_HTML = join(ROOT, 'electron', 'splitter.html')
 const SPLITTER_PRELOAD = join(ROOT, 'electron', 'splitter-preload.cjs')
+const CONFIRM_HTML = join(ROOT, 'electron', 'confirm.html')
+const CONFIRM_PRELOAD = join(ROOT, 'electron', 'confirm-preload.cjs')
 const LAYOUT_FILE = join(app.getPath('userData'), 'layout.json')
 const MODEL_SETTINGS_HTML = join(ROOT, 'electron', 'model-settings.html')
 const MODEL_SETTINGS_PRELOAD = join(ROOT, 'electron', 'model-settings-preload.cjs')
@@ -160,6 +162,9 @@ let splitterRightView
 let splitterDrag
 let currentSession = { id: '', title: '' }
 let dshSessionsSnapshot = { sessions: [], currentId: '', current: '' }
+let confirmView
+let confirmReady
+let confirmPending
 let sessionTitleOverride = null
 let railWidth = RAIL_WIDTH
 let rightWidth = RIGHT_WIDTH
@@ -304,6 +309,32 @@ function raiseSplitters() {
   }
 }
 
+async function showRightConfirm({ title, message, detail = '', okText = '确定', cancelText = '取消', danger = false }) {
+  if (!win || win.isDestroyed() || !confirmView || confirmView.webContents.isDestroyed()) return false
+  const ready = await confirmReady
+  if (!ready) return false
+  if (confirmPending) {
+    const previous = confirmPending
+    confirmPending = null
+    previous.resolve(false)
+  }
+  const id = randomUUID()
+  return await new Promise((resolve) => {
+    confirmPending = { id, resolve }
+    const [width, height] = win.getContentSize()
+    confirmView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: Math.max(0, height - TOPBAR_HEIGHT) })
+    try { win.contentView.removeChildView(confirmView) } catch {}
+    try { win.contentView.addChildView(confirmView) } catch {}
+    confirmView.setVisible(true)
+    confirmView.webContents.send('workbench:right-confirm-show', { id, title, message, detail, okText, cancelText, danger })
+    confirmView.webContents.focus()
+  })
+}
+
+async function showRightAlert(title, message) {
+  await showRightConfirm({ title, message, okText: '知道了', cancelText: '', danger: false })
+}
+
 function layout() {
   if (!win || win.isDestroyed()) return
   const [width, height] = win.getContentSize()
@@ -313,6 +344,9 @@ function layout() {
   topbarView.setBounds({ x: 0, y: 0, width, height: TOPBAR_HEIGHT })
   railView.setBounds({ x: 0, y: RAIL_TOP, width: railWidth, height: railHeight })
   rightView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: bodyHeight })
+  if (confirmView && !confirmView.webContents.isDestroyed()) {
+    confirmView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: bodyHeight })
+  }
   if (splitterLeftView && !splitterLeftView.webContents.isDestroyed()) {
     splitterLeftView.setBounds({ x: railWidth - SPLITTER_WIDTH / 2, y: TOPBAR_HEIGHT, width: SPLITTER_WIDTH, height: bodyHeight })
   }
@@ -564,6 +598,29 @@ async function archiveDshSession(id) {
   }
 }
 
+async function deleteDshSessionWithConfirm(id, title) {
+  if (typeof id !== 'string' || id === '') return { ok: false, error: '无效的会话' }
+  if (id === currentSession.id) {
+    await showRightAlert('无法删除', '当前正在使用的会话不能删除，请先切换到其他会话。')
+    return { ok: false, error: '当前会话不能删除' }
+  }
+  const accepted = await showRightConfirm({
+    title: '删除会话',
+    message: `删除会话「${title || '新会话'}」？`,
+    detail: '删除后会从列表中移除。',
+    okText: '删除',
+    danger: true,
+  })
+  if (!accepted) return { ok: false, canceled: true }
+  if (id === currentSession.id) {
+    await showRightAlert('无法删除', '当前正在使用的会话不能删除，请先切换到其他会话。')
+    return { ok: false, error: '当前会话不能删除' }
+  }
+  const result = await archiveDshSession(id)
+  if (!result?.ok) await showRightAlert('删除失败', result?.error ?? '删除失败')
+  return result
+}
+
 async function renameDshSession(id, title) {
   if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
   const name = String(title ?? '').trim()
@@ -589,7 +646,7 @@ function showSessionMenu(id, title) {
     { label: '重命名', click: () => topbarView?.webContents.send('workbench:session-rename-start') },
     { label: '复制会话 ID', click: () => clipboard.writeText(id) },
     { type: 'separator' },
-    { label: '删除会话', click: () => railView?.webContents.send('workbench:confirm-delete-session', { id, title }) },
+    { label: '删除会话', click: () => { void deleteDshSessionWithConfirm(id, title) } },
   ])
   menu.popup()
 }
@@ -1386,6 +1443,31 @@ async function createWindow() {
   try { win.contentView.removeChildView(splitterRightView) } catch {}
   try { win.contentView.addChildView(splitterRightView) } catch {}
 
+  confirmView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: CONFIRM_PRELOAD,
+    },
+  })
+  confirmView.setBackgroundColor('#f5f7fa')
+  win.contentView.addChildView(confirmView)
+  confirmView.setVisible(false)
+  confirmReady = confirmView.webContents.loadFile(CONFIRM_HTML).then(() => true).catch((error) => {
+    log(`confirm view load failed: ${String(error)}`)
+    return false
+  })
+  ipcMain.on('workbench:right-confirm-reply', (event, id, accepted) => {
+    if (!confirmView || event.sender !== confirmView.webContents) return
+    if (!confirmPending || confirmPending.id !== id) return
+    const { resolve } = confirmPending
+    confirmPending = null
+    try { confirmView.setVisible(false) } catch {}
+    topbarView?.webContents.focus()
+    resolve(accepted === true)
+  })
+
   viewHost = new WorkbenchViewHost({
     window: win,
     getCenterBounds: () => browserBounds,
@@ -1576,10 +1658,7 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:topbar-session-delete', (event, id, title) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
-    if (typeof id !== 'string' || id === '') return { ok: false, error: '无效的会话' }
-    if (id === currentSession.id) return { ok: false, error: '当前会话不能删除' }
-    railView?.webContents.send('workbench:confirm-delete-session', { id, title: String(title ?? '') })
-    return { ok: true }
+    return deleteDshSessionWithConfirm(id, title)
   })
   const splitterSideOf = (sender) => {
     if (splitterLeftView && sender === splitterLeftView.webContents) return 'left'

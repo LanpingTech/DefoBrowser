@@ -18,7 +18,7 @@ contextBridge.exposeInMainWorld('workbench', {
   newDshSession: () => ipcRenderer.invoke('workbench:new-dsh-session'),
   switchDshSession: (id, title) => ipcRenderer.invoke('workbench:switch-dsh-session', id, title),
   archiveDshSession: id => ipcRenderer.invoke('workbench:archive-dsh-session', id),
-  onConfirmDeleteSession: callback => listen('workbench:confirm-delete-session', callback),
+  
   dshMenu: text => ipcRenderer.invoke('workbench:dsh-menu', text),
   dshMore: action => ipcRenderer.invoke('workbench:dsh-more', action),
   openModelSettings: () => ipcRenderer.invoke('workbench:model-settings'),

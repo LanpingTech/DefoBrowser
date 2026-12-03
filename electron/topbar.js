@@ -91,7 +91,7 @@ function renderSessions(data) {
     const active = id ? id === currentId : title === currentTitle
     return `<div class="tab${active ? ' active' : ''}" role="tab" tabindex="0" data-session-id="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="${escapeHtml(title)}">
       <span class="tab-title">${escapeHtml(title)}</span>
-      ${id && !active ? `<button class="tab-close" data-session-delete="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
+      ${id ? `<button class="tab-close" data-session-delete="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
     </div>`
   }).join('')
   for (const element of sessionTabsEl.querySelectorAll('.tab')) {

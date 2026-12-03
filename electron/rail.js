@@ -973,12 +973,6 @@ window.workbench.onHumanResolved(({ id }) => {
   humans.delete(id)
   renderHumans()
 })
-window.workbench.onConfirmDeleteSession(async ({ id, title } = {}) => {
-  if (!id) return
-  if (!(await showConfirm(`删除会话「${title || '新会话'}」？删除后会从列表中移除。`, { title: '删除会话', okText: '删除', danger: true }))) return
-  const result = await window.workbench.archiveDshSession(id)
-  if (!result?.ok) await showAlert(result?.error ?? '删除失败', '删除失败')
-})
 document.getElementById('clear-trail')?.addEventListener('click', () => {
   trailEntries = []
   renderTrail()
