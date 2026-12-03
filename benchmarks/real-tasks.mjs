@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,7 +30,7 @@ function loadEndpoint() {
     if (!existsSync(file)) continue
     try {
       const value = JSON.parse(readFileSync(file, 'utf8'))
-      if (value?.url && value?.token) return value
+      if (value?.url && value?.token) return { file, ...value }
     } catch {}
   }
   throw new Error('agent endpoint not found; start Defo first or pass --endpoint')
@@ -68,6 +68,27 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const fixture = `http://127.0.0.1:${server.address().port}/`
 const endpoint = loadEndpoint()
+const policyFile = endpoint.file ? join(dirname(endpoint.file), 'agent-approvals.json') : ''
+const fixtureHost = new URL(fixture).hostname
+let policyBackup = null
+let policyPatched = false
+if (policyFile) {
+  try { policyBackup = readFileSync(policyFile) } catch {}
+  try {
+    const policy = policyBackup
+      ? JSON.parse(policyBackup.toString('utf8'))
+      : {
+        version: 2,
+        defaults: { read: 'allow', navigate: 'allow', interact: 'allow', execute: 'allow', download: 'ask', upload: 'ask' },
+        sites: {},
+      }
+    policy.version = 2
+    policy.sites = policy.sites && typeof policy.sites === 'object' ? policy.sites : {}
+    policy.sites[fixtureHost] = { ...(policy.sites[fixtureHost] ?? {}), download: 'allow', upload: 'allow' }
+    writeFileSync(policyFile, `${JSON.stringify(policy, null, 2)}\n`)
+    policyPatched = true
+  } catch {}
+}
 const space = `real-bench-${Date.now()}`
 const call = async (tool, args = {}) => {
   const res = await fetch(`${endpoint.url}/call`, {
@@ -102,6 +123,16 @@ const tasks = [
       { tool: 'browser_assert', args: { selector: '#hover-out', text: '已悬停' } },
       { tool: 'browser_double_click', args: { selector: '#dbl' } },
       { tool: 'browser_assert', args: { selector: '#dbl-out', text: '已双击' } },
+    ],
+  },
+  {
+    name: '角色定位与自然语言断言',
+    steps: [
+      { tool: 'browser_open', args: { url: fixture } },
+      { tool: 'browser_click', args: { role: 'button', name: '筛选' } },
+      { tool: 'browser_ai_query', args: { question: '标题是什么' }, check: 'aiTitle' },
+      { tool: 'browser_ai_assert', args: { statement: '页面包含 订单工作台', timeoutMs: 1500 }, check: 'aiAssert' },
+      { tool: 'browser_checkpoint', args: { action: 'get' }, check: 'checkpoint' },
     ],
   },
   {
@@ -186,6 +217,19 @@ for (const task of tasks) {
         checkValues.dialog = value.dialog ?? null
         if (!value.dialog) throw new Error('dialog not captured')
       }
+      if (step.check === 'aiTitle') {
+        checkValues.aiTitle = value.answer
+        if (!String(value.answer ?? '').includes('Defo Real Benchmark')) throw new Error(`ai title mismatch: ${value.answer}`)
+      }
+      if (step.check === 'aiAssert') {
+        checkValues.aiAssert = value.passed
+        if (value.passed !== true) throw new Error(`ai assert failed: ${JSON.stringify(value)}`)
+      }
+      if (step.check === 'checkpoint') {
+        const history = Array.isArray(value.checkpoint?.history) ? value.checkpoint.history : []
+        checkValues.checkpoint = history.length
+        if (!history.some(item => item.tool === 'browser_open')) throw new Error('checkpoint history missing browser_open')
+      }
     }
   } catch (err) {
     ok = false
@@ -206,6 +250,12 @@ for (const task of tasks) {
 }
 
 server.close()
+if (policyFile && policyPatched) {
+  try {
+    if (policyBackup) writeFileSync(policyFile, policyBackup)
+    else unlinkSync(policyFile)
+  } catch {}
+}
 console.log('')
 console.log('任务'.padEnd(24), '结果'.padStart(4), '耗时(ms)'.padStart(10), '备注')
 for (const item of results) {
