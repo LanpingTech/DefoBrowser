@@ -113,6 +113,12 @@ class AgentViewHost {
       async label(value) {
         host.viewHost.setLabel(id, value)
       },
+      async snapshotFrames() {
+        return host.viewHost.snapshotFrames(id)
+      },
+      async clickFrame(frameToken, selector) {
+        return host.viewHost.clickFrame(id, frameToken, selector)
+      },
       async focusWindow() {
         host.viewHost.focus(id)
       },

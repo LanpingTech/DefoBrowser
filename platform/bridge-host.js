@@ -87,6 +87,14 @@ export class ShellViewHost {
         await ready
         return host.request('/view/capture', { id })
       },
+      async snapshotFrames() {
+        await ready
+        return host.request('/view/frames', { id })
+      },
+      async clickFrame(frameToken, selector) {
+        await ready
+        return host.request('/view/frame-click', { id, frameToken, selector })
+      },
     }
     this.handles.set(id, { handle, ready })
     return handle

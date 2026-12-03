@@ -458,6 +458,83 @@ export class WorkbenchViewHost {
     return await debuggerApi.sendCommand(method, params)
   }
 
+  async snapshotFrames(id) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const mainFrame = record.view.webContents.mainFrame
+    let mainOrigin = ''
+    try { mainOrigin = new URL(record.view.webContents.getURL()).origin } catch {}
+    const frames = []
+    const script = `(() => {
+      const selectorOf = (el) => {
+        if (el.id) return '#' + CSS.escape(el.id)
+        if (el.name) return '[name=' + JSON.stringify(el.name) + ']'
+        const parts = []
+        let node = el
+        while (node && node.nodeType === Node.ELEMENT_NODE) {
+          let part = node.tagName.toLowerCase()
+          const parent = node.parentElement
+          if (parent) {
+            const siblings = [...parent.children].filter(child => child.tagName === node.tagName)
+            if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')'
+          }
+          parts.unshift(part)
+          if (node === document.body) break
+          node = parent
+        }
+        return parts.join(' > ')
+      }
+      const kindOf = (el) => el.tagName === 'INPUT'
+        ? (el.type === 'checkbox' ? 'checkbox' : (el.type === 'submit' || el.type === 'button' ? 'button' : 'text'))
+        : (el.tagName === 'TEXTAREA' ? 'textarea' : (el.tagName === 'SELECT' ? 'select' : (el.tagName === 'BUTTON' ? 'button' : (el.tagName === 'A' ? 'link' : 'other'))))
+      return [...document.querySelectorAll('input,textarea,select,button,a[href],[role="button"],[role="link"],[contenteditable="true"]')]
+        .filter(el => {
+          const rect = el.getBoundingClientRect()
+          const style = getComputedStyle(el)
+          return rect.width >= 4 && rect.height >= 4 && style.visibility !== 'hidden' && style.display !== 'none'
+        })
+        .slice(0, 40)
+        .map(el => ({
+          kind: kindOf(el),
+          label: (el.getAttribute('aria-label') || el.placeholder || el.textContent || el.value || el.name || el.id || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
+          selector: selectorOf(el),
+          loc: selectorOf(el),
+        }))
+        .filter(el => el.label)
+    })()`
+    for (const frame of mainFrame.framesInSubtree) {
+      if (frame === mainFrame || frame.detached) continue
+      let url = ''
+      try { url = frame.url } catch {}
+      let frameOrigin = ''
+      try { frameOrigin = new URL(url).origin } catch {}
+      if (mainOrigin !== '' && frameOrigin === mainOrigin) continue
+      try {
+        const elements = await frame.executeJavaScript(script, true)
+        if (Array.isArray(elements) && elements.length > 0) {
+          frames.push({ token: frame.frameToken, url, elements })
+        }
+      } catch {}
+    }
+    return { frames }
+  }
+
+  async clickFrame(id, frameToken, selector) {
+    const record = this.views.get(id)
+    if (!record) throw new Error(`view ${id} does not exist`)
+    const frame = record.view.webContents.mainFrame.framesInSubtree.find(item =>
+      item.frameToken === frameToken && !item.detached)
+    if (!frame) throw new Error('frame not found or detached')
+    const result = await frame.executeJavaScript(`(() => {
+      const element = document.querySelector(${JSON.stringify(String(selector ?? ''))});
+      if (!element) return { ok: false, error: 'element not found' };
+      element.click();
+      return { ok: true };
+    })()`, true)
+    if (!result?.ok) throw new Error(result?.error || 'frame click failed')
+    return result
+  }
+
   async capture(id) {
     const record = this.views.get(id)
     if (!record) throw new Error(`view ${id} does not exist`)
