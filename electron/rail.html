@@ -413,6 +413,17 @@
       </div>
     </div>
   </div>
+  <div class="modal-backdrop" id="approval-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="approval-title">
+      <div class="modal-title" id="approval-title">允许外部智能体操作？</div>
+      <div class="modal-message" id="approval-message"></div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="approval-deny">拒绝</button>
+        <button class="modal-btn" id="approval-once">允许一次</button>
+        <button class="modal-btn primary" id="approval-always">始终允许</button>
+      </div>
+    </div>
+  </div>
   <div class="rail-bottom">
     <div class="status"><span class="dot" id="dot"></span><span id="status-text">正在启动…</span></div>
     <div class="settings-wrap">

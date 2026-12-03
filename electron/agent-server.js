@@ -338,10 +338,56 @@ async function selectOption(state, input) {
   return result.value
 }
 
-async function callTool(state, viewHost, { space, tool, args }) {
+function needsApproval(tool, args) {
+  if (tool === 'browser_upload_file' || tool === 'browser_download') return true
+  if (tool === 'browser_batch') {
+    const steps = Array.isArray(args?.steps) ? args.steps : []
+    return steps.some(step => needsApproval(step?.tool, step?.args))
+  }
+  return false
+}
+
+function approvalSummary(tool, args) {
+  if (tool === 'browser_upload_file') return `上传文件：${basename(String(args?.filePath ?? 'file'))}`
+  if (tool === 'browser_download') {
+    try { return `下载文件：${new URL(String(args?.url ?? '')).hostname}` } catch { return '下载文件' }
+  }
+  if (tool === 'browser_batch') {
+    const steps = Array.isArray(args?.steps) ? args.steps : []
+    const kinds = [...new Set(steps.filter(step => needsApproval(step?.tool, step?.args)).map(step => approvalSummary(step.tool, step.args)))]
+    return `批量操作：${kinds.join('；')}`
+  }
+  return String(tool)
+}
+
+async function approvalSite(state, tool, args) {
+  if (tool === 'browser_download') {
+    try { return new URL(String(args?.url ?? '')).hostname } catch {}
+  }
+  try {
+    const tabs = await state.provider.listTabs(state.session)
+    const active = tabs.find(tab => tab.active) ?? tabs[0]
+    return new URL(String(active?.url ?? '')).hostname
+  } catch {
+    return ''
+  }
+}
+
+async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   if (typeof tool !== 'string' || tool === '') throw new Error('tool is required')
   const { provider, session } = state
   const input = args && typeof args === 'object' ? args : {}
+
+  if (options.skipApproval !== true && needsApproval(tool, input) && typeof state.onApproval === 'function') {
+    const site = await approvalSite(state, tool, input)
+    const allowed = await state.onApproval({
+      site,
+      tool,
+      space: state.label,
+      summary: approvalSummary(tool, input),
+    })
+    if (allowed !== true) throw new Error('用户拒绝了该操作')
+  }
 
   switch (tool) {
     case 'browser_open': {
@@ -518,7 +564,7 @@ async function callTool(state, viewHost, { space, tool, args }) {
             space,
             tool: step.tool,
             args: step.args,
-          })
+          }, { skipApproval: true })
           results.push({ ok: true, value })
         } catch (error) {
           results.push({ ok: false, ...toolError(error) })
@@ -532,7 +578,7 @@ async function callTool(state, viewHost, { space, tool, args }) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, fileRoots }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, fileRoots }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -573,6 +619,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, f
       session,
       artifactDir,
       roots,
+      onApproval,
       inFlight: 0,
       lastUsedAt: Date.now(),
       lastSnapshot: undefined,

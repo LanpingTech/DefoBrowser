@@ -33,6 +33,7 @@ const LOG_DIR = join(ROOT, 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
 const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
+const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
@@ -63,6 +64,56 @@ let viewHost
 let bridge
 let agentServer
 const agentAudit = []
+const agentApprovals = new Map()
+
+function loadAgentApprovalSites() {
+  try {
+    const value = JSON.parse(readFileSync(AGENT_APPROVALS_FILE, 'utf8'))
+    return value && typeof value.sites === 'object' && value.sites !== null ? value.sites : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveAgentApprovalSites(sites) {
+  try {
+    mkdirSync(dirname(AGENT_APPROVALS_FILE), { recursive: true })
+    writeFileSync(AGENT_APPROVALS_FILE, `${JSON.stringify({ version: 1, sites }, null, 2)}\n`)
+  } catch {}
+}
+
+function requestAgentApproval(info) {
+  const site = String(info?.site ?? '').trim().toLowerCase()
+  const sites = loadAgentApprovalSites()
+  if (site && sites[site] === 'allow') return Promise.resolve(true)
+  if (!railView || railView.webContents.isDestroyed()) return Promise.resolve(false)
+  const id = randomUUID()
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      agentApprovals.delete(id)
+      resolve(false)
+    }, 120_000)
+    agentApprovals.set(id, {
+      site,
+      resolve: (allow, always) => {
+        clearTimeout(timer)
+        if (allow && always && site) {
+          const next = loadAgentApprovalSites()
+          next[site] = 'allow'
+          saveAgentApprovalSites(next)
+        }
+        resolve(allow)
+      },
+    })
+    railView.webContents.send('workbench:agent-approval', {
+      id,
+      site: site || '未知站点',
+      tool: String(info?.tool ?? ''),
+      space: String(info?.space ?? ''),
+      summary: String(info?.summary ?? ''),
+    })
+  })
+}
 let dshChild
 let dshRetryCount = 0
 let dshStderrTail = ''
@@ -306,6 +357,7 @@ async function startAgentAccess() {
         app.getPath('temp'),
       ],
     },
+    onApproval: requestAgentApproval,
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
@@ -1440,6 +1492,13 @@ async function createWindow() {
     const command = `node "${join(state.skillPath, 'scripts', 'defo-mcp.mjs')}"`
     clipboard.writeText(command)
     return { ok: true, command }
+  })
+  ipcMain.on('workbench:agent-approval-response', (event, id, response) => {
+    if (event.sender !== railView.webContents) return
+    const pending = agentApprovals.get(String(id ?? ''))
+    if (!pending) return
+    agentApprovals.delete(String(id))
+    pending.resolve(response?.allow === true, response?.always === true)
   })
   ipcMain.handle('workbench:login-add', (event, payload) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

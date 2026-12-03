@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('workbench', {
   toggleAgentAccess: () => ipcRenderer.invoke('workbench:agent-toggle'),
   installAgentSkill: () => ipcRenderer.invoke('workbench:agent-install-skill'),
   copyAgentMcp: () => ipcRenderer.invoke('workbench:agent-copy-mcp'),
+  onAgentApproval: callback => listen('workbench:agent-approval', callback),
+  respondAgentApproval: (id, response) => ipcRenderer.send('workbench:agent-approval-response', id, response),
   dismissTask: key => ipcRenderer.invoke('workbench:dismiss-task', key),
   switchTaskTab: (key, viewId) => ipcRenderer.invoke('workbench:switch-task-tab', key, viewId),
   promoteTask: key => ipcRenderer.invoke('workbench:promote-task', key),

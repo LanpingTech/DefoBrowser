@@ -19,6 +19,11 @@ const loginFormSave = document.getElementById('login-form-save')
 const loginFormCancel = document.getElementById('login-form-cancel')
 const loginImportChrome = document.getElementById('login-import-chrome')
 const loginImportAll = document.getElementById('login-import-all')
+const approvalModal = document.getElementById('approval-modal')
+const approvalMessage = document.getElementById('approval-message')
+const approvalDeny = document.getElementById('approval-deny')
+const approvalOnce = document.getElementById('approval-once')
+const approvalAlways = document.getElementById('approval-always')
 const agentAccessStatus = document.getElementById('agent-access-status')
 const agentAccessToggle = document.getElementById('agent-access-toggle')
 const agentInstallSkill = document.getElementById('agent-install-skill')
@@ -474,6 +479,43 @@ loginFormSave?.addEventListener('click', async () => {
   closeLoginEditor()
   renderLoginProfiles()
 })
+
+let pendingApprovalId = ''
+
+function closeApproval(allow, always = false) {
+  if (!pendingApprovalId) return
+  const id = pendingApprovalId
+  pendingApprovalId = ''
+  approvalModal.hidden = true
+  window.workbench.respondAgentApproval(id, { allow, always })
+}
+
+function showAgentApproval(request) {
+  if (!request?.id) return
+  if (pendingApprovalId) {
+    window.workbench.respondAgentApproval(request.id, { allow: false, always: false })
+    return
+  }
+  pendingApprovalId = request.id
+  approvalMessage.textContent = `站点：${request.site || '未知站点'}\n操作：${request.summary || request.tool || '网页操作'}\n空间：${request.space || '默认'}`
+  approvalModal.hidden = false
+  approvalOnce.focus()
+}
+
+approvalDeny?.addEventListener('click', () => closeApproval(false))
+approvalOnce?.addEventListener('click', () => closeApproval(true, false))
+approvalAlways?.addEventListener('click', () => closeApproval(true, true))
+approvalModal?.addEventListener('click', (event) => {
+  if (event.target === approvalModal) closeApproval(false)
+})
+document.addEventListener('keydown', (event) => {
+  if (!approvalModal || approvalModal.hidden) return
+  if (event.key === 'Escape') {
+    event.stopPropagation()
+    closeApproval(false)
+  }
+}, true)
+window.workbench.onAgentApproval(showAgentApproval)
 
 let agentAccess = { enabled: false, audit: [] }
 
