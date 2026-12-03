@@ -68,6 +68,10 @@ Desktop, or the temp directory; downloads and screenshots may write only under
 `Downloads/Defo Browser`. Page JavaScript is executed in the page, not in the operating
 system; the bridge does not expose a shell.
 
+Before a write or submit, pass `--request-id` with a stable id. Repeating the same id in
+the same space returns the original receipt instead of running the action again, so a
+lost response does not create a duplicate submission.
+
 ## Commands
 
 - `open <url>` — navigate, then return a snapshot

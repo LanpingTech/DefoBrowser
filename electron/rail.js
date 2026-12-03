@@ -18,6 +18,7 @@ const loginFormUrl = document.getElementById('login-form-url')
 const loginFormSave = document.getElementById('login-form-save')
 const loginFormCancel = document.getElementById('login-form-cancel')
 const loginImportChrome = document.getElementById('login-import-chrome')
+const loginImportAll = document.getElementById('login-import-all')
 const agentAccessStatus = document.getElementById('agent-access-status')
 const agentAccessToggle = document.getElementById('agent-access-toggle')
 const agentInstallSkill = document.getElementById('agent-install-skill')
@@ -162,6 +163,17 @@ function timeOf(iso) {
   return date.toLocaleTimeString('zh-CN', { hour12: false })
 }
 
+function tabLabel(tab) {
+  if (tab.url) {
+    try {
+      const url = new URL(tab.url)
+      const path = `${url.pathname}${url.search}`.replace(/\/$/, '').slice(0, 28)
+      return `${url.hostname}${path}`
+    } catch {}
+  }
+  return tab.label || '页面'
+}
+
 function renderTasks(tasks) {
   currentTasks = Array.isArray(tasks) ? tasks : []
   const agentTasks = currentTasks.filter(task => task.kind !== 'human')
@@ -179,6 +191,15 @@ function renderTasks(tasks) {
     const control = task.control === 'human'
       ? '<span class="task-flags"><span class="badge human">人工接管</span></span>'
       : ''
+    const tabs = Array.isArray(task.tabsInfo) ? task.tabsInfo : []
+    const shownTabs = tabs.slice(0, 3)
+    const tabsHtml = shownTabs.length > 0
+      ? `<div class="task-tabs">${shownTabs.map(tab => `<button class="task-tab${tab.active ? ' active' : ''}" data-tab-key="${escapeHtml(task.key)}" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(tab.url || tabLabel(tab))}">${escapeHtml(tabLabel(tab))}</button>`).join('')}${tabs.length > shownTabs.length ? `<span class="task-tab-more">+${tabs.length - shownTabs.length}</span>` : ''}</div>`
+      : ''
+    const actions = `<div class="task-actions">
+      <button data-task-promote="${escapeHtml(task.key)}" title="把当前页面保留为我的浏览标签">保留页</button>
+      <button data-task-stop="${escapeHtml(task.key)}" title="停止当前页面的加载">停止</button>
+    </div>`
     return `<div class="task-row">
       <button class="task${task.active ? ' active' : ''}" data-key="${escapeHtml(task.key)}">
         <span class="task-head">
@@ -188,11 +209,35 @@ function renderTasks(tasks) {
         <span class="meta">${escapeHtml(meta)}</span>
         ${control}
       </button>
+      ${tabsHtml}
+      ${actions}
       <button class="task-close" data-close-task="${escapeHtml(task.key)}" title="移除任务">×</button>
     </div>`
   }).join('')
   for (const button of tasksEl.querySelectorAll('.task')) {
     button.addEventListener('click', () => window.workbench.switchTask(button.dataset.key))
+  }
+  for (const button of tasksEl.querySelectorAll('[data-tab-id]')) {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation()
+      window.workbench.switchTaskTab(button.dataset.tabKey, button.dataset.tabId)
+    })
+  }
+  for (const button of tasksEl.querySelectorAll('[data-task-promote]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      button.disabled = true
+      const result = await window.workbench.promoteTask(button.dataset.taskPromote)
+      button.disabled = false
+      if (!result?.ok) await showAlert(result?.error ?? '保留页面失败', '保留页')
+    })
+  }
+  for (const button of tasksEl.querySelectorAll('[data-task-stop]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const result = await window.workbench.stopTask(button.dataset.taskStop)
+      if (!result?.ok) await showAlert(result?.error ?? '停止失败', '停止')
+    })
   }
   for (const button of tasksEl.querySelectorAll('[data-close-task]')) {
     button.addEventListener('click', async (event) => {
@@ -398,6 +443,18 @@ loginImportChrome?.addEventListener('click', async () => {
     return
   }
   await showAlert(`已导入 ${result.imported} 个 Cookie${result.skipped ? `，跳过 ${result.skipped} 个` : ''}`, '导入 Chrome')
+})
+
+loginImportAll?.addEventListener('click', async () => {
+  if (!(await showConfirm('请先完全关闭 Chrome。将把 Chrome 全部站点的 Cookie 导入当前浏览分区，「我的浏览」和 Agent 任务会共用这些登录态。是否继续？', { title: '从 Chrome 导入全部登录态', okText: '导入' }))) return
+  loginImportAll.disabled = true
+  const result = await window.workbench.importAllChromeCookies()
+  loginImportAll.disabled = false
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '导入失败', '导入 Chrome')
+    return
+  }
+  await showAlert(`已导入 ${result.imported} 个 Cookie，覆盖 ${result.domains} 个站点${result.failed ? `，失败 ${result.failed} 个` : ''}${result.skipped ? `，跳过 ${result.skipped} 个` : ''}`, '导入 Chrome')
 })
 
 loginFormSave?.addEventListener('click', async () => {

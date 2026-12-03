@@ -85,6 +85,14 @@ export class WorkbenchViewHost {
       kind: state.kind ?? 'agent',
       active: key === this.visibleTaskKey,
       tabs: [...this.views.values()].filter(item => item.key === key).length,
+      tabsInfo: [...this.views.values()]
+        .filter(item => item.key === key)
+        .map(item => ({
+          id: item.id,
+          label: item.label || '',
+          url: /^(about:blank|data:)/i.test(item.url) ? '' : item.url,
+          active: item.id === activeId,
+        })),
       status: state.status,
       control: state.control,
       ...(record?.url && !/^(about:blank|data:)/i.test(record.url) ? { url: record.url } : {}),
@@ -360,6 +368,47 @@ export class WorkbenchViewHost {
     return { ok: true }
   }
 
+  switchTaskTab(key, viewId) {
+    if (typeof key !== 'string' || typeof viewId !== 'string') return { ok: false, error: '无效的标签' }
+    const record = this.views.get(viewId)
+    if (!record || record.key !== key) return { ok: false, error: '标签不属于该任务' }
+    this.showById(viewId)
+    return { ok: true }
+  }
+
+  promoteTaskTab(key, viewId) {
+    if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
+    const views = [...this.views.values()].filter(record => record.key === key)
+    const record = (viewId !== undefined ? this.views.get(viewId) : undefined)
+      ?? views.find(item => item.id === this.activeViewByTask.get(key))
+      ?? views[0]
+    if (!record) return { ok: false, error: '任务没有可保留的页面' }
+    if (!record.url || /^(about:blank|data:)/i.test(record.url)) return { ok: false, error: '当前页面还没有可保留的地址' }
+    const task = this.taskInfo(key)
+    const id = this.createHumanTab({
+      profileKey: record.profileKey === 'default' ? undefined : record.profileKey,
+      label: `结果 · ${task.label || '任务'}`,
+      url: record.url,
+      forceNew: true,
+    })
+    return { ok: true, id, url: record.url }
+  }
+
+  stopTask(key) {
+    if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
+    const views = [...this.views.values()].filter(record => record.key === key)
+    if (views.length === 0) return { ok: false, error: '任务不存在' }
+    let stopped = 0
+    for (const record of views) {
+      try {
+        record.view.webContents.stop()
+        stopped += 1
+      } catch {}
+    }
+    this.updateTask(key, { latestAction: '已停止页面加载' })
+    return { ok: true, stopped }
+  }
+
   dismissTask(key) {
     if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
     const state = this.taskStates.get(key)
@@ -441,7 +490,8 @@ export class WorkbenchViewHost {
   createHumanTab(options = {}) {
     const profileKey = typeof options.profileKey === 'string' && options.profileKey !== '' ? options.profileKey : undefined
     const label = typeof options.label === 'string' && options.label !== '' ? options.label : '我的浏览'
-    if (profileKey !== undefined) {
+    const forceNew = options.forceNew === true
+    if (!forceNew && profileKey !== undefined) {
       const existing = [...this.views.values()].find(record => record.kind === 'human' && record.profileKey === profileKey)
       if (existing) {
         this.showById(existing.id)
@@ -450,7 +500,7 @@ export class WorkbenchViewHost {
         }
         return existing.id
       }
-    } else if (options.reuseAny !== false) {
+    } else if (!forceNew && options.reuseAny !== false) {
       const existing = [...this.views.values()].find(record => record.kind === 'human')
       if (existing) {
         this.showById(existing.id)

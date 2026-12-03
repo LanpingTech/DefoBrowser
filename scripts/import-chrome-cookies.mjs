@@ -16,7 +16,6 @@ function fail(message) {
 }
 
 const domain = String(arg('domain') ?? '').trim().toLowerCase()
-if (!domain) fail('--domain is required')
 const userData = process.env.DEFO_CHROME_USER_DATA || join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'User Data')
 const profile = String(arg('profile') ?? 'Default')
 
@@ -95,7 +94,8 @@ try {
   const now = Date.now() / 1000
   for (const row of rows) {
     const host = String(row.host_key ?? '').replace(/^\./, '').toLowerCase()
-    if (!(host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`))) continue
+    if (!host) continue
+    if (domain && !(host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`))) continue
     const value = decryptValue(key, row.encrypted_value)
     if (value === undefined) { skipped += 1; continue }
     const expires = Number(row.expires_utc ?? 0)

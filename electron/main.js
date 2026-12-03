@@ -589,13 +589,11 @@ async function clearLoginState(account) {
   await target.clearCache()
 }
 
-async function importChromeCookies(account) {
-  let host = ''
-  try { host = new URL(account.loginUrl).hostname } catch {}
-  if (!host) throw new Error('账号需要先填写登录网址')
+async function runChromeImport(domain) {
   const script = join(ROOT, 'scripts', 'import-chrome-cookies.mjs')
-  const result = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [script, '--domain', host], {
+  return await new Promise((resolve, reject) => {
+    const args = [script, ...(domain ? ['--domain', domain] : [])]
+    const child = spawn(process.execPath, args, {
       cwd: ROOT,
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -606,7 +604,7 @@ async function importChromeCookies(account) {
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error('读取 Chrome Cookies 超时'))
-    }, 30_000)
+    }, 120_000)
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
     child.stdout.on('data', chunk => { stdout += chunk })
@@ -627,30 +625,58 @@ async function importChromeCookies(account) {
       }
     })
   })
-  const target = session.fromPartition(loginPartition(account.profileKey))
+}
+
+async function importCookiesInto(target, cookies) {
   let imported = 0
   let failed = 0
-  for (const cookie of Array.isArray(result.cookies) ? result.cookies : []) {
+  const domains = new Set()
+  for (const cookie of Array.isArray(cookies) ? cookies : []) {
     const cookieHost = String(cookie.domain || '').replace(/^\./, '')
     if (!cookieHost || !cookie.name) continue
     const url = `${cookie.secure ? 'https' : 'http'}://${cookieHost}${cookie.path || '/'}`
+    const details = {
+      url,
+      name: cookie.name,
+      value: cookie.value,
+      path: cookie.path || '/',
+      secure: cookie.secure === true,
+      httpOnly: cookie.httpOnly === true,
+      ...(cookie.expirationDate !== undefined ? { expirationDate: cookie.expirationDate } : {}),
+      sameSite: cookie.sameSite || 'unspecified',
+    }
     try {
-      await target.cookies.set({
-        url,
-        name: cookie.name,
-        value: cookie.value,
-        path: cookie.path || '/',
-        secure: cookie.secure === true,
-        httpOnly: cookie.httpOnly === true,
-        ...(cookie.expirationDate !== undefined ? { expirationDate: cookie.expirationDate } : {}),
-        sameSite: cookie.sameSite || 'unspecified',
-      })
+      await target.cookies.set(cookie.domain ? { ...details, domain: cookie.domain } : details)
       imported += 1
+      domains.add(cookieHost)
     } catch {
-      failed += 1
+      try {
+        await target.cookies.set(details)
+        imported += 1
+        domains.add(cookieHost)
+      } catch {
+        failed += 1
+      }
     }
   }
-  return { imported, failed, skipped: Number(result.skipped || 0) }
+  return { imported, failed, domains: domains.size }
+}
+
+async function importChromeCookies(account) {
+  let host = ''
+  try { host = new URL(account.loginUrl).hostname } catch {}
+  if (!host) throw new Error('账号需要先填写登录网址')
+  const result = await runChromeImport(host)
+  const target = session.fromPartition(loginPartition(account.profileKey))
+  const summary = await importCookiesInto(target, result.cookies)
+  return { ...summary, skipped: Number(result.skipped || 0) }
+}
+
+async function importAllChromeCookies() {
+  const result = await runChromeImport('')
+  const target = session.fromPartition('persist:workbench-default')
+  const summary = await importCookiesInto(target, result.cookies)
+  return { ...summary, skipped: Number(result.skipped || 0) }
 }
 
 async function openLoginAccount(site, id) {
@@ -1457,6 +1483,14 @@ async function createWindow() {
       return { ok: false, error: String(error?.message || error) }
     }
   })
+  ipcMain.handle('workbench:login-import-all', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return { ok: true, ...(await importAllChromeCookies()) }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
   ipcMain.handle('workbench:login-clear', async (event, site, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
@@ -1483,6 +1517,18 @@ async function createWindow() {
   ipcMain.handle('workbench:dismiss-task', (event, key) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return viewHost.dismissTask(key)
+  })
+  ipcMain.handle('workbench:switch-task-tab', (event, key, viewId) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return viewHost.switchTaskTab(key, viewId)
+  })
+  ipcMain.handle('workbench:promote-task', (event, key) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return viewHost.promoteTaskTab(key)
+  })
+  ipcMain.handle('workbench:stop-task', (event, key) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return viewHost.stopTask(key)
   })
   ipcMain.handle('workbench:clear-result', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

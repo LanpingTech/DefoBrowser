@@ -62,14 +62,15 @@ function loadEndpoint() {
 
 async function request(endpoint, path, body) {
   let response
+  const payload = body !== undefined && requestId ? { ...body, requestId } : body
   try {
     response = await fetch(`${endpoint.url}${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: payload === undefined ? 'GET' : 'POST',
       headers: {
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
         authorization: `Bearer ${endpoint.token}`,
       },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
       signal: AbortSignal.timeout(120_000),
     })
   } catch (error) {
@@ -85,8 +86,11 @@ async function request(endpoint, path, body) {
 function commonArgs() {
   const space = option('space', 'default')
   const newTab = flag('new-tab')
+  requestId = option('request-id', '') || ''
   return { space, newTab }
 }
+
+let requestId = ''
 
 function pointerArgs() {
   const selector = option('selector')
@@ -143,6 +147,8 @@ Usage:
 
 Endpoint: --endpoint FILE or DEFO_AGENT_ENDPOINT.
 Each --space maps to an isolated Defo agent task; the human's own tab is untouched.
+Write/submit calls may pass --request-id <id>; repeating the same ID in the same space returns the
+original receipt instead of running the action again.
 `)
     return
   }

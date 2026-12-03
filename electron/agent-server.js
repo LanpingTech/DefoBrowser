@@ -537,6 +537,9 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, f
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
   const spaces = new Map()
+  const receipts = new Map()
+  const RECEIPT_TTL_MS = 60 * 60 * 1000
+  const MAX_RECEIPTS = 500
   const writeRoots = (Array.isArray(fileRoots?.write) ? fileRoots.write : []).filter(Boolean)
   const readRoots = (Array.isArray(fileRoots?.read) && fileRoots.read.length > 0 ? fileRoots.read : writeRoots).filter(Boolean)
   const fallbackWrite = join(tmpdir(), 'defo-agent')
@@ -609,6 +612,57 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, f
   const pruneTimer = setInterval(() => { void pruneSpaces() }, 60_000)
   if (typeof pruneTimer.unref === 'function') pruneTimer.unref()
 
+  function pruneReceipts() {
+    const now = Date.now()
+    for (const [key, entry] of receipts) {
+      if (entry.done && now - entry.at > RECEIPT_TTL_MS) receipts.delete(key)
+    }
+    while (receipts.size > MAX_RECEIPTS) {
+      const firstKey = receipts.keys().next().value
+      const first = receipts.get(firstKey)
+      if (!first || !first.done) break
+      receipts.delete(firstKey)
+    }
+  }
+
+  async function executeCall(body, requestId) {
+    const audit = (ok, state) => {
+      try {
+        onAudit?.({
+          at: new Date().toISOString(),
+          space: state?.label ?? String(body.space ?? ''),
+          tool: String(body.tool ?? ''),
+          ok,
+          ...(requestId ? { requestId } : {}),
+        })
+      } catch {}
+    }
+    try {
+      if (body.tool === 'browser_close_space') {
+        const value = await closeSpace(body.space)
+        audit(true, undefined)
+        return { status: 200, body: { ok: true, value } }
+      }
+      const state = await openSpace(body.space)
+      state.inFlight += 1
+      state.lastUsedAt = Date.now()
+      try {
+        const value = await callTool(state, viewHost, body)
+        audit(true, state)
+        return { status: 200, body: { ok: true, value } }
+      } catch (error) {
+        audit(false, state)
+        throw error
+      } finally {
+        state.inFlight -= 1
+        state.lastUsedAt = Date.now()
+      }
+    } catch (error) {
+      log?.(`agent tool failed: ${String(error?.message || error)}`)
+      return { status: 400, body: { ok: false, ...toolError(error) } }
+    }
+  }
+
   const server = createServer(async (req, res) => {
     try {
       if (!loopback(req)) return send(res, 403, { error: 'loopback only' })
@@ -634,40 +688,29 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, f
       if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
       const body = await readJson(req)
       if (url.pathname !== '/call') return send(res, 404, { error: 'not found' })
-      try {
-        const audit = (ok, state) => {
-        try {
-          onAudit?.({
-            at: new Date().toISOString(),
-            space: state?.label ?? String(body.space ?? ''),
-            tool: String(body.tool ?? ''),
-            ok,
-          })
-        } catch {}
+      const requestId = typeof body.requestId === 'string' ? body.requestId.trim().slice(0, 120) : ''
+      if (!requestId) {
+        const result = await executeCall(body, '')
+        return send(res, result.status, result.body)
       }
-        if (body.tool === 'browser_close_space') {
-          const value = await closeSpace(body.space)
-          audit(true, undefined)
-          return send(res, 200, { ok: true, value })
-        }
-        const state = await openSpace(body.space)
-        state.inFlight += 1
-        state.lastUsedAt = Date.now()
-        try {
-          const value = await callTool(state, viewHost, body)
-          audit(true, state)
-          return send(res, 200, { ok: true, value })
-        } catch (error) {
-          audit(false, state)
-          throw error
-        } finally {
-          state.inFlight -= 1
-          state.lastUsedAt = Date.now()
-        }
-      } catch (error) {
-        log?.(`agent tool failed: ${String(error?.message || error)}`)
-        return send(res, 400, { ok: false, ...toolError(error) })
+      const receiptKey = `${spaceKeyOf(body.space)}::${requestId}`
+      const existing = receipts.get(receiptKey)
+      if (existing) {
+        if (existing.done) return send(res, existing.status, existing.body)
+        const entry = await existing.promise
+        return send(res, entry.status, entry.body)
       }
+      const entry = { done: false, status: 0, body: null, at: Date.now(), promise: null, resolve: null }
+      entry.promise = new Promise((resolve) => { entry.resolve = resolve })
+      receipts.set(receiptKey, entry)
+      pruneReceipts()
+      const result = await executeCall(body, requestId)
+      entry.done = true
+      entry.status = result.status
+      entry.body = result.body
+      entry.at = Date.now()
+      entry.resolve(entry)
+      return send(res, result.status, result.body)
     } catch (error) {
       log?.(`agent server error: ${String(error)}`)
       return send(res, 500, { error: String(error) })

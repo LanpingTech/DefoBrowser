@@ -294,6 +294,14 @@ const CALL_MAP = {
   defo_dialog: 'browser_dialog',
 }
 
+for (const tool of TOOLS) {
+  if (!['defo_open', 'defo_click_ref', 'defo_click', 'defo_fill', 'defo_pointer', 'defo_select', 'defo_wait', 'defo_files', 'defo_dialog', 'defo_nav'].includes(tool.name)) continue
+  tool.inputSchema.properties.requestId = {
+    type: 'string',
+    description: 'Idempotency key. Repeating the same key in the same space returns the original receipt instead of running the action again.',
+  }
+}
+
 function pointerTool(action) {
   if (action === 'hover') return { tool: 'browser_hover' }
   if (action === 'double_click') return { tool: 'browser_double_click' }
@@ -324,13 +332,18 @@ async function callTool(name, args) {
   const endpoint = loadEndpoint()
   if (name === 'defo_tasks') return await request(endpoint, '/spaces')
   const space = typeof args.space === 'string' && args.space.trim() ? args.space : 'mcp'
-  const { space: _space, action, ...input } = args
+  const { space: _space, requestId, action, ...input } = args
+  const call = (toolName, toolArgs) => request(endpoint, '/call', {
+    space,
+    tool: toolName,
+    args: toolArgs,
+    ...(typeof requestId === 'string' && requestId ? { requestId } : {}),
+  })
   if (name === 'defo_pointer') {
-    const { tool } = pointerTool(action)
-    return await request(endpoint, '/call', { space, tool, args: input })
+    return await call(pointerTool(action).tool, input)
   }
   if (name === 'defo_nav') {
-    return await request(endpoint, '/call', { space, tool: navTool(action), args: {} })
+    return await call(navTool(action), {})
   }
   if (name === 'defo_wait' && input.function !== undefined) {
     input.expression = input.function
@@ -343,11 +356,11 @@ async function callTool(name, args) {
       : tool === 'browser_download'
         ? { url: input.url, ...(input.savePath !== undefined ? { savePath: input.savePath } : {}) }
         : { filePath: input.filePath, ...(input.selector !== undefined ? { selector: input.selector } : {}) }
-    return await request(endpoint, '/call', { space, tool, args: fileArgs })
+    return await call(tool, fileArgs)
   }
   const tool = CALL_MAP[name]
   if (!tool) throw new Error(`unknown tool: ${name}`)
-  return await request(endpoint, '/call', { space, tool, args: input })
+  return await call(tool, input)
 }
 
 function imageResult(value) {
