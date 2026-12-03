@@ -9,6 +9,10 @@ Use `defo-agent.mjs` to operate the Defo browser that is already running on this
 The agent bridge is local-only and authenticated with a short-lived token stored in the
 Defo user-data directory.
 
+For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snapshot`,
+`defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
+and `defo_close`.
+
 ## Space rules
 
 - Give every user goal one `--space` name, for example `采购比价`.

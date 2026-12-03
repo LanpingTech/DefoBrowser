@@ -44,11 +44,12 @@
 
 Defo 启动后会在用户数据目录写入 `agent-endpoint.json`（也可用 `DEFO_AGENT_ENDPOINT` 覆盖路径）。外部 Agent 通过本机 loopback token 连接，不需要打开远程端口。
 
-仓库内置了可移植的 Skill 和 CLI：
+首次启动会把内置 Skill 安装到 `~/.agents/skills/defo-browser`。仓库也提供 CLI 和 MCP stdio 入口：
 
 ```bash
 node skills/defo-browser/scripts/defo-agent.mjs open "https://example.com" --space "research"
 node skills/defo-browser/scripts/defo-agent.mjs snapshot --space "research"
+node skills/defo-browser/scripts/defo-mcp.mjs
 ```
 
 每个 `--space` 对应一个隔离的 Agent 任务视图，默认不接触“我的浏览”标签页。外部空间默认最多 8 个、每个最多 8 个标签页，空闲 2 小时后回收；任务完成后建议执行 `defo-agent.mjs close --space <name>`。`snapshot --diff` 只返回新增或移动的交互元素，适合轮询和重复读取。完整用法见 [`skills/defo-browser/SKILL.md`](skills/defo-browser/SKILL.md)。

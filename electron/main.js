@@ -1,7 +1,7 @@
 import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -32,6 +32,7 @@ const LOG_FILE = join(LOG_DIR, 'dsh.log')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
+const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
 const RAIL_HTML = join(ROOT, 'electron', 'rail.html')
 const RAIL_PRELOAD = join(ROOT, 'electron', 'rail-preload.cjs')
 const TOPBAR_HTML = join(ROOT, 'electron', 'topbar.html')
@@ -256,6 +257,20 @@ function log(line) {
   const text = `[${new Date().toISOString()}] ${line}\n`
   logStream?.write(text)
   console.log(text.trimEnd())
+}
+
+function installBundledSkill() {
+  try {
+    if (!existsSync(join(BUNDLED_SKILL_DIR, 'SKILL.md'))) return
+    const root = process.env.DEFO_SKILL_DIR || join(homedir(), '.agents', 'skills')
+    const target = join(root, 'defo-browser')
+    if (existsSync(target)) return
+    mkdirSync(root, { recursive: true })
+    cpSync(BUNDLED_SKILL_DIR, target, { recursive: true })
+    log(`agent skill installed: ${target}`)
+  } catch (error) {
+    log(`agent skill install failed: ${String(error)}`)
+  }
 }
 
 function extractWebUrl(text) {
@@ -1054,6 +1069,7 @@ async function createWindow() {
   mkdirSync(LOG_DIR, { recursive: true })
   mkdirSync(HUMAN_DIR, { recursive: true })
   logStream = createWriteStream(LOG_FILE, { flags: 'a' })
+  installBundledSkill()
   loadLayoutWidths()
 
   const display = screen.getPrimaryDisplay()

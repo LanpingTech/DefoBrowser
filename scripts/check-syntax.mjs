@@ -18,6 +18,7 @@ const files = [
   'platform/provider.js',
   'scripts/setup.mjs',
   'skills/defo-browser/scripts/defo-agent.mjs',
+  'skills/defo-browser/scripts/defo-mcp.mjs',
 ]
 
 const adapterRoot = join(ROOT, 'adapters')
