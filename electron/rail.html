@@ -218,6 +218,38 @@
     }
     .human-actions button.primary { border-color: rgba(31,157,85,.45); background: rgba(31,157,85,.08); color: #1f7a4c; }
     .human-actions button:hover, .result-actions button:hover { background: #f2f5f9; }
+    .login-site { margin-bottom: 9px; }
+    .login-site-name {
+      color: var(--muted); font-size: 10.5px; letter-spacing: .04em;
+      padding: 2px 4px 5px; text-transform: uppercase;
+    }
+    .login-row {
+      display: flex; align-items: center; gap: 6px;
+      border: 1px solid var(--line); background: var(--panel);
+      border-radius: 9px; padding: 6px 7px; margin-bottom: 5px;
+    }
+    .login-row.active { border-color: rgba(47,111,223,.45); background: rgba(47,111,223,.05); }
+    .login-main {
+      flex: 1; min-width: 0; text-align: left; border: 0; background: transparent;
+      color: var(--text); padding: 2px 0; font-size: 12px; cursor: pointer;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .login-main:hover { color: var(--accent); }
+    .login-actions { display: flex; flex: none; gap: 3px; }
+    .login-actions button {
+      border: 0; background: transparent; color: var(--muted); border-radius: 5px;
+      padding: 2px 4px; font-size: 10.5px; cursor: pointer;
+    }
+    .login-actions button:hover { background: var(--panel-2); color: var(--text); }
+    .login-actions button[data-login-remove]:hover { color: var(--bad); }
+    .login-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+    .login-form label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 11px; }
+    .login-form input {
+      height: 30px; border: 1px solid var(--line); border-radius: 7px;
+      padding: 0 8px; color: var(--text); background: #fff; font-size: 12px;
+    }
+    .login-form input:disabled { background: #f5f7fa; color: var(--muted); }
+    .login-form input:focus { outline: none; border-color: rgba(47,111,223,.55); }
     .result-actions { display: flex; gap: 6px; margin-top: 7px; }
     .result-card {
       border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
@@ -257,6 +289,10 @@
       <div class="section-head"><span class="section-label"><i class="chevron"></i>我的浏览</span><button class="mini" id="new-human" title="新建浏览标签">＋</button></div>
       <div class="section-body"><div id="human-tabs"><div class="empty">暂无浏览标签</div></div></div>
     </section>
+    <section data-section="login">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>登录态</span><button class="mini" id="new-login" title="添加登录账号">＋</button></div>
+      <div class="section-body"><div id="login-profiles"><div class="empty">暂无登录账号</div></div></div>
+    </section>
     <section data-section="results">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>结果</span><span class="count" id="result-count">0</span></div>
       <div class="section-body"><div id="result"><div class="empty">暂无结果</div></div></div>
@@ -276,6 +312,20 @@
       <div class="modal-actions">
         <button class="modal-btn" id="rail-modal-cancel">取消</button>
         <button class="modal-btn primary" id="rail-modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="login-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="login-modal-title">
+      <div class="modal-title" id="login-modal-title">添加登录账号</div>
+      <div class="login-form">
+        <label>站点标识<input id="login-form-site" autocomplete="off" spellcheck="false" /></label>
+        <label>账号名称<input id="login-form-name" autocomplete="off" /></label>
+        <label>登录网址<input id="login-form-url" autocomplete="off" spellcheck="false" /></label>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn" id="login-form-cancel">取消</button>
+        <button class="modal-btn primary" id="login-form-save">保存</button>
       </div>
     </div>
   </div>

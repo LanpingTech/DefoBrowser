@@ -56,6 +56,7 @@ export function apply(ctx) {
   }
 
   const siteAdapters = new SiteAdapterRegistry(ctx, {
+    loginProfilesPath: process.env.WORKBENCH_LOGIN_PROFILES,
     publishResult: async (result) => {
       try {
         await viewHost.request('/result', result)

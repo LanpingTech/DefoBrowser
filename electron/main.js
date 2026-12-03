@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, shell } from 'electron'
+import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WorkbenchViewHost } from './view-host.js'
 import { startBridge } from './bridge-server.js'
 import { startAgentServer } from './agent-server.js'
+import { LoginProfileStore } from './login-profiles.js'
 import { writeCsv, writeXlsx } from './export.js'
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -28,6 +29,8 @@ const PATCH = join(ROOT, 'patch', 'workbench.cordis.yml')
 const ADAPTERS_DIR = join(ROOT, 'adapters')
 const LOG_DIR = join(ROOT, 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
+const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
+const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const RAIL_HTML = join(ROOT, 'electron', 'rail.html')
 const RAIL_PRELOAD = join(ROOT, 'electron', 'rail-preload.cjs')
@@ -509,6 +512,28 @@ async function switchDshSession(id, title) {
   }
 }
 
+function loginPartition(profileKey) {
+  return `persist:workbench-${String(profileKey).replace(/[^A-Za-z0-9_-]/g, '-')}`
+}
+
+async function clearLoginState(account) {
+  const target = session.fromPartition(loginPartition(account.profileKey))
+  await target.clearStorageData()
+  await target.clearCache()
+}
+
+async function openLoginAccount(site, id) {
+  const account = loginProfiles.activate(site, id)
+  if (!account) return { ok: false, error: '账号不存在' }
+  const tabId = viewHost.createHumanTab({
+    profileKey: account.profileKey,
+    label: `${account.site} · ${account.name}`,
+    ...(account.loginUrl ? { url: account.loginUrl } : {}),
+  })
+  log(`login profile opened: ${account.site}/${account.name}`)
+  return { ok: true, id: tabId, account }
+}
+
 async function dshMenu(text) {
   if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板未加载' }
   try {
@@ -962,6 +987,7 @@ async function startDsh(bridgeUrl, bridgeToken) {
       WORKBENCH_BRIDGE_URL: bridgeUrl,
       WORKBENCH_BRIDGE_TOKEN: bridgeToken,
       WORKBENCH_HUMAN_DIR: HUMAN_DIR,
+      WORKBENCH_LOGIN_PROFILES: LOGIN_PROFILES_FILE,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -1228,6 +1254,64 @@ async function createWindow() {
   ipcMain.handle('workbench:close-human-tab', (event, key) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return viewHost.closeHumanTask(key)
+  })
+  ipcMain.handle('workbench:login-list', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, ...loginProfiles.list() }
+  })
+  ipcMain.handle('workbench:login-add', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const account = loginProfiles.add(payload ?? {})
+      return { ok: true, account, ...loginProfiles.list() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:login-update', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      loginProfiles.update(payload ?? {})
+      return { ok: true, ...loginProfiles.list() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:login-activate', (event, site, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      loginProfiles.activate(site, id)
+      return { ok: true, ...loginProfiles.list() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:login-open', (event, site, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return openLoginAccount(site, id).catch(error => ({ ok: false, error: String(error?.message || error) }))
+  })
+  ipcMain.handle('workbench:login-clear', async (event, site, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const account = loginProfiles.get(site, id)
+      if (!account) return { ok: false, error: '账号不存在' }
+      await clearLoginState(account)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:login-remove', async (event, site, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const account = loginProfiles.get(site, id)
+      if (!account) return { ok: false, error: '账号不存在' }
+      await clearLoginState(account)
+      loginProfiles.remove(site, id)
+      return { ok: true, ...loginProfiles.list() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
   })
   ipcMain.handle('workbench:dismiss-task', (event, key) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

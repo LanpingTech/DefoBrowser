@@ -384,7 +384,18 @@ export class WorkbenchViewHost {
   }
 
   createHumanTab(options = {}) {
-    if (options.reuseAny !== false) {
+    const profileKey = typeof options.profileKey === 'string' && options.profileKey !== '' ? options.profileKey : undefined
+    const label = typeof options.label === 'string' && options.label !== '' ? options.label : '我的浏览'
+    if (profileKey !== undefined) {
+      const existing = [...this.views.values()].find(record => record.kind === 'human' && record.profileKey === profileKey)
+      if (existing) {
+        this.showById(existing.id)
+        if (typeof options.url === 'string' && options.url !== '') {
+          void existing.view.webContents.loadURL(options.url).catch(() => {})
+        }
+        return existing.id
+      }
+    } else if (options.reuseAny !== false) {
       const existing = [...this.views.values()].find(record => record.kind === 'human')
       if (existing) {
         this.showById(existing.id)
@@ -393,8 +404,13 @@ export class WorkbenchViewHost {
     }
     const seq = ++this.humanSeq
     const id = `human:${randomUUID()}`
-    this.createView(id, `human-${seq}`, '我的浏览', { kind: 'human' })
-    this.loadStartPage(id)
+    const key = profileKey === undefined ? `human-${seq}` : `${profileKey}::human-${seq}`
+    this.createView(id, key, label, { kind: 'human' })
+    if (typeof options.url === 'string' && options.url !== '') {
+      void this.views.get(id)?.view.webContents.loadURL(options.url).catch(() => {})
+    } else {
+      this.loadStartPage(id)
+    }
     this.showById(id)
     return id
   }

@@ -7,6 +7,7 @@ const files = [
   'electron/agent-server.js',
   'electron/bridge-server.js',
   'electron/export.js',
+  'electron/login-profiles.js',
   'electron/main.js',
   'electron/rail.js',
   'electron/rail-preload.cjs',

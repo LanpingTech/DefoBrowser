@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 
 const ADAPTER_ID = /^[a-z0-9][a-z0-9_-]{1,31}$/
@@ -73,12 +74,32 @@ function assertAdapter(adapter) {
  * hand-off to the shell sidebar.
  */
 export class SiteAdapterRegistry {
-  constructor(ctx, { publishResult, requestHuman } = {}) {
+  constructor(ctx, { publishResult, requestHuman, loginProfilesPath } = {}) {
     this.ctx = ctx
     this.publishResult = publishResult ?? (() => {})
     this.requestHuman = requestHuman
+    this.loginProfilesPath = loginProfilesPath
     this.adapters = new Map()
     this.tools = new Map()
+  }
+
+  activeAccountFor(site) {
+    if (!this.loginProfilesPath || !existsSync(this.loginProfilesPath)) return undefined
+    try {
+      const store = JSON.parse(readFileSync(this.loginProfilesPath, 'utf8'))
+      const group = store?.sites?.[site]
+      if (!group || !group.activeId) return undefined
+      const account = (group.accounts ?? []).find(item => item.id === group.activeId)
+      return account?.key
+    } catch {
+      return undefined
+    }
+  }
+
+  withActiveAccount(adapter, args = {}) {
+    if (typeof args.account === 'string' && args.account.trim() !== '') return args
+    const account = this.activeAccountFor(adapter.id)
+    return account === undefined ? args : { ...args, account }
   }
 
   register(adapter) {
@@ -198,8 +219,9 @@ export class SiteAdapterRegistry {
       timeoutMs: options.timeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS,
       isConcurrencySafe: () => false,
       async execute(args, exec) {
-        const url = await options.buildUrl(args, { taskKey: exec?.agent?.id })
-        return await registry.runExtract(adapter, exec, { url, args, timeoutMs: options.timeoutMs })
+        const resolvedArgs = registry.withActiveAccount(adapter, args)
+        const url = await options.buildUrl(resolvedArgs, { taskKey: exec?.agent?.id })
+        return await registry.runExtract(adapter, exec, { url, args: resolvedArgs, timeoutMs: options.timeoutMs })
       },
     })
     const dispose = this.ctx.tools.register(definition)
@@ -250,7 +272,7 @@ export class SiteAdapterRegistry {
   async runExtract(adapter, exec, options = {}) {
     const browser = this.ctx.get('browser')
     if (!browser) throw new Error('workbench: browser service unavailable')
-    const args = options.args ?? {}
+    const args = this.withActiveAccount(adapter, options.args ?? {})
     const taskKey = exec?.agent?.id ?? 'default'
     const windowKey = this.windowKeyFor(adapter, taskKey, args)
     const profileKey = this.profileKeyFor(adapter, args)

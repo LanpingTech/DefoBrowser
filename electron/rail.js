@@ -8,6 +8,15 @@ const humanTabsEl = document.getElementById('human-tabs')
 const newHumanBtn = document.getElementById('new-human')
 const dshSessionsEl = document.getElementById('dsh-sessions')
 const newDshBtn = document.getElementById('new-dsh-session')
+const loginProfilesEl = document.getElementById('login-profiles')
+const newLoginBtn = document.getElementById('new-login')
+const loginModal = document.getElementById('login-modal')
+const loginModalTitle = document.getElementById('login-modal-title')
+const loginFormSite = document.getElementById('login-form-site')
+const loginFormName = document.getElementById('login-form-name')
+const loginFormUrl = document.getElementById('login-form-url')
+const loginFormSave = document.getElementById('login-form-save')
+const loginFormCancel = document.getElementById('login-form-cancel')
 const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
 const taskCount = document.getElementById('task-count')
@@ -261,6 +270,129 @@ function renderDshSessions(data) {
     })
   }
 }
+
+let loginSites = []
+let loginEditing
+
+async function refreshLoginProfiles() {
+  const data = await window.workbench.loginProfiles()
+  if (!data?.ok) return
+  loginSites = Array.isArray(data.sites) ? data.sites : []
+  renderLoginProfiles()
+}
+
+function renderLoginProfiles() {
+  if (!loginProfilesEl) return
+  if (loginSites.length === 0) {
+    loginProfilesEl.innerHTML = '<div class="empty">暂无登录账号</div>'
+    return
+  }
+  loginProfilesEl.innerHTML = loginSites.map(group => {
+    const accounts = Array.isArray(group.accounts) ? group.accounts : []
+    return `<div class="login-site">
+      <div class="login-site-name">${escapeHtml(group.site)}</div>
+      ${accounts.map(account => {
+        const active = account.id === group.activeId
+        return `<div class="login-row${active ? ' active' : ''}">
+          <button class="login-main" data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}" title="设为当前账号">${escapeHtml(account.name)}</button>
+          ${active ? '<span class="badge">当前</span>' : ''}
+          <div class="login-actions">
+            <button data-login-open data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}">登录</button>
+            <button data-login-edit data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}">编辑</button>
+            <button data-login-clear data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}">清除</button>
+            <button data-login-remove data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}" title="删除账号">×</button>
+          </div>
+        </div>`
+      }).join('')}
+    </div>`
+  }).join('')
+}
+
+function openLoginEditor(account) {
+  loginEditing = account ? { site: account.site, id: account.id } : undefined
+  loginModalTitle.textContent = account ? '编辑登录账号' : '添加登录账号'
+  loginFormSite.value = account?.site ?? (loginSites[0]?.site ?? '')
+  loginFormSite.disabled = Boolean(account)
+  loginFormName.value = account?.name ?? ''
+  loginFormUrl.value = account?.loginUrl ?? ''
+  loginModal.hidden = false
+  ;(account ? loginFormName : loginFormSite).focus()
+}
+
+function closeLoginEditor() {
+  loginModal.hidden = true
+  loginEditing = undefined
+}
+
+loginProfilesEl?.addEventListener('click', async (event) => {
+  const action = event.target.closest('[data-login-open], [data-login-edit], [data-login-clear], [data-login-remove], [data-login-site]')
+  if (!action) return
+  const site = action.dataset.loginSite
+  const id = action.dataset.loginId
+  const group = loginSites.find(item => item.site === site)
+  const account = group?.accounts.find(item => item.id === id)
+  if (!site || !id || !account) return
+  if (action.matches('[data-login-open]')) {
+    const result = await window.workbench.openLoginProfile(site, id)
+    if (!result?.ok) await showAlert(result?.error ?? '打开登录页失败', '打开失败')
+    await refreshLoginProfiles()
+    return
+  }
+  if (action.matches('[data-login-edit]')) {
+    openLoginEditor(account)
+    return
+  }
+  if (action.matches('[data-login-clear]')) {
+    if (!(await showConfirm(`清除「${account.name}」的登录态？账号记录会保留。`, { title: '清除登录态', okText: '清除', danger: true }))) return
+    const result = await window.workbench.clearLoginProfile(site, id)
+    if (!result?.ok) await showAlert(result?.error ?? '清除失败', '清除失败')
+    return
+  }
+  if (action.matches('[data-login-remove]')) {
+    if (!(await showConfirm(`删除账号「${account.name}」并清除其登录态？`, { title: '删除账号', okText: '删除', danger: true }))) return
+    const result = await window.workbench.removeLoginProfile(site, id)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '删除失败', '删除失败')
+      return
+    }
+    loginSites = Array.isArray(result.sites) ? result.sites : []
+    renderLoginProfiles()
+    return
+  }
+  const result = await window.workbench.activateLoginProfile(site, id)
+  if (!result?.ok) await showAlert(result?.error ?? '切换失败', '切换失败')
+  await refreshLoginProfiles()
+})
+
+newLoginBtn?.addEventListener('click', () => openLoginEditor())
+loginFormCancel?.addEventListener('click', closeLoginEditor)
+loginModal?.addEventListener('click', (event) => {
+  if (event.target === loginModal) closeLoginEditor()
+})
+document.addEventListener('keydown', (event) => {
+  if (loginModal.hidden) return
+  if (event.key === 'Escape') {
+    event.stopPropagation()
+    closeLoginEditor()
+  }
+}, true)
+loginFormSave?.addEventListener('click', async () => {
+  const payload = {
+    site: loginFormSite.value.trim(),
+    name: loginFormName.value.trim(),
+    loginUrl: loginFormUrl.value.trim(),
+  }
+  const result = loginEditing
+    ? await window.workbench.updateLoginProfile({ ...payload, id: loginEditing.id })
+    : await window.workbench.addLoginProfile(payload)
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '保存失败', '保存失败')
+    return
+  }
+  loginSites = Array.isArray(result.sites) ? result.sites : []
+  closeLoginEditor()
+  renderLoginProfiles()
+})
 
 newDshBtn.addEventListener('click', async () => {
   const result = await window.workbench.newDshSession()
@@ -546,3 +678,4 @@ renderResult()
 renderHumans()
 renderTrail()
 updateScrollHint()
+void refreshLoginProfiles()
