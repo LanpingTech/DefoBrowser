@@ -70,10 +70,13 @@ function applyState(next) {
 }
 
 window.topbar.onState(applyState)
-window.topbar.onMetrics(({ railWidth, centerWidth }) => {
+function applyMetrics({ railWidth, centerWidth } = {}) {
   if (Number.isFinite(railWidth)) document.documentElement.style.setProperty('--rail-width', `${railWidth}px`)
   if (Number.isFinite(centerWidth)) document.documentElement.style.setProperty('--address-width', `${centerWidth}px`)
-})
+}
+
+window.topbar.onMetrics(applyMetrics)
+window.topbar.metrics().then(applyMetrics).catch(() => {})
 window.topbar.onWindowState(({ maximized }) => {
   document.body.classList.toggle('maximized', maximized === true)
   winMax.title = maximized === true ? '还原' : '最大化'

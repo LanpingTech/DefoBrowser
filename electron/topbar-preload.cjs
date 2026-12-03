@@ -9,6 +9,7 @@ function listen(channel, callback) {
 contextBridge.exposeInMainWorld('topbar', {
   onState: callback => listen('workbench:address-state', callback),
   onMetrics: callback => listen('workbench:topbar-metrics', callback),
+  metrics: () => ipcRenderer.invoke('workbench:topbar-metrics'),
   onWindowState: callback => listen('workbench:window-state', callback),
   onSession: callback => listen('workbench:session-state', callback),
   onTabs: callback => listen('workbench:topbar-tabs', callback),

@@ -1490,6 +1490,12 @@ async function createWindow() {
     }
     return viewHost.navigateActive(text)
   })
+  ipcMain.handle('workbench:topbar-metrics', (event) => {
+    if (event.sender !== topbarView.webContents) return { railWidth, centerWidth: 0 }
+    const [width] = win.getContentSize()
+    clampWidths(width)
+    return { railWidth, centerWidth: Math.max(0, width - railWidth - rightWidth) }
+  })
   ipcMain.handle('workbench:ask-ai', async (event, value) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     const question = String(value ?? '').trim().slice(0, 2000)
