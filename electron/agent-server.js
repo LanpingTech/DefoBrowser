@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
@@ -193,6 +193,36 @@ function downloadFileName(url) {
     if (name !== 'file') return name
   } catch {}
   return `download-${Date.now()}.bin`
+}
+
+function siteOfUrl(url) {
+  try { return new URL(String(url ?? '')).hostname.toLowerCase() } catch { return '' }
+}
+
+function memoryFile(dir, site) {
+  return join(dir, `${sanitizeFilePart(site || 'unknown')}.json`)
+}
+
+function readSiteMemory(dir, site) {
+  if (!site) return []
+  try {
+    const value = JSON.parse(readFileSync(memoryFile(dir, site), 'utf8'))
+    return Array.isArray(value?.notes) ? value.notes.filter(note => note && typeof note.text === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function writeSiteMemory(dir, site, notes) {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(memoryFile(dir, site), `${JSON.stringify({ version: 1, site, notes }, null, 2)}\n`)
+}
+
+function withSiteMemory(state, snapshot) {
+  const site = siteOfUrl(snapshot?.url)
+  const notes = readSiteMemory(state.memoryDir, site)
+  if (notes.length === 0) return snapshot
+  return { ...snapshot, siteMemory: notes.slice(-5).map(note => note.text) }
 }
 
 function elementKey(element) {
@@ -401,7 +431,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       await provider.openUrl(session, { url, ...(input.newTab === true ? { newTab: true } : {}) })
       const snapshot = await provider.snapshot(session, { limit: input.limit ?? 60 })
       rememberSnapshot(state, snapshot)
-      return snapshot
+      return withSiteMemory(state, snapshot)
     }
     case 'browser_snapshot': {
       const snapshot = await provider.snapshot(session, {
@@ -411,10 +441,10 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       const previous = state.lastSnapshot
       rememberSnapshot(state, snapshot)
       if (input.diff !== true || !previous) {
-        return snapshot
+        return withSiteMemory(state, snapshot)
       }
       const diff = diffSnapshot(previous, snapshot)
-      return {
+      return withSiteMemory(state, {
         ...snapshot,
         elements: [...diff.added, ...diff.changed],
         diff: {
@@ -422,7 +452,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
           previousSnapshotId: previous.snapshotId,
           urlChanged: previous.url !== snapshot.url,
         },
-      }
+      })
     }
     case 'browser_click_ref':
       return await provider.clickRef(session, {
@@ -537,6 +567,30 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
     }
     case 'browser_select_option':
       return await selectOption(state, input)
+    case 'browser_memory': {
+      const action = String(input.action ?? 'get').toLowerCase()
+      let site = String(input.site ?? '').trim().toLowerCase()
+      if (!site) {
+        const tabs = await provider.listTabs(session)
+        const active = tabs.find(tab => tab.active) ?? tabs[0]
+        site = siteOfUrl(active?.url)
+      }
+      if (!site) throw new Error('browser_memory: no active site and no site argument')
+      let notes = readSiteMemory(state.memoryDir, site)
+      if (action === 'add') {
+        const text = String(input.text ?? '').trim().slice(0, 800)
+        if (!text) throw new Error('browser_memory: text is required for add')
+        if (!notes.some(note => note.text === text)) notes.push({ text, at: new Date().toISOString() })
+        notes = notes.slice(-20)
+        writeSiteMemory(state.memoryDir, site, notes)
+      } else if (action === 'clear') {
+        notes = []
+        writeSiteMemory(state.memoryDir, site, notes)
+      } else if (action !== 'get') {
+        throw new Error('browser_memory: action must be get, add or clear')
+      }
+      return { site, notes: notes.map(note => note.text) }
+    }
     case 'browser_list_tabs':
       return { tabs: await provider.listTabs(session) }
     case 'browser_switch_tab':
@@ -578,7 +632,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, fileRoots }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, fileRoots, memoryDir }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -594,6 +648,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
   for (const root of writeRoots) mkdirSync(root, { recursive: true })
   const artifactDir = join(writeRoots[0], 'artifacts')
   mkdirSync(artifactDir, { recursive: true })
+  const siteMemoryDir = memoryDir || join(dirname(endpointFile), 'agent-memory')
+  mkdirSync(siteMemoryDir, { recursive: true })
   const roots = { read: [...new Set(readRoots)], write: [...new Set(writeRoots)] }
 
   async function openSpace(spaceName) {
@@ -619,6 +675,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       session,
       artifactDir,
       roots,
+      memoryDir: siteMemoryDir,
       onApproval,
       inFlight: 0,
       lastUsedAt: Date.now(),

@@ -57,6 +57,28 @@ reload.addEventListener('click', () => {
   if (state.loading) window.topbar.stop()
   else window.topbar.reload()
 })
+const cite = document.getElementById('cite')
+cite.addEventListener('click', async () => {
+  cite.disabled = true
+  cite.textContent = '引用中'
+  const result = await window.topbar.citePage()
+  cite.disabled = false
+  if (!result?.ok) {
+    cite.textContent = '无法引用'
+    cite.title = result?.error ?? '当前没有可引用的页面'
+    setTimeout(() => {
+      cite.textContent = '引用'
+      cite.title = '把当前页选区或页面内容引用到右侧对话'
+    }, 2200)
+    return
+  }
+  cite.textContent = result.selected ? '已引用选区' : '已引用页面'
+  cite.title = '已插入右侧对话输入框'
+  setTimeout(() => {
+    cite.textContent = '引用'
+    cite.title = '把当前页选区或页面内容引用到右侧对话'
+  }, 1800)
+})
 document.getElementById('win-min').addEventListener('click', () => window.topbar.minimize())
 winMax.addEventListener('click', () => window.topbar.toggleMaximize())
 document.getElementById('win-close').addEventListener('click', () => window.topbar.close())

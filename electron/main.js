@@ -1379,6 +1379,52 @@ async function createWindow() {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     return viewHost.navigateActive(url)
   })
+  ipcMain.handle('workbench:cite-page', async (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    const record = viewHost.activeRecord()
+    if (!record) return { ok: false, error: '当前没有打开的页面' }
+    let url = ''
+    let title = ''
+    try { url = record.view.webContents.getURL() } catch {}
+    try { title = record.view.webContents.getTitle() } catch {}
+    if (!url || /^(about:blank|data:)/i.test(url)) return { ok: false, error: '当前页面还没有可引用的地址' }
+    let page = { selection: '', pageText: '' }
+    try {
+      page = await record.view.webContents.executeJavaScript(`(() => {
+        const selection = String(window.getSelection()?.toString() || '').trim()
+        const pageText = selection ? '' : String(document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 3000)
+        return { selection: selection.slice(0, 4000), pageText }
+      })()`, true)
+    } catch {}
+    const selection = String(page?.selection || '').trim()
+    const pageText = String(page?.pageText || '').trim()
+    if (!selection && !pageText) return { ok: false, error: '当前页面没有可引用的内容' }
+    if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板尚未就绪' }
+    const context = `【引用页面】\n标题：${title || '未命名'}\n网址：${url}\n${selection ? `选中内容：\n${selection}` : `页面内容：\n${pageText}`}\n\n`
+    try {
+      if (win.isMinimized?.()) win.restore?.()
+      win.show()
+      win.focus()
+      rightView.webContents.focus()
+      const focused = await rightView.webContents.executeJavaScript(`(() => {
+        const editor = document.querySelector('[contenteditable="true"]')
+        if (!editor) return false
+        editor.focus()
+        return true
+      })()`, true)
+      if (!focused) return { ok: false, error: '对话输入框尚未就绪' }
+      rightView.webContents.insertText(context)
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      const length = await rightView.webContents.executeJavaScript(
+        `document.querySelector('[contenteditable="true"]')?.textContent?.length || 0`,
+        true,
+      )
+      if (!length) return { ok: false, error: '引用内容未能写入对话输入框' }
+      return { ok: true, selected: selection !== '', chars: context.length }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
   ipcMain.on('workbench:address-back', (event) => {
     if (event.sender !== topbarView.webContents) return
     viewHost.back()

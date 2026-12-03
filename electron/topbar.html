@@ -72,10 +72,17 @@
       flex: 0 0 var(--address-width);
       width: var(--address-width);
       min-width: 0; height: 100%;
-      display: flex; align-items: center;
+      display: flex; align-items: center; gap: 6px;
       padding: 0;
       -webkit-app-region: no-drag;
     }
+    .cite-btn {
+      flex: none; height: 28px; width: 58px; padding: 0;
+      border: 1px solid #d8dee8; border-radius: 8px;
+      background: #fff; color: #4b5563; font-size: 11.5px; cursor: pointer;
+    }
+    .cite-btn:hover { background: #f5f7fa; color: #111827; }
+    .cite-btn:disabled { opacity: .6; cursor: default; }
     #url {
       flex: 1; min-width: 100px; width: 100%; height: 28px;
       border: 1px solid #d8dee8; border-radius: 8px;
@@ -143,6 +150,7 @@
     </div>
     <div class="address">
       <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址">
+      <button class="cite-btn" id="cite" title="把当前页选区或页面内容引用到右侧对话">引用</button>
     </div>
     <div class="sessionbar">
       <span class="session-title muted" id="session-title">新会话</span>

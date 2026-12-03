@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('topbar', {
   onSession: callback => listen('workbench:session-state', callback),
   onRenameStart: callback => listen('workbench:session-rename-start', callback),
   navigate: url => ipcRenderer.invoke('workbench:address-navigate', url),
+  citePage: () => ipcRenderer.invoke('workbench:cite-page'),
   back: () => ipcRenderer.send('workbench:address-back'),
   forward: () => ipcRenderer.send('workbench:address-forward'),
   reload: () => ipcRenderer.send('workbench:address-reload'),

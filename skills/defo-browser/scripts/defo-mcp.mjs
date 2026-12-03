@@ -264,6 +264,20 @@ const TOOLS = [
     },
   },
   {
+    name: 'defo_memory',
+    description: 'Read, add or clear per-site notes. Notes are also attached to snapshots of that site.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['get', 'add', 'clear'] },
+        text: { type: 'string' },
+        site: { type: 'string' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'defo_nav',
     description: 'Go back, forward, reload or stop loading.',
     inputSchema: {
@@ -292,6 +306,7 @@ const CALL_MAP = {
   defo_select: 'browser_select_option',
   defo_wait: 'browser_wait_for',
   defo_dialog: 'browser_dialog',
+  defo_memory: 'browser_memory',
 }
 
 for (const tool of TOOLS) {

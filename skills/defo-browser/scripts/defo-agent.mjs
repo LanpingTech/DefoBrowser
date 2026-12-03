@@ -138,6 +138,7 @@ Usage:
   defo-agent dialog [inspect|accept|dismiss] [--prompt text] [--space name]
   defo-agent upload --file path [--selector css] [--space name]
   defo-agent download <url> [--save path] [--space name]
+  defo-agent memory [get|add|clear] [text] [--site host] [--space name]
   defo-agent tabs [--space name]
   defo-agent close [--space name]
   defo-agent tasks
@@ -406,6 +407,17 @@ original receipt instead of running the action again.
       space,
       tool: 'browser_download',
       args: { url, ...(save !== undefined ? { savePath: save } : {}) },
+    }))
+    return
+  }
+  if (command === 'memory') {
+    const action = ['get', 'add', 'clear'].includes(positional(0)) ? positional(0) : 'get'
+    const text = action === 'get' || action === 'clear' ? '' : positional(action === 'add' ? 1 : 0) ?? ''
+    const site = option('site')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_memory',
+      args: { action, ...(text ? { text } : {}), ...(site !== undefined ? { site } : {}) },
     }))
     return
   }

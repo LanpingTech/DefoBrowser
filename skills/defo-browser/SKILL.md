@@ -12,7 +12,7 @@ Defo user-data directory.
 For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snapshot`,
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
 `defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
-`defo_select`, `defo_wait`, `defo_files`, `defo_dialog`, and `defo_nav`.
+`defo_select`, `defo_wait`, `defo_files`, `defo_dialog`, `defo_memory`, and `defo_nav`.
 
 ## Space rules
 
@@ -72,6 +72,14 @@ Before a write or submit, pass `--request-id` with a stable id. Repeating the sa
 the same space returns the original receipt instead of running the action again, so a
 lost response does not create a duplicate submission.
 
+Per-site notes can be read or extended with `memory`; snapshots of that site include
+the most recent notes automatically. Keep notes short and reusable, for example the
+stable entry point or a flow that worked:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs memory add "订单列表在 /orders，筛选后点导出" --space "采购比价"
+```
+
 ## Commands
 
 - `open <url>` — navigate, then return a snapshot
@@ -94,6 +102,7 @@ lost response does not create a duplicate submission.
 - `dialog [inspect|accept|dismiss] [--prompt text]`
 - `upload --file path [--selector css]`
 - `download <url> [--save path]`
+- `memory [get|add|clear] [text] [--site host]`
 - `tabs`
 - `install-skill [--dir path]` — copy this Skill into `~/.agents/skills/defo-browser`
 - `close` — release this space and its tabs when the goal is done
