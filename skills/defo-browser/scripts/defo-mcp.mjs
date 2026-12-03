@@ -311,6 +311,18 @@ const TOOLS = [
     },
   },
   {
+    name: 'defo_checkpoint',
+    description: 'Read the persisted long-task checkpoint (last URL and recent steps) for this space, or clear it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['get', 'clear'] },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'defo_nav',
     description: 'Go back, forward, reload or stop loading.',
     inputSchema: {
@@ -342,6 +354,7 @@ const CALL_MAP = {
   defo_dialog: 'browser_dialog',
   defo_memory: 'browser_memory',
   defo_workflow: 'browser_workflow',
+  defo_checkpoint: 'browser_checkpoint',
 }
 
 for (const tool of TOOLS) {

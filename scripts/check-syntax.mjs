@@ -8,6 +8,7 @@ const files = [
   'benchmarks/real-tasks.mjs',
   'electron/agent-server.js',
   'electron/agent-policy.js',
+  'electron/selector-cache.js',
   'electron/bridge-server.js',
   'electron/export.js',
   'electron/login-profiles.js',

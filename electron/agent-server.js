@@ -1,10 +1,11 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
 import { POLICY_LABELS } from './agent-policy.js'
+import { SelectorCache } from './selector-cache.js'
 
 const MAX_BODY = 1024 * 1024
 const TOOL_PREFIX = 'external:'
@@ -538,6 +539,46 @@ async function selectOption(state, input) {
   return result.value
 }
 
+function checkpointFile(dir, key) {
+  return join(String(dir ?? ''), `${createHash('sha1').update(String(key ?? '')).digest('hex')}.json`)
+}
+
+function loadStateCheckpoint(dir, key) {
+  if (!dir || !key) return null
+  try {
+    const value = JSON.parse(readFileSync(checkpointFile(dir, key), 'utf8'))
+    if (!value || value.key !== key || !Array.isArray(value.history)) return null
+    return value
+  } catch {
+    return null
+  }
+}
+
+function saveStateCheckpoint(state) {
+  if (!state?.checkpointDir || !state.key) return
+  const history = Array.isArray(state.history) ? state.history.slice(-50) : []
+  let url = ''
+  try {
+    const task = state.host?.getTask?.(state.key)
+    if (task && typeof task.url === 'string' && /^https?:\/\//i.test(task.url)) url = task.url
+  } catch {}
+  if (!url) {
+    const lastOpen = [...history].reverse().find(step => step.tool === 'browser_open' && /^https?:\/\//i.test(String(step.args?.url ?? '')))
+    url = lastOpen ? String(lastOpen.args.url) : ''
+  }
+  try {
+    mkdirSync(state.checkpointDir, { recursive: true })
+    writeFileSync(checkpointFile(state.checkpointDir, state.key), `${JSON.stringify({
+      version: 1,
+      key: state.key,
+      label: state.label,
+      updatedAt: new Date().toISOString(),
+      url,
+      history,
+    }, null, 2)}\n`)
+  } catch {}
+}
+
 const ACTION_CATEGORIES = {
   browser_snapshot: 'read',
   browser_content: 'read',
@@ -556,6 +597,7 @@ const ACTION_CATEGORIES = {
   browser_stop: 'navigate',
   browser_switch_tab: 'navigate',
   browser_close_tab: 'navigate',
+  browser_checkpoint: 'read',
   browser_click: 'interact',
   browser_click_ref: 'interact',
   browser_double_click: 'interact',
@@ -758,11 +800,86 @@ async function checkSelectorActionability(state, selector) {
       || Math.abs(first.width - second.width) > 0.5 || Math.abs(first.height - second.height) > 0.5) {
       return { ok: false, reason: 'the matched element is moving' };
     }
-    return { ok: true };
+    const label = String(el.getAttribute('aria-label') || el.innerText || el.value || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    return { ok: true, label, tag: el.tagName };
   })()`
   const result = await state.provider.execute(state.session, { script, timeoutMs: 6000 })
   if (!result?.ok) throw new Error(`browser: actionability check failed: ${result?.exception ?? 'unknown error'}`)
   return result.value
+}
+
+async function activeSite(state) {
+  try {
+    const tabs = await state.provider.listTabs(state.session)
+    const active = tabs.find(tab => tab.active) ?? tabs[0]
+    return new URL(String(active?.url ?? '')).hostname
+  } catch {
+    return ''
+  }
+}
+
+async function resolveLabelTarget(state, label) {
+  const wanted = String(label ?? '').trim()
+  if (!wanted) return { ok: false, reason: 'empty cached label' }
+  const script = `/*defo-internal*/ (() => {
+    const wanted = ${JSON.stringify(wanted)}.toLowerCase();
+    const clean = (value) => String(value ?? '').replace(/\\s+/g, ' ').trim();
+    const visible = (el) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return r.width >= 4 && r.height >= 4 && cs.visibility !== 'hidden' && cs.display !== 'none';
+    };
+    const enabled = (el) => !el.disabled
+      && el.getAttribute('aria-disabled') !== 'true'
+      && !el.closest('[aria-disabled="true"]')
+      && !el.closest('fieldset[disabled]');
+    let best = null;
+    for (const el of document.querySelectorAll('a, button, input, select, textarea, [role], summary, [onclick]')) {
+      if (!visible(el) || !enabled(el)) continue;
+      const aria = clean(el.getAttribute('aria-label'));
+      const text = clean(el.innerText ?? el.textContent ?? '');
+      const value = clean(el.value);
+      const labels = [aria, text, value].filter(Boolean);
+      if (!labels.some(candidate => candidate.toLowerCase().includes(wanted))) continue;
+      const labelText = aria || text || value;
+      let depth = 0;
+      for (let node = el; node !== null; node = node.parentElement) depth += 1;
+      if (best === null || labelText.length < best.label.length
+        || (labelText.length === best.label.length && depth > best.depth)) {
+        best = { el, label: labelText, depth };
+      }
+    }
+    if (best === null) return { ok: false, reason: 'no visible element matches the cached label' };
+    const el = best.el;
+    let selector = '';
+    if (el.id) {
+      selector = '#' + CSS.escape(el.id);
+    } else {
+      const path = [];
+      let node = el;
+      while (node && node.nodeType === 1 && path.length < 6) {
+        let part = node.tagName.toLowerCase();
+        const nameAttr = node.getAttribute('name');
+        if (nameAttr) {
+          part += '[name=' + JSON.stringify(nameAttr) + ']';
+          path.unshift(part);
+          break;
+        }
+        const parent = node.parentElement;
+        if (parent) {
+          const siblings = [...parent.children].filter(item => item.tagName === node.tagName);
+          if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+        }
+        path.unshift(part);
+        node = parent;
+      }
+      selector = path.join(' > ');
+    }
+    return { ok: true, selector, matched: best.label.slice(0, 100) };
+  })()`
+  const result = await state.provider.execute(state.session, { script, timeoutMs: 5000 })
+  if (!result?.ok) return { ok: false, reason: result?.exception ?? 'label lookup failed' }
+  return result.value ?? { ok: false }
 }
 
 async function resolveInteractionTarget(state, input) {
@@ -785,8 +902,27 @@ async function resolveInteractionTarget(state, input) {
     target.selector = checked.selector
   } else if (locator.selector) {
     const checked = await checkSelectorActionability(state, locator.selector)
-    if (!checked?.ok) throw new Error(`browser: ${checked?.reason ?? 'element is not actionable'}`)
-    target.selector = locator.selector
+    if (checked?.ok) {
+      target.selector = locator.selector
+      if (state.selectorCache && checked.label) {
+        const site = await activeSite(state)
+        if (site) state.selectorCache.set(site, locator.selector, { label: checked.label, selector: locator.selector })
+      }
+    } else {
+      let healed = null
+      if (state.selectorCache) {
+        const site = await activeSite(state)
+        const cached = site ? state.selectorCache.get(site, locator.selector) : null
+        if (cached?.label) {
+          healed = await resolveLabelTarget(state, cached.label)
+          if (healed?.ok && site) {
+            state.selectorCache.set(site, locator.selector, { label: cached.label, selector: healed.selector })
+          }
+        }
+      }
+      if (!healed?.ok) throw new Error(`browser: ${checked?.reason ?? 'element is not actionable'}`)
+      target.selector = healed.selector
+    }
   } else {
     target.text = locator.text
   }
@@ -1148,6 +1284,28 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       }
       throw new Error('browser_workflow: action must be list, get, save, run, delete or reset')
     }
+    case 'browser_checkpoint': {
+      const action = String(input.action ?? 'get').toLowerCase()
+      if (action === 'clear') {
+        if (state.checkpointDir) {
+          try { unlinkSync(checkpointFile(state.checkpointDir, state.key)) } catch {}
+        }
+        state.history = []
+        state.skipCheckpointOnce = true
+        return { cleared: true, key: state.key }
+      }
+      if (action !== 'get') throw new Error('browser_checkpoint: action must be get or clear')
+      const checkpoint = state.checkpointDir ? loadStateCheckpoint(state.checkpointDir, state.key) : null
+      return {
+        checkpoint: checkpoint ?? {
+          version: 1,
+          key: state.key,
+          label: state.label,
+          url: '',
+          history: state.history.slice(-50),
+        },
+      }
+    }
     case 'browser_list_tabs':
       return { tabs: await provider.listTabs(session) }
     case 'browser_switch_tab':
@@ -1189,12 +1347,13 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, fileRoots, memoryDir }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, fileRoots, memoryDir, selectorCacheDir, checkpointDir }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
   const spaces = new Map()
   const receipts = new Map()
+  const selectorCache = selectorCacheDir ? new SelectorCache(selectorCacheDir) : null
   const RECEIPT_TTL_MS = 60 * 60 * 1000
   const MAX_RECEIPTS = 500
   const writeRoots = (Array.isArray(fileRoots?.write) ? fileRoots.write : []).filter(Boolean)
@@ -1236,12 +1395,21 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       roots,
       memoryDir: siteMemoryDir,
       workflowDir,
+      selectorCache,
+      checkpointDir: checkpointDir ? String(checkpointDir) : '',
       history: [],
       onApproval,
       onAuthorize,
       inFlight: 0,
       lastUsedAt: Date.now(),
       lastSnapshot: undefined,
+    }
+    const checkpoint = state.checkpointDir ? loadStateCheckpoint(state.checkpointDir, key) : null
+    if (checkpoint && Array.isArray(checkpoint.history)) {
+      state.history = checkpoint.history.slice(-50)
+    }
+    if (checkpoint && typeof checkpoint.url === 'string' && /^https?:\/\//i.test(checkpoint.url)) {
+      try { await provider.openUrl(session, { url: checkpoint.url }) } catch {}
     }
     spaces.set(key, state)
     return state
@@ -1327,6 +1495,13 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       } finally {
         state.inFlight -= 1
         state.lastUsedAt = Date.now()
+        if (state.skipCheckpointOnce) {
+          state.skipCheckpointOnce = false
+        } else {
+          saveStateCheckpoint(state)
+          clearTimeout(state.checkpointTimer)
+          state.checkpointTimer = setTimeout(() => saveStateCheckpoint(state), 1200)
+        }
       }
     } catch (error) {
       log?.(`agent tool failed: ${String(error?.message || error)}`)

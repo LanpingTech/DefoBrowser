@@ -57,6 +57,8 @@ const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPat
 const AGENT_WORKFLOW_DIR = join(dirname(AGENT_ENDPOINT_FILE), 'workflows')
 const WORKFLOW_SCHEDULES_FILE = join(app.getPath('userData'), 'workflow-schedules.json')
 const SESSION_TABS_FILE = join(app.getPath('userData'), 'session-tabs.json')
+const SELECTOR_CACHE_DIR = join(app.getPath('userData'), 'selector-cache')
+const CHECKPOINT_DIR = join(app.getPath('userData'), 'agent-checkpoints')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
@@ -761,6 +763,8 @@ async function startAgentAccess() {
     },
     onApproval: requestAgentApproval,
     onAuthorize: ({ site, category }) => decidePolicy(loadAgentPolicy(), site, category),
+    selectorCacheDir: SELECTOR_CACHE_DIR,
+    checkpointDir: CHECKPOINT_DIR,
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)

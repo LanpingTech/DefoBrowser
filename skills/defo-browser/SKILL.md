@@ -13,7 +13,7 @@ For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snap
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
 `defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
 `defo_select`, `defo_wait`, `defo_assert`, `defo_files`, `defo_dialog`, `defo_memory`, `defo_workflow`,
-and `defo_nav`.
+`defo_checkpoint`, and `defo_nav`.
 
 ## Space rules
 
@@ -91,6 +91,20 @@ node skills/defo-browser/scripts/defo-agent.mjs workflow save "导出订单" --s
 node skills/defo-browser/scripts/defo-agent.mjs workflow run "导出订单" --space "采购比价" --params "{\"keyword\":\"咖啡杯\"}"
 ```
 
+Long tasks are checkpointed automatically: the latest 50 steps and the last opened URL are saved per
+space. Reopening the same space resumes that URL, and `checkpoint get|clear` reads or resets the
+checkpoint:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs checkpoint get --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs checkpoint clear --space "采购比价"
+```
+
+Locators accept CSS (`#id`, `.class`), visible text, or role syntax such as
+`role=button[name="登录"]`. Before clicking, filling or selecting, Defo checks that the target is
+visible, enabled, and stable. A failed CSS selector on a known site is healed once from the label of
+the last element that selector successfully matched.
+
 ## Commands
 
 - `open <url>` — navigate, then return a snapshot
@@ -116,6 +130,7 @@ node skills/defo-browser/scripts/defo-agent.mjs workflow run "导出订单" --sp
 - `download <url> [--save path]`
 - `memory [get|add|clear] [text] [--site host]`
 - `workflow list|get|save|run|delete|reset [name] [--steps json] [--params json]`
+- `checkpoint [get|clear]`
 - `tabs`
 - `install-skill [--dir path]` — copy this Skill into `~/.agents/skills/defo-browser`
 - `close` — release this space and its tabs when the goal is done

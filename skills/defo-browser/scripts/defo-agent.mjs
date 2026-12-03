@@ -141,6 +141,7 @@ Usage:
   defo-agent download <url> [--save path] [--space name]
   defo-agent memory [get|add|clear] [text] [--site host] [--space name]
   defo-agent workflow list|get|save|run|delete|reset [name] [--steps json] [--params json] [--space name]
+  defo-agent checkpoint [get|clear] [--space name]
   defo-agent tabs [--space name]
   defo-agent close [--space name]
   defo-agent tasks
@@ -464,6 +465,15 @@ original receipt instead of running the action again.
         ...(steps !== undefined ? { steps: parseJson(steps, '--steps') } : {}),
         ...(params !== undefined ? { params: parseJson(params, '--params') } : {}),
       },
+    }))
+    return
+  }
+  if (command === 'checkpoint') {
+    const action = ['get', 'clear'].includes(positional(0)) ? positional(0) : 'get'
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_checkpoint',
+      args: { action },
     }))
     return
   }
