@@ -57,18 +57,77 @@ function renderTabs(tabs) {
   })
 }
 
+function enableWheelScroll(element) {
+  element.addEventListener('wheel', (event) => {
+    const max = element.scrollWidth - element.clientWidth
+    if (max <= 0) return
+    const delta = event.deltaY !== 0 ? event.deltaY : event.deltaX
+    if (delta === 0) return
+    event.preventDefault()
+    element.scrollLeft = Math.max(0, Math.min(max, element.scrollLeft + delta))
+  }, { passive: false })
+}
+
 window.topbar.onTabs(renderTabs)
 window.topbar.tabs().then(result => renderTabs(result?.tabs ?? [])).catch(() => {})
 newTabBtn.addEventListener('click', () => window.topbar.newTab())
+enableWheelScroll(tabsEl)
 
-tabsEl.addEventListener('wheel', (event) => {
-  const max = tabsEl.scrollWidth - tabsEl.clientWidth
-  if (max <= 0) return
-  const delta = event.deltaY !== 0 ? event.deltaY : event.deltaX
-  if (delta === 0) return
-  event.preventDefault()
-  tabsEl.scrollLeft = Math.max(0, Math.min(max, tabsEl.scrollLeft + delta))
-}, { passive: false })
+const sessionTabsEl = document.getElementById('session-tabs')
+const newSessionBtn = document.getElementById('new-session')
+
+let sessionRenderKey = ''
+
+function renderSessions(data) {
+  const sessions = Array.isArray(data?.sessions) ? data.sessions : []
+  const currentId = String(data?.currentId ?? '')
+  const currentTitle = String(data?.current ?? '')
+  const nextKey = JSON.stringify([sessions.map(session => [String(session?.id ?? ''), String(session?.title ?? '')]), currentId, currentTitle])
+  if (nextKey === sessionRenderKey) return
+  sessionRenderKey = nextKey
+  sessionTabsEl.innerHTML = sessions.map((session) => {
+    const id = String(session?.id ?? '')
+    const title = String(session?.title ?? '').trim() || '新会话'
+    const active = id ? id === currentId : title === currentTitle
+    return `<div class="tab${active ? ' active' : ''}" role="tab" tabindex="0" data-session-id="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="${escapeHtml(title)}">
+      <span class="tab-title">${escapeHtml(title)}</span>
+      ${id && !active ? `<button class="tab-close" data-session-delete="${escapeHtml(id)}" data-session-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
+    </div>`
+  }).join('')
+  for (const element of sessionTabsEl.querySelectorAll('.tab')) {
+    element.addEventListener('click', async () => {
+      if (element.classList.contains('active')) return
+      const result = await window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
+      if (!result?.ok) element.title = result?.error ?? '切换会话失败'
+    })
+    element.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      if (element.dataset.sessionId) window.topbar.sessionMenu(element.dataset.sessionId, element.dataset.sessionTitle)
+    })
+    element.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        if (!element.classList.contains('active')) {
+          window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
+        }
+      }
+    })
+  }
+  for (const button of sessionTabsEl.querySelectorAll('[data-session-delete]')) {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation()
+      window.topbar.deleteSession(button.dataset.sessionDelete, button.dataset.sessionTitle)
+    })
+  }
+  requestAnimationFrame(() => {
+    sessionTabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
+window.topbar.onSessions(renderSessions)
+window.topbar.sessions().then(renderSessions).catch(() => {})
+newSessionBtn.addEventListener('click', () => window.topbar.newSession())
+enableWheelScroll(sessionTabsEl)
 
 let state = { url: '', canGoBack: false, canGoForward: false, loading: false }
 

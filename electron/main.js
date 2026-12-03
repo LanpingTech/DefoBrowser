@@ -159,6 +159,7 @@ let splitterLeftView
 let splitterRightView
 let splitterDrag
 let currentSession = { id: '', title: '' }
+let dshSessionsSnapshot = { sessions: [], currentId: '', current: '' }
 let sessionTitleOverride = null
 let railWidth = RAIL_WIDTH
 let rightWidth = RIGHT_WIDTH
@@ -541,8 +542,12 @@ async function refreshDshSessions() {
     title: current?.title || '',
   }
   sendSessionState()
+  dshSessionsSnapshot = { ...data, sessions }
   if (railView && !railView.webContents.isDestroyed()) {
-    railView.webContents.send('workbench:dsh-sessions', { ...data, sessions })
+    railView.webContents.send('workbench:dsh-sessions', dshSessionsSnapshot)
+  }
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:dsh-sessions', dshSessionsSnapshot)
   }
 }
 
@@ -1556,6 +1561,25 @@ async function createWindow() {
   ipcMain.on('workbench:session-menu', (event, id, title) => {
     if (event.sender !== topbarView.webContents) return
     showSessionMenu(id, title)
+  })
+  ipcMain.handle('workbench:topbar-sessions', (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized', sessions: [] }
+    return { ok: true, ...dshSessionsSnapshot }
+  })
+  ipcMain.handle('workbench:topbar-session-new', (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return newDshSession()
+  })
+  ipcMain.handle('workbench:topbar-session-switch', (event, id, title) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return switchDshSession(id, title)
+  })
+  ipcMain.handle('workbench:topbar-session-delete', (event, id, title) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    if (typeof id !== 'string' || id === '') return { ok: false, error: '无效的会话' }
+    if (id === currentSession.id) return { ok: false, error: '当前会话不能删除' }
+    railView?.webContents.send('workbench:confirm-delete-session', { id, title: String(title ?? '') })
+    return { ok: true }
   })
   const splitterSideOf = (sender) => {
     if (splitterLeftView && sender === splitterLeftView.webContents) return 'left'

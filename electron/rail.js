@@ -4,8 +4,6 @@ const resultEl = document.getElementById('result')
 const resultCount = document.getElementById('result-count')
 const humanSection = document.getElementById('human-section')
 const humansEl = document.getElementById('humans')
-const dshSessionsEl = document.getElementById('dsh-sessions')
-const newDshBtn = document.getElementById('new-dsh-session')
 const loginProfilesEl = document.getElementById('login-profiles')
 const newLoginBtn = document.getElementById('new-login')
 const loginModal = document.getElementById('login-modal')
@@ -263,43 +261,7 @@ function renderTasks(tasks) {
   }
 }
 
-function renderDshSessions(data) {
-  const sessions = Array.isArray(data?.sessions) ? data.sessions : []
-  const currentId = data?.currentId ?? ''
-  if (sessions.length === 0) {
-    dshSessionsEl.innerHTML = '<div class="empty">暂无会话</div>'
-    return
-  }
-  dshSessionsEl.innerHTML = sessions.map((session) => {
-    const title = typeof session === 'string' ? session : String(session?.title ?? '')
-    const id = typeof session === 'string' ? '' : String(session?.id ?? '')
-    const active = id ? id === currentId : title === (data?.current ?? '')
-    return `<div class="dsh-session-row">
-      <button class="dsh-session${active ? ' active' : ''}" data-id="${escapeHtml(id)}" data-title="${escapeHtml(title)}">${escapeHtml(title)}</button>
-      ${id ? `<button class="dsh-session-x" data-archive-id="${escapeHtml(id)}" data-title="${escapeHtml(title)}" title="删除会话" aria-label="删除会话">×</button>` : ''}
-    </div>`
-  }).join('')
-  for (const button of dshSessionsEl.querySelectorAll('.dsh-session')) {
-    button.addEventListener('click', async () => {
-      const result = await window.workbench.switchDshSession(button.dataset.id, button.dataset.title)
-      if (!result?.ok) await showAlert(result?.error ?? '切换会话失败', '切换失败')
-    })
-  }
-  for (const button of dshSessionsEl.querySelectorAll('[data-archive-id]')) {
-    button.addEventListener('click', async (event) => {
-      event.stopPropagation()
-      if (button.dataset.archiveId === currentId) {
-        await showAlert('当前正在使用的会话不能删除，请先切换到其他会话。', '无法删除')
-        return
-      }
-      if (!(await showConfirm(`删除会话「${button.dataset.title}」？删除后会从列表中移除。`, { title: '删除会话', okText: '删除', danger: true }))) return
-      button.disabled = true
-      const result = await window.workbench.archiveDshSession(button.dataset.archiveId)
-      button.disabled = false
-      if (!result?.ok) await showAlert(result?.error ?? '删除失败', '删除失败')
-    })
-  }
-}
+
 
 let loginSites = []
 let workflows = []
@@ -641,10 +603,6 @@ window.workbench.onAgentAudit((entry) => {
   renderAgentAccess()
 })
 
-newDshBtn.addEventListener('click', async () => {
-  const result = await window.workbench.newDshSession()
-  if (!result?.ok) await showAlert(result?.error ?? '新建会话失败', '新建失败')
-})
 const settingsBtn = document.getElementById('settings-btn')
 const settingsMenu = document.getElementById('settings-menu')
 function closeSettings() {
@@ -734,7 +692,6 @@ let searchQuery = ''
 let searchComposing = false
 
 const SEARCH_ITEM_SELECTOR = [
-  '.dsh-session-row',
   '#tasks .task-row',
   '#login-profiles .login-row',
   '#agent-access .agent-access-actions',
@@ -1015,9 +972,6 @@ window.workbench.onHuman((request) => {
 window.workbench.onHumanResolved(({ id }) => {
   humans.delete(id)
   renderHumans()
-})
-window.workbench.onDshSessions((data) => {
-  renderDshSessions(data)
 })
 window.workbench.onConfirmDeleteSession(async ({ id, title } = {}) => {
   if (!id) return

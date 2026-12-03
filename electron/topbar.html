@@ -28,7 +28,18 @@
       flex: none; height: 34px; display: flex; align-items: center;
       background: #ffffff; -webkit-app-region: drag;
     }
-    .top-spacer { flex: 1; min-width: 0; }
+    .top-spacer {
+      flex: 1; min-width: 0; height: 100%;
+      display: flex; align-items: center; gap: 3px;
+      padding-left: 10px; -webkit-app-region: drag;
+    }
+    .session-tabs {
+      flex: 0 1 auto; min-width: 0; height: 28px;
+      display: flex; align-items: center; gap: 2px;
+      overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+      -webkit-app-region: no-drag;
+    }
+    .session-tabs::-webkit-scrollbar { display: none; }
     .tabs-area {
       flex: 0 0 var(--address-width); width: var(--address-width); min-width: 0;
       height: 100%; display: flex; align-items: center; gap: 3px;
@@ -199,7 +210,10 @@
         <div class="tabs" id="tabs" role="tablist"></div>
         <button class="new-tab" id="new-tab" title="新建标签页" aria-label="新建标签页">＋</button>
       </div>
-      <div class="top-spacer"></div>
+      <div class="top-spacer">
+        <div class="session-tabs" id="session-tabs" role="tablist"></div>
+        <button class="new-tab" id="new-session" title="新建会话" aria-label="新建会话">＋</button>
+      </div>
       <div class="win">
         <button id="win-min" title="最小化" aria-label="最小化">
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" stroke-width="1.2"/></svg>

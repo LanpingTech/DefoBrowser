@@ -156,26 +156,6 @@
     section.collapsed .chevron { transform: rotate(-90deg); }
     section.collapsed .section-body { display: none; }
     section.collapsed { margin-bottom: 10px; }
-    .dsh-sessions { max-height: 230px; overflow: auto; }
-    .dsh-session {
-      display: block; width: 100%; text-align: left; border: 1px solid transparent;
-      background: transparent; color: var(--text); border-radius: 8px;
-      padding: 6px 8px; margin-bottom: 2px; cursor: pointer;
-      font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .dsh-session:hover { background: var(--panel-2); }
-    .dsh-session.active { background: rgba(47,111,223,.07); border-color: rgba(47,111,223,.25); color: #1d4ed8; font-weight: 600; }
-    .dsh-session-row { position: relative; }
-    .dsh-session-row .dsh-session { padding-right: 28px; }
-    .dsh-session-x {
-      position: absolute; top: 50%; right: 5px; transform: translateY(-50%);
-      width: 18px; height: 18px; padding: 0; line-height: 1;
-      border: 1px solid transparent; border-radius: 5px;
-      background: transparent; color: var(--muted); font-size: 12px;
-      cursor: pointer; opacity: .4;
-    }
-    .dsh-session-row:hover .dsh-session-x { opacity: 1; }
-    .dsh-session-x:hover { background: #fdf0f0; border-color: #f2c9c9; color: var(--bad); }
     .empty {
       color: var(--muted); font-size: 12px; padding: 10px 12px;
       border: 1px dashed var(--line); border-radius: 10px; background: #fafbfc;
@@ -365,12 +345,7 @@
       <div class="section-head"><span class="section-label"><i class="chevron"></i>人工介入</span><span class="count">需要你</span></div>
       <div class="section-body"><div id="humans"></div></div>
     </section>
-    <section data-section="dsh">
-      <div class="section-head"><span class="section-label"><i class="chevron"></i>智能体会话</span><button class="mini" id="new-dsh-session" title="新建会话">＋</button></div>
-      <div class="section-body">
-        <div class="dsh-sessions" id="dsh-sessions"><div class="empty">正在读取会话…</div></div>
-      </div>
-    </section>
+    
     <section data-section="agent">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>智能体任务</span><span class="count" id="task-count">0</span></div>
       <div class="section-body"><div id="tasks"><div class="empty">暂无任务</div></div></div>
