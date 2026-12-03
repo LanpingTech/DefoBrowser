@@ -14,6 +14,8 @@ import { writeCsv, writeXlsx } from './export.js'
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 let APP_VERSION = '0.0.0'
 try { APP_VERSION = String(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version || APP_VERSION) } catch {}
+const hasSingleInstanceLock = app.requestSingleInstanceLock()
+if (!hasSingleInstanceLock) app.quit()
 const RAIL_WIDTH = 360
 const RIGHT_WIDTH = 460
 const MIN_RAIL_WIDTH = 300
@@ -1458,18 +1460,28 @@ async function shutdown(code) {
   app.exit(code)
 }
 
-app.whenReady().then(() => {
-  app.setAppUserModelId('com.defo.browser')
-  Menu.setApplicationMenu(null)
-  createWindow().catch((error) => {
-    console.error(error)
-    app.exit(1)
+if (hasSingleInstanceLock) {
+  app.on('second-instance', () => {
+    if (!win || win.isDestroyed?.()) return
+    log('second instance requested; focusing existing window')
+    if (win.isMinimized?.()) win.restore?.()
+    win.show()
+    win.focus()
   })
-})
 
-app.on('window-all-closed', () => { void shutdown(0) })
-app.on('before-quit', (event) => {
-  if (shuttingDown) return
-  event.preventDefault()
-  void shutdown(0)
-})
+  app.whenReady().then(() => {
+    app.setAppUserModelId('com.defo.browser')
+    Menu.setApplicationMenu(null)
+    createWindow().catch((error) => {
+      console.error(error)
+      app.exit(1)
+    })
+  })
+
+  app.on('window-all-closed', () => { void shutdown(0) })
+  app.on('before-quit', (event) => {
+    if (shuttingDown) return
+    event.preventDefault()
+    void shutdown(0)
+  })
+}
