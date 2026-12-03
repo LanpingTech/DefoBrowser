@@ -28,6 +28,7 @@ const agentAccessStatus = document.getElementById('agent-access-status')
 const agentAccessToggle = document.getElementById('agent-access-toggle')
 const agentInstallSkill = document.getElementById('agent-install-skill')
 const agentCopyMcp = document.getElementById('agent-copy-mcp')
+const agentClearApprovals = document.getElementById('agent-clear-approvals')
 const agentAuditEl = document.getElementById('agent-audit')
 const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
@@ -336,9 +337,21 @@ async function refreshLoginProfiles(attempt = 0) {
     if (!data?.ok) return
     loginSites = Array.isArray(data.sites) ? data.sites : []
     renderLoginProfiles()
+    void refreshLoginHealth()
   } catch {
     if (attempt < 12) setTimeout(() => { void refreshLoginProfiles(attempt + 1) }, 300)
   }
+}
+
+let loginHealth = {}
+
+async function refreshLoginHealth() {
+  try {
+    const data = await window.workbench.loginHealth()
+    if (!data?.ok) return
+    loginHealth = data.health ?? {}
+    renderLoginProfiles()
+  } catch {}
 }
 
 function renderLoginProfiles() {
@@ -353,9 +366,11 @@ function renderLoginProfiles() {
       <div class="login-site-name">${escapeHtml(group.site)}</div>
       ${accounts.map(account => {
         const active = account.id === group.activeId
+        const health = loginHealth[account.id]
         return `<div class="login-row${active ? ' active' : ''}">
           <button class="login-main" data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}" title="设为当前账号">${escapeHtml(account.name)}</button>
           ${active ? '<span class="badge">当前</span>' : ''}
+          ${health && health.cookies === 0 ? '<span class="badge warn" title="该账号分区暂无可用的 Cookie">无 Cookie</span>' : ''}
           <div class="login-actions">
             <button data-login-open data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}">登录</button>
             <button data-login-edit data-login-site="${escapeHtml(group.site)}" data-login-id="${escapeHtml(account.id)}">编辑</button>
@@ -576,6 +591,15 @@ agentCopyMcp?.addEventListener('click', async () => {
     return
   }
   await showAlert('MCP 命令已复制', '智能体接入')
+})
+agentClearApprovals?.addEventListener('click', async () => {
+  if (!(await showConfirm('清除所有站点“始终允许”的外部操作授权？下次上传/下载会重新询问。', { title: '清除站点授权', okText: '清除', danger: true }))) return
+  const result = await window.workbench.clearAgentApprovals()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清除失败', '智能体接入')
+    return
+  }
+  await showAlert('站点授权已清除', '智能体接入')
 })
 window.workbench.onAgentAudit((entry) => {
   agentAccess.audit = [...(agentAccess.audit ?? []), entry].slice(-30)

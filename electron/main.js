@@ -1,7 +1,7 @@
 import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -1546,6 +1546,11 @@ async function createWindow() {
     agentApprovals.delete(String(id))
     pending.resolve(response?.allow === true, response?.always === true)
   })
+  ipcMain.handle('workbench:agent-approvals-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try { unlinkSync(AGENT_APPROVALS_FILE) } catch {}
+    return { ok: true }
+  })
   ipcMain.handle('workbench:login-add', (event, payload) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
@@ -1595,6 +1600,21 @@ async function createWindow() {
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }
+  })
+  ipcMain.handle('workbench:login-health', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const health = {}
+    for (const group of loginProfiles.list().sites) {
+      for (const account of group.accounts) {
+        try {
+          const cookies = await session.fromPartition(loginPartition(account.profileKey)).cookies.get({})
+          health[account.id] = { cookies: cookies.filter(cookie => !cookie.expirationDate || cookie.expirationDate * 1000 > Date.now()).length }
+        } catch {
+          health[account.id] = { cookies: 0 }
+        }
+      }
+    }
+    return { ok: true, health }
   })
   ipcMain.handle('workbench:login-clear', async (event, site, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

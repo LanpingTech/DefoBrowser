@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
@@ -10,6 +10,29 @@ const TOOL_PREFIX = 'external:'
 const MAX_SPACES = Math.max(1, Number(process.env.DEFO_AGENT_MAX_SPACES) || 8)
 const MAX_TABS_PER_SPACE = Math.max(1, Number(process.env.DEFO_AGENT_MAX_TABS) || 8)
 const SPACE_IDLE_TTL_MS = Math.max(60_000, Number(process.env.DEFO_AGENT_SPACE_TTL_MS) || 2 * 60 * 60 * 1000)
+const MAX_WORKFLOW_STEPS = 50
+const RECORDABLE_TOOLS = new Set([
+  'browser_open',
+  'browser_back',
+  'browser_forward',
+  'browser_reload',
+  'browser_click',
+  'browser_click_ref',
+  'browser_double_click',
+  'browser_hover',
+  'browser_drag',
+  'browser_fill',
+  'browser_type',
+  'browser_press_key',
+  'browser_scroll',
+  'browser_select_option',
+  'browser_upload_file',
+  'browser_download',
+  'browser_wait_for',
+  'browser_execute',
+  'browser_pdf',
+  'browser_screenshot',
+])
 
 function tokenMatches(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string') return false
@@ -223,6 +246,78 @@ function withSiteMemory(state, snapshot) {
   const notes = readSiteMemory(state.memoryDir, site)
   if (notes.length === 0) return snapshot
   return { ...snapshot, siteMemory: notes.slice(-5).map(note => note.text) }
+}
+
+function workflowPath(dir, name) {
+  return join(dir, `${sanitizeFilePart(name)}.json`)
+}
+
+function readWorkflow(dir, name) {
+  try {
+    const value = JSON.parse(readFileSync(workflowPath(dir, name), 'utf8'))
+    if (!value || !Array.isArray(value.steps)) return undefined
+    return value
+  } catch {
+    return undefined
+  }
+}
+
+function listWorkflows(dir) {
+  let files = []
+  try { files = readdirSync(dir).filter(file => file.endsWith('.json')) } catch {}
+  const items = []
+  for (const file of files) {
+    try {
+      const value = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+      if (!value || !Array.isArray(value.steps)) continue
+      items.push({
+        name: value.name,
+        site: value.site ?? '',
+        steps: value.steps.length,
+        updatedAt: value.updatedAt ?? '',
+      })
+    } catch {}
+  }
+  return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+}
+
+function applyWorkflowParams(value, params) {
+  if (typeof value === 'string') {
+    return value.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (match, key) => {
+      const replacement = params?.[key]
+      return replacement === undefined || replacement === null ? match : String(replacement)
+    })
+  }
+  if (Array.isArray(value)) return value.map(item => applyWorkflowParams(item, params))
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, applyWorkflowParams(item, params)]))
+  }
+  return value
+}
+
+function recordWorkflowStep(state, body) {
+  if (!RECORDABLE_TOOLS.has(body.tool)) {
+    if (body.tool === 'browser_batch' && Array.isArray(body.args?.steps)) {
+      for (const step of body.args.steps) {
+        if (step && RECORDABLE_TOOLS.has(step.tool)) {
+          state.history.push({ tool: step.tool, args: applyWorkflowParams(step.args ?? {}, {}) })
+        }
+      }
+    }
+    return
+  }
+  let tool = body.tool
+  let args = { ...(body.args ?? {}) }
+  if (tool === 'browser_click_ref') {
+    const element = state.lastSnapshot?.elements?.find(item => Number(item.ref) === Number(args.ref))
+    const selector = element?.selector || element?.loc || ''
+    if (!selector || typeof selector !== 'string' || selector.startsWith('ref=')) return
+    tool = 'browser_click'
+    args = { selector }
+  }
+  if (tool === 'browser_open') delete args.newTab
+  state.history.push({ tool, args })
+  if (state.history.length > 80) state.history.splice(0, state.history.length - 80)
 }
 
 function elementKey(element) {
@@ -591,6 +686,65 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       }
       return { site, notes: notes.map(note => note.text) }
     }
+    case 'browser_workflow': {
+      const action = String(input.action ?? 'list').toLowerCase()
+      if (action === 'list') return { workflows: listWorkflows(state.workflowDir) }
+      if (action === 'reset') {
+        state.history = []
+        return { cleared: true }
+      }
+      const name = String(input.name ?? '').trim().slice(0, 60)
+      if (!name) throw new Error('browser_workflow: name is required')
+      const file = workflowPath(state.workflowDir, name)
+      if (action === 'save') {
+        const supplied = Array.isArray(input.steps) ? input.steps : state.history
+        const steps = supplied
+          .filter(step => step && typeof step.tool === 'string' && step.tool !== 'browser_workflow')
+          .slice(0, MAX_WORKFLOW_STEPS)
+          .map(step => ({ tool: step.tool, args: step.args && typeof step.args === 'object' ? step.args : {} }))
+        if (steps.length === 0) throw new Error('browser_workflow: no steps recorded; run the task first or pass steps')
+        const site = steps.find(step => step.tool === 'browser_open')?.args?.url
+        mkdirSync(state.workflowDir, { recursive: true })
+        writeFileSync(file, `${JSON.stringify({
+          version: 1,
+          name,
+          site: site ? siteOfUrl(site) : '',
+          updatedAt: new Date().toISOString(),
+          steps,
+        }, null, 2)}\n`)
+        return { name, steps: steps.length, site: site ? siteOfUrl(site) : '' }
+      }
+      if (action === 'get') {
+        const workflow = readWorkflow(state.workflowDir, name)
+        if (!workflow) throw new Error(`browser_workflow: "${name}" not found`)
+        return workflow
+      }
+      if (action === 'delete') {
+        try { unlinkSync(file) } catch { throw new Error(`browser_workflow: "${name}" not found`) }
+        return { deleted: true, name }
+      }
+      if (action === 'run') {
+        const workflow = readWorkflow(state.workflowDir, name)
+        if (!workflow) throw new Error(`browser_workflow: "${name}" not found`)
+        const params = input.params && typeof input.params === 'object' ? input.params : {}
+        const results = []
+        for (let index = 0; index < workflow.steps.length; index += 1) {
+          const step = workflow.steps[index]
+          if (!step || typeof step.tool !== 'string' || step.tool === 'browser_workflow') {
+            throw new Error(`browser_workflow: invalid step ${index + 1}`)
+          }
+          const args = applyWorkflowParams(step.args ?? {}, params)
+          try {
+            await callTool(state, viewHost, { space: state.label, tool: step.tool, args })
+            results.push({ step: index + 1, tool: step.tool, ok: true })
+          } catch (error) {
+            throw new Error(`browser_workflow: step ${index + 1} (${step.tool}) failed: ${String(error?.message || error)}`)
+          }
+        }
+        return { name, steps: results.length, results }
+      }
+      throw new Error('browser_workflow: action must be list, get, save, run, delete or reset')
+    }
     case 'browser_list_tabs':
       return { tabs: await provider.listTabs(session) }
     case 'browser_switch_tab':
@@ -650,6 +804,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
   mkdirSync(artifactDir, { recursive: true })
   const siteMemoryDir = memoryDir || join(dirname(endpointFile), 'agent-memory')
   mkdirSync(siteMemoryDir, { recursive: true })
+  const workflowDir = join(dirname(endpointFile), 'workflows')
+  mkdirSync(workflowDir, { recursive: true })
   const roots = { read: [...new Set(readRoots)], write: [...new Set(writeRoots)] }
 
   async function openSpace(spaceName) {
@@ -676,6 +832,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       artifactDir,
       roots,
       memoryDir: siteMemoryDir,
+      workflowDir,
+      history: [],
       onApproval,
       inFlight: 0,
       lastUsedAt: Date.now(),
@@ -752,6 +910,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       state.lastUsedAt = Date.now()
       try {
         const value = await callTool(state, viewHost, body)
+        recordWorkflowStep(state, { tool: body.tool, args: body.args })
         audit(true, state)
         return { status: 200, body: { ok: true, value } }
       } catch (error) {

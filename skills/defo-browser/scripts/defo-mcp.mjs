@@ -278,6 +278,21 @@ const TOOLS = [
     },
   },
   {
+    name: 'defo_workflow',
+    description: 'List, inspect, save, run, delete or reset reusable browser workflows. Save without steps uses actions recorded in this space since the last reset.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['list', 'get', 'save', 'run', 'delete', 'reset'] },
+        name: { type: 'string' },
+        steps: { type: 'array', items: { type: 'object' } },
+        params: { type: 'object' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'defo_nav',
     description: 'Go back, forward, reload or stop loading.',
     inputSchema: {
@@ -307,6 +322,7 @@ const CALL_MAP = {
   defo_wait: 'browser_wait_for',
   defo_dialog: 'browser_dialog',
   defo_memory: 'browser_memory',
+  defo_workflow: 'browser_workflow',
 }
 
 for (const tool of TOOLS) {

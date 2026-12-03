@@ -139,6 +139,7 @@ Usage:
   defo-agent upload --file path [--selector css] [--space name]
   defo-agent download <url> [--save path] [--space name]
   defo-agent memory [get|add|clear] [text] [--site host] [--space name]
+  defo-agent workflow list|get|save|run|delete|reset [name] [--steps json] [--params json] [--space name]
   defo-agent tabs [--space name]
   defo-agent close [--space name]
   defo-agent tasks
@@ -418,6 +419,25 @@ original receipt instead of running the action again.
       space,
       tool: 'browser_memory',
       args: { action, ...(text ? { text } : {}), ...(site !== undefined ? { site } : {}) },
+    }))
+    return
+  }
+  if (command === 'workflow') {
+    const action = positional(0) ?? 'list'
+    if (!['list', 'get', 'save', 'run', 'delete', 'reset'].includes(action)) fail('workflow action must be list, get, save, run, delete or reset')
+    const name = (action === 'list' || action === 'reset') ? '' : positional(1) ?? ''
+    if (action !== 'list' && action !== 'reset' && action !== 'get' && !name) fail(`workflow ${action} requires a name`)
+    const steps = option('steps')
+    const params = option('params')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_workflow',
+      args: {
+        action,
+        ...(name ? { name } : {}),
+        ...(steps !== undefined ? { steps: parseJson(steps, '--steps') } : {}),
+        ...(params !== undefined ? { params: parseJson(params, '--params') } : {}),
+      },
     }))
     return
   }

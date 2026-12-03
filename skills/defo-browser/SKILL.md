@@ -12,7 +12,8 @@ Defo user-data directory.
 For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snapshot`,
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
 `defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
-`defo_select`, `defo_wait`, `defo_files`, `defo_dialog`, `defo_memory`, and `defo_nav`.
+`defo_select`, `defo_wait`, `defo_files`, `defo_dialog`, `defo_memory`, `defo_workflow`,
+and `defo_nav`.
 
 ## Space rules
 
@@ -80,6 +81,16 @@ stable entry point or a flow that worked:
 node skills/defo-browser/scripts/defo-agent.mjs memory add "订单列表在 /orders，筛选后点导出" --space "采购比价"
 ```
 
+Successful actions in a space are recorded. Save them as a reusable workflow, then run it later,
+optionally filling `{{placeholders}}` from `--params`:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs workflow reset --space "采购比价"
+# ... run the task once ...
+node skills/defo-browser/scripts/defo-agent.mjs workflow save "导出订单" --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs workflow run "导出订单" --space "采购比价" --params "{\"keyword\":\"咖啡杯\"}"
+```
+
 ## Commands
 
 - `open <url>` — navigate, then return a snapshot
@@ -103,6 +114,7 @@ node skills/defo-browser/scripts/defo-agent.mjs memory add "订单列表在 /ord
 - `upload --file path [--selector css]`
 - `download <url> [--save path]`
 - `memory [get|add|clear] [text] [--site host]`
+- `workflow list|get|save|run|delete|reset [name] [--steps json] [--params json]`
 - `tabs`
 - `install-skill [--dir path]` — copy this Skill into `~/.agents/skills/defo-browser`
 - `close` — release this space and its tabs when the goal is done
