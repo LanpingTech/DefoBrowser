@@ -4,7 +4,7 @@
 
 > 一个面向真实网页任务的单窗口桌面智能浏览器：左侧管理会话与结果，中间是真实网页视图，右侧是 Agent 对话区，两侧分隔线可拖拽调整。
 
-[![Release 0.0.2](https://img.shields.io/badge/release-0.0.2-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.2)
+[![Release 0.0.3](https://img.shields.io/badge/release-0.0.3-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.3)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-2f6fdf)](#系统要求)
 
 ![Defo智能浏览器界面](docs/screenshot.png)
@@ -21,7 +21,7 @@
 - **站点适配器**：业务站点的 URL 匹配、会话检查、结构化提取和工具声明全部收在 `adapters/`；平台层不写死站点逻辑。
 - **API-only 模型配置**：设置 → 模型设置，直接读写 dsh 的模型提供商与凭据，不需要 DeepSeek 账号登录。
 - **结构化结果与导出**：提取结果在左栏以表格展示，可导出 CSV / Excel。
-- **桌面安装与在线更新**：NSIS 安装包；客户端从更新服务器读取版本清单，校验 sha256 后下载并启动安装程序。
+- **桌面安装与在线更新**：Windows 中文安装包；客户端从更新服务器读取版本清单，校验 sha256 后下载并启动安装程序。
 - **简洁直接的界面**：统一顶栏、会话标题、设置菜单；空状态和提示保持短句，不使用解释性废话。
 
 ## 系统要求
@@ -37,7 +37,7 @@
 - 最新安装包：`https://lanping.tech/defo/Defo-Setup-<version>.exe`
 - 更新清单：`https://lanping.tech/defo/latest.json`
 
-安装包为 NSIS 向导：可选择「所有用户」（需要管理员权限，默认安装到 `Program FilesDefo Browser`）或「仅当前用户」（无需管理员权限）；安装目录可修改，并会创建桌面和开始菜单快捷方式。安装后：
+安装包为中文安装向导：第一页确认用户协议，默认按当前用户安装到 `%LOCALAPPDATA%\Programs\Defo Browser`，可修改安装目录，并创建桌面与开始菜单快捷方式。安装后：
 
 1. 打开「设置 → 模型设置」，填写提供商、协议、Base URL、API Key 和模型 ID。
 2. 在中间地址栏直接打开网页；或把任务交给右侧 Agent。
@@ -74,7 +74,8 @@ npm start
 ## 构建安装包
 
 ```bash
-npm run dist
+npx electron-builder --win dir
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" installer\defo-setup.iss
 ```
 
 产物：`dist/Defo-Setup-<version>.exe`。
