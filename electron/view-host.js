@@ -361,7 +361,11 @@ export class WorkbenchViewHost {
     if (records.length === 0 && !this.taskStates.has(key)) return { ok: false, error: '浏览标签不存在' }
     for (const record of records) this.destroyView(record.id)
     this.taskStates.delete(key)
-    const nextHuman = [...this.views.values()].find(record => record.kind === 'human')
+    let nextHuman = [...this.views.values()].find(record => record.kind === 'human')
+    if (!nextHuman) {
+      const id = this.createHumanTab()
+      nextHuman = this.views.get(id)
+    }
     if (nextHuman) this.setVisibleTask(nextHuman.key)
     this.publishTasks()
     this.sendAddress()

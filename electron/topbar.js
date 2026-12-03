@@ -52,12 +52,23 @@ function renderTabs(tabs) {
       window.topbar.closeTab(button.dataset.tabClose)
     })
   }
-  tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  requestAnimationFrame(() => {
+    tabsEl.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
 }
 
 window.topbar.onTabs(renderTabs)
 window.topbar.tabs().then(result => renderTabs(result?.tabs ?? [])).catch(() => {})
 newTabBtn.addEventListener('click', () => window.topbar.newTab())
+
+tabsEl.addEventListener('wheel', (event) => {
+  const max = tabsEl.scrollWidth - tabsEl.clientWidth
+  if (max <= 0) return
+  const delta = event.deltaY !== 0 ? event.deltaY : event.deltaX
+  if (delta === 0) return
+  event.preventDefault()
+  tabsEl.scrollLeft = Math.max(0, Math.min(max, tabsEl.scrollLeft + delta))
+}, { passive: false })
 
 let state = { url: '', canGoBack: false, canGoForward: false, loading: false }
 
