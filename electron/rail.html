@@ -68,6 +68,32 @@
       scrollbar-width: none;
     }
     main::-webkit-scrollbar { display: none; }
+    .rail-search {
+      flex: none; display: flex; align-items: center; gap: 7px;
+      height: 32px; margin: 8px 10px 2px; padding: 0 9px;
+      border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2);
+    }
+    .rail-search:focus-within { border-color: rgba(47,111,223,.5); background: #fff; }
+    .rail-search svg { flex: none; color: var(--muted); }
+    .rail-search input {
+      flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+      color: var(--text); font: 12px/1.4 inherit; padding: 0;
+    }
+    .rail-search input::placeholder { color: var(--muted); }
+    .rail-search input::-webkit-search-cancel-button { display: none; }
+    .rail-search-count { flex: none; color: var(--muted); font-size: 10.5px; }
+    .rail-search-count[hidden] { display: none; }
+    .rail-search-clear {
+      flex: none; width: 18px; height: 18px; padding: 0; line-height: 1;
+      border: 0; border-radius: 5px; background: transparent;
+      color: var(--muted); font-size: 13px; cursor: pointer;
+    }
+    .rail-search-clear:hover { background: #e9eef6; color: var(--text); }
+    .rail-search-clear[hidden] { display: none; }
+    .search-empty { margin-bottom: 12px; }
+    .search-hidden { display: none !important; }
+    main.searching section.has-match.collapsed .section-body { display: block; }
+    main.searching section.has-match.collapsed .chevron { transform: none; }
     .scroll-hint {
       position: absolute; right: 14px; bottom: 52px; z-index: 25;
       width: 30px; height: 30px; padding: 0;
@@ -286,7 +312,14 @@
   </style>
 </head>
 <body>
+  <div class="rail-search" role="search">
+    <svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="5.4" cy="5.4" r="3.9" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8.3 8.3L11.2 11.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+    <input id="rail-search-input" type="search" placeholder="搜索左侧内容" autocomplete="off" spellcheck="false" aria-label="搜索左侧内容" />
+    <span class="rail-search-count" id="rail-search-count" hidden></span>
+    <button class="rail-search-clear" id="rail-search-clear" title="清除搜索" aria-label="清除搜索" hidden>×</button>
+  </div>
   <main>
+    <div class="empty search-empty" id="search-empty" hidden>未找到相关内容</div>
     <section id="human-section" data-section="human" hidden>
       <div class="section-head"><span class="section-label"><i class="chevron"></i>人工介入</span><span class="count">需要你</span></div>
       <div class="section-body"><div id="humans"></div></div>

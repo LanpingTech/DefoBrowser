@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbench",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "private": true,
   "type": "module",
   "description": "Single-window agent browser workbench on DeepSeek Harness (stage 1 spike)",
@@ -117,7 +117,6 @@
           ]
         }
       ],
-      "category": "public.app-category.productivity",
       "artifactName": "Defo-${version}-${arch}.${ext}"
     },
     "linux": {

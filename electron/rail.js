@@ -568,6 +568,136 @@ ${result.notes}` : ''
   })
 }
 
+const searchInput = document.getElementById('rail-search-input')
+const searchClear = document.getElementById('rail-search-clear')
+const searchCount = document.getElementById('rail-search-count')
+const searchEmpty = document.getElementById('search-empty')
+let searchQuery = ''
+let searchComposing = false
+
+const SEARCH_ITEM_SELECTOR = [
+  '.dsh-session-row',
+  '#tasks .task-row',
+  '#human-tabs .task-row',
+  '#login-profiles .login-row',
+  '#agent-access .agent-access-actions',
+  '#agent-audit .agent-audit-row',
+  '#result .result-card',
+  '#trail .trail-item',
+  '#humans .human-request',
+].join(',')
+
+function searchTextOf(item) {
+  let text = item.textContent || ''
+  if (item.classList.contains('login-row')) {
+    text = (item.closest('.login-site')?.querySelector('.login-site-name')?.textContent || '') + ' ' + text
+  }
+  return text.toLocaleLowerCase()
+}
+
+function setText(element, value) {
+  if (element && element.textContent !== value) element.textContent = value
+}
+
+function applySearch() {
+  const query = searchQuery.trim().toLocaleLowerCase()
+  const searching = query !== ''
+  mainEl.classList.toggle('searching', searching)
+  if (searchClear) searchClear.hidden = !searching
+  if (searchCount) searchCount.hidden = !searching
+  let total = 0
+  for (const section of mainEl.querySelectorAll(':scope > section[data-section]')) {
+    const items = [...section.querySelectorAll(SEARCH_ITEM_SELECTOR)]
+    let visible = 0
+    for (const item of items) {
+      if (!searching) {
+        item.classList.remove('search-hidden')
+        continue
+      }
+      const match = searchTextOf(item).includes(query)
+      item.classList.toggle('search-hidden', !match)
+      if (match) visible += 1
+    }
+    for (const empty of section.querySelectorAll('.empty')) {
+      empty.classList.toggle('search-hidden', searching)
+    }
+    if (section.dataset.section === 'login') {
+      for (const group of section.querySelectorAll('.login-site')) {
+        const rows = [...group.querySelectorAll('.login-row')]
+        group.classList.toggle('search-hidden', searching && rows.length > 0 && rows.every(row => row.classList.contains('search-hidden')))
+      }
+    }
+    section.classList.toggle('has-match', searching && visible > 0)
+    if (searching) {
+      section.classList.toggle('search-hidden', visible === 0 || section.hidden)
+      total += visible
+    } else {
+      section.classList.remove('search-hidden')
+    }
+  }
+  if (searching) {
+    setText(taskCount, String(mainEl.querySelectorAll('#tasks .task-row:not(.search-hidden)').length))
+    setText(trailCount, String(mainEl.querySelectorAll('#trail .trail-item:not(.search-hidden)').length))
+    const resultCard = mainEl.querySelector('#result .result-card')
+    const resultVisible = Boolean(resultCard && !resultCard.classList.contains('search-hidden'))
+    setText(resultCount, resultVisible ? String(resultCard.querySelectorAll('tbody tr').length) : '0')
+  } else {
+    setText(taskCount, String(currentTasks.filter(task => task.kind !== 'human').length))
+    setText(trailCount, String(trailEntries.length))
+    setText(resultCount, latestResult ? String(Array.isArray(latestResult.rows) ? latestResult.rows.length : 0) : '0')
+  }
+  if (searchCount) setText(searchCount, `${total} 项`)
+  if (searchEmpty) searchEmpty.hidden = !searching || total > 0
+  updateScrollHint()
+}
+
+function setSearchQuery(value) {
+  searchQuery = String(value ?? '')
+  applySearch()
+}
+
+searchInput?.addEventListener('compositionstart', () => { searchComposing = true })
+searchInput?.addEventListener('compositionend', (event) => {
+  searchComposing = false
+  setSearchQuery(event.target.value)
+})
+searchInput?.addEventListener('input', (event) => {
+  if (searchComposing) return
+  setSearchQuery(event.target.value)
+})
+searchInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  if (searchInput.value) {
+    searchInput.value = ''
+    setSearchQuery('')
+  } else {
+    searchInput.blur()
+  }
+})
+searchClear?.addEventListener('click', () => {
+  if (!searchInput) return
+  searchInput.value = ''
+  setSearchQuery('')
+  searchInput.focus()
+})
+document.addEventListener('keydown', (event) => {
+  if (!(event.ctrlKey || event.metaKey) || String(event.key).toLocaleLowerCase() !== 'f') return
+  if (!searchInput || !modalEl.hidden) return
+  event.preventDefault()
+  searchInput.focus()
+  searchInput.select()
+})
+let searchRefreshScheduled = false
+new MutationObserver(() => {
+  if (!searchQuery || searchRefreshScheduled) return
+  searchRefreshScheduled = true
+  requestAnimationFrame(() => {
+    searchRefreshScheduled = false
+    if (searchQuery) applySearch()
+  })
+}).observe(mainEl, { childList: true, subtree: true })
+
 const SECTION_STATE_KEY = 'workbench.sectionState.v1'
 const sectionState = (() => {
   try { return JSON.parse(localStorage.getItem(SECTION_STATE_KEY)) ?? {} } catch { return {} }
@@ -578,6 +708,7 @@ for (const section of document.querySelectorAll('section[data-section]')) {
   const head = section.querySelector('.section-head')
   head?.addEventListener('click', (event) => {
     if (event.target.closest('button')) return
+    if (searchQuery) return
     section.classList.toggle('collapsed')
     sectionState[id] = !section.classList.contains('collapsed')
     try { localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(sectionState)) } catch {}

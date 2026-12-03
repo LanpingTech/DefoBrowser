@@ -1,5 +1,5 @@
 #define MyAppName "Defo智能浏览器"
-#define MyAppVersion "0.0.3"
+#define MyAppVersion "0.0.4"
 #define MyAppPublisher "览平科技工作室"
 #define MyAppExeName "Defo Browser.exe"
 
@@ -30,7 +30,7 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-VersionInfoVersion=0.0.3.0
+VersionInfoVersion=0.0.4.0
 VersionInfoDescription={#MyAppName} 安装程序
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoProductName={#MyAppName}
