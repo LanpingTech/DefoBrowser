@@ -1786,7 +1786,7 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:about', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    return { ok: true, version: APP_VERSION, developer: '览平科技工作室' }
+    return { ok: true, name: app.getName(), version: APP_VERSION, developer: '览平科技工作室' }
   })
   ipcMain.handle('workbench:check-update', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
