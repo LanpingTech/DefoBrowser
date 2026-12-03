@@ -72,6 +72,13 @@
       opacity: 0; transition: opacity .12s ease; pointer-events: none; z-index: 0;
     }
     .tab:not(.active):hover::before { opacity: 1; }
+    .tab:not(.active) + .tab:not(.active)::after {
+      content: ''; position: absolute; left: -2px; top: 10px; bottom: 10px; width: 1px;
+      background: rgba(15,23,42,.13); pointer-events: none; z-index: 0;
+      transition: opacity .12s ease;
+    }
+    .tab:not(.active):hover::after,
+    .tab:not(.active):hover + .tab:not(.active)::after { opacity: 0; }
     .tab-icon, .tab-title, .tab-close { position: relative; z-index: 1; }
     .tab.active {
       background: #fff; border-color: rgba(15,23,42,.04); border-bottom: 0; color: #1d4ed8;
