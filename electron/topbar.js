@@ -127,6 +127,10 @@ function showToast(text) {
   }, 1600)
 }
 
+window.topbar.onToast((payload) => {
+  if (payload?.text) showToast(payload.text)
+})
+
 let sessionRenderKey = ''
 let pendingSessionsData = null
 let renamingSessionId = ''
@@ -384,9 +388,26 @@ input.addEventListener('keydown', (event) => {
   }
   if (event.key === 'Enter') {
     event.preventDefault()
+    if (input.value.trim().startsWith('@')) {
+      window.topbar.mention().then((result) => {
+        if (result?.ok) {
+          input.value = ''
+          input.classList.remove('error')
+        }
+      }).catch(() => {})
+      return
+    }
     void navigate()
   }
   if (event.key === 'Escape') input.blur()
+})
+const commandBtn = document.getElementById('command')
+commandBtn.addEventListener('click', () => { void window.topbar.command(input.value) })
+document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    void window.topbar.command(input.value)
+  }
 })
 back.addEventListener('click', () => window.topbar.back())
 forward.addEventListener('click', () => window.topbar.forward())

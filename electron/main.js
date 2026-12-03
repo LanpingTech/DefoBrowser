@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -2046,8 +2046,7 @@ async function createWindow() {
     if (event.sender !== topbarView.webContents) return { ok: false, tabs: [] }
     return { ok: true, tabs: viewHost.listHumanTabs() }
   })
-  ipcMain.handle('workbench:ask-ai', async (event, value) => {
-    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+  async function askAiWithPage(value) {
     const question = String(value ?? '').trim().slice(0, 2000)
     if (!question) return { ok: false, error: '请输入问题' }
     const page = await readActivePageContext()
@@ -2055,9 +2054,9 @@ async function createWindow() {
       ? `【提问】\n${question}\n\n【当前页面】\n标题：${page.title}\n网址：${page.url}\n${page.selection ? `选中内容：\n${page.selection}` : page.pageText ? `页面内容：\n${page.pageText}` : ''}\n\n`
       : `【提问】\n${question}\n\n`
     return insertIntoChat(context)
-  })
-  ipcMain.handle('workbench:cite-page', async (event) => {
-    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+  }
+
+  async function citeCurrentPage() {
     const page = await readActivePageContext()
     if (!page.ok) return page
     if (!page.selection && !page.pageText) return { ok: false, error: '当前页面没有可引用的内容' }
@@ -2065,7 +2064,278 @@ async function createWindow() {
     const inserted = await insertIntoChat(context)
     if (!inserted.ok) return inserted
     return { ok: true, selected: page.selection !== '', chars: context.length }
+  }
+
+  function notifyTopbar(text) {
+    if (!text) return
+    if (topbarView && !topbarView.webContents.isDestroyed()) {
+      topbarView.webContents.send('workbench:topbar-toast', { text: String(text) })
+    }
+  }
+
+  async function insertReference(text) {
+    const result = await insertIntoChat(text)
+    notifyTopbar(result.ok ? '已插入到对话' : (result.error ?? '插入失败'))
+    return result
+  }
+
+  function referenceTab(task) {
+    const label = String(task?.label || task?.url || '标签').trim()
+    const url = String(task?.url || '').trim()
+    return insertReference(`@标签：${label}${url ? `\n${url}` : ''}\n`)
+  }
+
+  function referenceSpace(task) {
+    const label = String(task?.label || task?.key || '空间').trim()
+    return insertReference(`@空间：${label}\n`)
+  }
+
+  async function referenceFile() {
+    const selection = await dialog.showOpenDialog({
+      title: '引用文件',
+      properties: ['openFile'],
+    })
+    if (selection.canceled || !selection.filePaths?.[0]) return { ok: false, canceled: true }
+    return insertReference(`@文件：${selection.filePaths[0]}\n`)
+  }
+
+  function buildMentionItems() {
+    const tabs = viewHost.listHumanTabs()
+    const spaces = viewHost.listTasks()
+    const tabItems = tabs.length > 0
+      ? tabs.slice(0, 30).map(task => ({
+        label: String(task.label || task.url || '浏览标签').slice(0, 90),
+        click: () => { void referenceTab(task) },
+      }))
+      : [{ label: '暂无浏览标签', enabled: false }]
+    const spaceItems = spaces.length > 0
+      ? spaces.slice(0, 30).map(task => ({
+        label: String(task.label || task.key || '智能体空间').slice(0, 90),
+        click: () => { void referenceSpace(task) },
+      }))
+      : [{ label: '暂无智能体空间', enabled: false }]
+    return [
+      { label: '浏览标签', submenu: tabItems },
+      { label: '智能体空间', submenu: spaceItems },
+      { type: 'separator' },
+      { label: '选择文件…', click: () => { void referenceFile() } },
+    ]
+  }
+
+  function showMentionMenu() {
+    const menu = Menu.buildFromTemplate(buildMentionItems())
+    menu.popup()
+    return { ok: true }
+  }
+
+  async function pasteImageToChat(image) {
+    if (!image || image.isEmpty()) return { ok: false, error: '截图为空' }
+    if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板尚未就绪' }
+    try {
+      const blob = new Blob([image.toPNG()], { type: 'image/png' })
+      await clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    } catch (error) {
+      log(`clipboard image write failed: ${String(error?.message || error)}`)
+      return { ok: false, error: `无法写入剪贴板：${String(error?.message || error)}` }
+    }
+    try {
+      if (win.isMinimized?.()) win.restore?.()
+      win.show()
+      win.focus()
+      rightView.webContents.focus()
+      const focused = await rightView.webContents.executeJavaScript(`(() => {
+        const editor = document.querySelector('[contenteditable="true"]');
+        if (!editor) return false;
+        editor.focus();
+        return true;
+      })()`, true)
+      if (!focused) return { ok: false, error: '对话输入框尚未就绪' }
+      rightView.webContents.paste()
+      await new Promise(resolve => setTimeout(resolve, 350))
+      notifyTopbar('截图已放入对话')
+      return { ok: true }
+    } catch (error) {
+      log(`screenshot paste failed: ${String(error?.message || error)}`)
+      return { ok: false, error: String(error?.message || error) }
+    }
+  }
+
+  const REGION_SELECT_SCRIPT = `(() => new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:crosshair;background:rgba(15,23,42,.18);';
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;border:2px solid #2f6fdf;background:rgba(47,111,223,.12);display:none;pointer-events:none;z-index:2147483647;';
+    const hint = document.createElement('div');
+    hint.textContent = '拖动选择区域，Esc 取消';
+    hint.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:rgba(15,23,42,.85);color:#fff;font:12px/1.4 system-ui,sans-serif;z-index:2147483647;pointer-events:none;';
+    overlay.appendChild(hint);
+    document.documentElement.appendChild(overlay);
+    document.documentElement.appendChild(box);
+    let start = null;
+    let done = false;
+    const cleanup = () => {
+      overlay.remove();
+      box.remove();
+      document.removeEventListener('keydown', onKey, true);
+    };
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve(value);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(null);
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    overlay.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      start = { x: event.clientX, y: event.clientY };
+      box.style.display = 'block';
+      box.style.left = start.x + 'px';
+      box.style.top = start.y + 'px';
+      box.style.width = '0px';
+      box.style.height = '0px';
+    });
+    overlay.addEventListener('mousemove', (event) => {
+      if (start === null) return;
+      const x = Math.min(start.x, event.clientX);
+      const y = Math.min(start.y, event.clientY);
+      box.style.left = x + 'px';
+      box.style.top = y + 'px';
+      box.style.width = Math.abs(event.clientX - start.x) + 'px';
+      box.style.height = Math.abs(event.clientY - start.y) + 'px';
+    });
+    overlay.addEventListener('mouseup', (event) => {
+      if (start === null) return;
+      const x = Math.min(start.x, event.clientX);
+      const y = Math.min(start.y, event.clientY);
+      const width = Math.abs(event.clientX - start.x);
+      const height = Math.abs(event.clientY - start.y);
+      if (width < 8 || height < 8) {
+        finish(null);
+        return;
+      }
+      finish({ x, y, width, height });
+    });
+    overlay.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      finish(null);
+    });
+    setTimeout(() => finish(null), 30000);
+  }))()`
+
+  async function captureScreenshotAsk(region) {
+    const record = viewHost.activeRecord()
+    if (!record) {
+      notifyTopbar('当前没有打开的页面')
+      return { ok: false, error: '当前没有打开的页面' }
+    }
+    try {
+      if (!region) {
+        const image = await record.view.webContents.capturePage()
+        return await pasteImageToChat(image)
+      }
+      const rect = await record.view.webContents.executeJavaScript(REGION_SELECT_SCRIPT, true)
+      if (!rect) {
+        notifyTopbar('已取消区域选择')
+        return { ok: false, canceled: true }
+      }
+      await new Promise(resolve => setTimeout(resolve, 120))
+      const image = await record.view.webContents.capturePage({
+        x: Math.max(0, Math.round(rect.x)),
+        y: Math.max(0, Math.round(rect.y)),
+        width: Math.max(1, Math.round(rect.width)),
+        height: Math.max(1, Math.round(rect.height)),
+      })
+      return await pasteImageToChat(image)
+    } catch (error) {
+      const message = String(error?.message || error)
+      log(`screenshot ask failed: ${message}`)
+      notifyTopbar(`截图失败：${message.slice(0, 80)}`)
+      return { ok: false, error: message }
+    }
+  }
+
+  async function runWorkflowFromMenu(name) {
+    if (!agentServer) {
+      notifyTopbar('智能体接入未开启')
+      return
+    }
+    try {
+      await agentServer.runWorkflow(String(name ?? ''))
+      notifyTopbar(`妙招已完成：${name}`)
+    } catch (error) {
+      notifyTopbar(`妙招失败：${String(error?.message || error)}`)
+    }
+  }
+
+  function showTopbarCommandMenu(value) {
+    const text = String(value ?? '').trim().slice(0, 500)
+    const workflows = listAgentWorkflows()
+    const items = [
+      {
+        label: text ? `问 AI：${text.slice(0, 40)}` : '问 AI（在地址栏输入问题）',
+        enabled: text !== '',
+        click: () => { void askAiWithPage(text) },
+      },
+      { label: '引用选区 / 页面', click: () => { void citeCurrentPage() } },
+      { type: 'separator' },
+      { label: '截图提问（当前页面）', click: () => { void captureScreenshotAsk(false) } },
+      { label: '区域截图提问', click: () => { void captureScreenshotAsk(true) } },
+      { type: 'separator' },
+      { label: '@ 引用标签 / 空间 / 文件', submenu: buildMentionItems() },
+      { type: 'separator' },
+      { label: '新建智能体会话', click: () => { void newDshSession() } },
+    ]
+    if (workflows.length > 0) {
+      items.push({
+        label: '运行妙招',
+        submenu: workflows.slice(0, 25).map(workflow => ({
+          label: String(workflow.name ?? '').slice(0, 80),
+          click: () => { void runWorkflowFromMenu(workflow.name) },
+        })),
+      })
+    } else {
+      items.push({ label: '运行妙招（暂无）', enabled: false })
+    }
+    items.push({ type: 'separator' })
+    items.push({ label: '插件', click: () => { void dshMenu('插件') } })
+    items.push({ label: '自动化', click: () => { void dshMenu('自动化任务') } })
+    const menu = Menu.buildFromTemplate(items)
+    menu.popup()
+    return { ok: true }
+  }
+
+  ipcMain.handle('workbench:ask-ai', async (event, value) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return askAiWithPage(value)
   })
+  ipcMain.handle('workbench:cite-page', async (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return citeCurrentPage()
+  })
+  ipcMain.handle('workbench:topbar-command', (event, value) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return showTopbarCommandMenu(value)
+  })
+  ipcMain.handle('workbench:topbar-mention', (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return showMentionMenu()
+  })
+  for (const view of [rightView, railView]) {
+    view.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      if (!(input.control || input.meta)) return
+      if (String(input.key || '').toLowerCase() !== 'k') return
+      event.preventDefault()
+      showTopbarCommandMenu('')
+    })
+  }
   ipcMain.on('workbench:address-back', (event) => {
     if (event.sender !== topbarView.webContents) return
     viewHost.back()

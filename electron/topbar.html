@@ -193,6 +193,12 @@
     }
     .cite-btn:hover { background: #f5f7fa; color: #111827; }
     .cite-btn:disabled { opacity: .6; cursor: default; }
+    .command-btn {
+      flex: none; height: 28px; width: 28px; padding: 0;
+      border: 1px solid #d8dee8; border-radius: 8px;
+      background: #fff; color: #4b5563; font-size: 13px; line-height: 1; cursor: pointer;
+    }
+    .command-btn:hover { background: #f5f7fa; color: #111827; }
     #url {
       flex: 1; min-width: 100px; width: 100%; height: 28px;
       border: 1px solid #d8dee8; border-radius: 8px;
@@ -270,6 +276,7 @@
         <div class="address">
           <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索，Ctrl+Enter 问 AI">
           <button class="cite-btn" id="cite" title="把当前页选区或页面内容引用到右侧对话">引用</button>
+          <button class="command-btn" id="command" title="命令菜单（Ctrl+K）" aria-label="命令菜单">⌘</button>
         </div>
       </div>
       <div class="bar-spacer"></div>
