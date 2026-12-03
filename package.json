@@ -96,7 +96,36 @@
       "runAfterFinish": true,
       "menuCategory": false
     },
-    "afterPack": "scripts/patch-exe-resources.cjs"
+    "afterPack": "scripts/patch-exe-resources.cjs",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "artifactName": "Defo-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "assets/defo-icon.png",
+      "artifactName": "Defo-${version}-${arch}.${ext}"
+    }
   },
   "author": "览平科技工作室"
 }
