@@ -103,6 +103,7 @@ Usage:
   defo-agent content [--format markdown] [--selector css] [--space name]
   defo-agent execute <script> [--space name]
   defo-agent tabs [--space name]
+  defo-agent close [--space name]
   defo-agent tasks
   defo-agent call <tool> <json> [--space name]
   defo-agent batch <json-array> [--space name]
@@ -200,6 +201,10 @@ Each --space maps to an isolated Defo agent task; the human's own tab is untouch
   }
   if (command === 'tabs') {
     print(await request(loadEndpoint(), '/call', { space, tool: 'browser_list_tabs', args: {} }))
+    return
+  }
+  if (command === 'close') {
+    print(await request(loadEndpoint(), '/call', { space, tool: 'browser_close_space', args: {} }))
     return
   }
   if (command === 'call') {

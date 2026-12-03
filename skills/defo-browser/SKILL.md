@@ -16,7 +16,10 @@ Defo user-data directory.
 - A space is isolated from the human's "我的浏览" tabs and from other agents' spaces.
 - Do not switch to or operate the human's tabs. If the page needs a human login or
   CAPTCHA, ask the user to complete it in the Defo window, then re-snapshot.
-- Close the task from the Defo UI when the goal is finished.
+- Close the task from the Defo UI when the goal is finished, or run
+  `defo-agent.mjs close --space "采购比价"`.
+- A space is capped at 8 tabs and expires after two hours idle unless the user is
+  viewing it. Close spaces explicitly when the goal is done.
 
 ## Workflow
 
@@ -57,6 +60,7 @@ filesystem or shell access through this skill.
 - `content [--format markdown] [--selector css]`
 - `execute <script>`
 - `tabs`
+- `close` — release this space and its tabs when the goal is done
 - `tasks`
 - `call <tool> <json>` — raw bridge call
 - `batch <json-array>` — run a short sequence of `{ tool, args }` steps in one call;

@@ -6,6 +6,9 @@ import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
 
 const MAX_BODY = 1024 * 1024
 const TOOL_PREFIX = 'external:'
+const MAX_SPACES = Math.max(1, Number(process.env.DEFO_AGENT_MAX_SPACES) || 8)
+const MAX_TABS_PER_SPACE = Math.max(1, Number(process.env.DEFO_AGENT_MAX_TABS) || 8)
+const SPACE_IDLE_TTL_MS = Math.max(60_000, Number(process.env.DEFO_AGENT_SPACE_TTL_MS) || 2 * 60 * 60 * 1000)
 
 function tokenMatches(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string') return false
@@ -159,16 +162,30 @@ function toolError(error) {
   return { error: message.slice(0, 1200) }
 }
 
-async function callTool(provider, viewHost, { space, tool, args }) {
+function createProvider(host) {
+  return new ElectronBrowserProvider(host, {
+    httpOnly: true,
+    snapshotMaxElements: 80,
+    contentMaxChars: 100_000,
+    readRoots: [],
+    writeRoots: [],
+  })
+}
+
+async function callTool(state, viewHost, { space, tool, args }) {
   if (typeof tool !== 'string' || tool === '') throw new Error('tool is required')
-  const key = spaceKeyOf(space)
-  const label = typeof space === 'string' ? space.trim() : '外部 Agent'
-  const session = await provider.open({ key, label })
+  const { provider, session } = state
   const input = args && typeof args === 'object' ? args : {}
 
   switch (tool) {
     case 'browser_open': {
       const url = assertHttpUrl(input.url)
+      if (input.newTab === true) {
+        const tabs = await provider.listTabs(session)
+        if (tabs.length >= MAX_TABS_PER_SPACE) {
+          throw new Error(`space tab limit reached (${MAX_TABS_PER_SPACE}); close a tab first`)
+        }
+      }
       await provider.openUrl(session, { url, ...(input.newTab === true ? { newTab: true } : {}) })
       return await provider.snapshot(session, { limit: input.limit ?? 60 })
     }
@@ -234,7 +251,7 @@ async function callTool(provider, viewHost, { space, tool, args }) {
           continue
         }
         try {
-          const value = await callTool(provider, viewHost, {
+          const value = await callTool(state, viewHost, {
             space,
             tool: step.tool,
             args: step.args,
@@ -256,14 +273,67 @@ export async function startAgentServer({ viewHost, endpointFile, log }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
-  const host = new AgentViewHost(viewHost)
-  const provider = new ElectronBrowserProvider(host, {
-    httpOnly: true,
-    snapshotMaxElements: 80,
-    contentMaxChars: 100_000,
-    readRoots: [],
-    writeRoots: [],
-  })
+  const spaces = new Map()
+
+  async function openSpace(spaceName) {
+    const key = spaceKeyOf(spaceName)
+    const existing = spaces.get(key)
+    if (existing) {
+      existing.lastUsedAt = Date.now()
+      return existing
+    }
+    await pruneSpaces()
+    if (spaces.size >= MAX_SPACES) {
+      throw new Error(`external space limit reached (${MAX_SPACES}); close an idle space first`)
+    }
+    const label = spaceName.trim()
+    const host = new AgentViewHost(viewHost)
+    const provider = createProvider(host)
+    const session = await provider.open({ key, label })
+    const state = {
+      key,
+      label,
+      host,
+      provider,
+      session,
+      inFlight: 0,
+      lastUsedAt: Date.now(),
+    }
+    spaces.set(key, state)
+    return state
+  }
+
+  async function closeSpace(spaceName) {
+    const key = spaceKeyOf(spaceName)
+    const state = spaces.get(key)
+    if (!state) {
+      try { viewHost.dismissTask(key) } catch {}
+      return { closed: false }
+    }
+    try { viewHost.updateTask(key, { status: 'idle', control: 'agent' }) } catch {}
+    for (const handle of [...state.host.handles.values()]) {
+      try { state.host.destroyView(handle) } catch {}
+    }
+    try { viewHost.dismissTask(key) } catch {}
+    spaces.delete(key)
+    return { closed: true }
+  }
+
+  async function pruneSpaces() {
+    const now = Date.now()
+    for (const [key, state] of spaces) {
+      if (state.inFlight > 0) continue
+      if (now - state.lastUsedAt < SPACE_IDLE_TTL_MS) continue
+      const task = viewHost.getTask(key)
+      if (task?.active) continue
+      log?.(`agent space expired: ${state.label}`)
+      await closeSpace(state.label).catch(() => {})
+    }
+  }
+
+  const pruneTimer = setInterval(() => { void pruneSpaces() }, 60_000)
+  if (typeof pruneTimer.unref === 'function') pruneTimer.unref()
+
   const server = createServer(async (req, res) => {
     try {
       if (!loopback(req)) return send(res, 403, { error: 'loopback only' })
@@ -276,14 +346,34 @@ export async function startAgentServer({ viewHost, endpointFile, log }) {
       if (!tokenMatches(presented, token)) return send(res, 401, { error: 'unauthorized' })
       if (url.pathname === '/spaces') {
         if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' })
-        return send(res, 200, { tasks: await viewHost.listTasks() })
+        return send(res, 200, {
+          tasks: await viewHost.listTasks(),
+          spaces: [...spaces.values()].map(state => ({
+            space: state.label,
+            key: state.key,
+            lastUsedAt: new Date(state.lastUsedAt).toISOString(),
+            tabs: state.host.handles.size,
+          })),
+        })
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
       const body = await readJson(req)
       if (url.pathname !== '/call') return send(res, 404, { error: 'not found' })
       try {
-        const value = await callTool(provider, viewHost, body)
-        return send(res, 200, { ok: true, value })
+        if (body.tool === 'browser_close_space') {
+          const value = await closeSpace(body.space)
+          return send(res, 200, { ok: true, value })
+        }
+        const state = await openSpace(body.space)
+        state.inFlight += 1
+        state.lastUsedAt = Date.now()
+        try {
+          const value = await callTool(state, viewHost, body)
+          return send(res, 200, { ok: true, value })
+        } finally {
+          state.inFlight -= 1
+          state.lastUsedAt = Date.now()
+        }
       } catch (error) {
         log?.(`agent tool failed: ${String(error?.message || error)}`)
         return send(res, 400, { ok: false, ...toolError(error) })
@@ -315,6 +405,8 @@ export async function startAgentServer({ viewHost, endpointFile, log }) {
     url: endpoint.url,
     endpointFile,
     close: async () => {
+      clearInterval(pruneTimer)
+      await Promise.all([...spaces.values()].map(state => closeSpace(state.label).catch(() => {})))
       await new Promise((resolve) => server.close(() => resolve()))
       try { unlinkSync(endpointFile) } catch {}
     },
