@@ -110,6 +110,14 @@
     .nav button:hover:not(:disabled) { background: #eef2f7; color: #111827; }
     .nav button:disabled { opacity: .35; cursor: default; }
     #reload { font-size: 15px; }
+    .address-block {
+      flex: 0 0 var(--address-width); width: var(--address-width); min-width: 0;
+      height: 100%; display: flex; align-items: center; gap: 6px;
+      -webkit-app-region: no-drag;
+    }
+    .address-block .nav { flex: none; }
+    .address-block .address { flex: 1 1 auto; width: auto; min-width: 0; }
+    .nav button svg { display: block; margin: auto; }
     .address {
       flex: 0 0 var(--address-width);
       width: var(--address-width);
@@ -185,11 +193,6 @@
           <img class="mark" src="./defo-mark.png" alt="">
           <span class="name">Defo智能浏览器</span>
         </div>
-        <div class="nav">
-          <button id="back" title="后退" aria-label="后退">‹</button>
-          <button id="forward" title="前进" aria-label="前进">›</button>
-          <button id="reload" title="刷新" aria-label="刷新">↻</button>
-        </div>
       </div>
       <div class="tabs-area">
         <div class="tabs" id="tabs" role="tablist"></div>
@@ -211,9 +214,16 @@
     </div>
     <div class="bar">
       <div class="bottom-left"></div>
-      <div class="address">
-        <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索，Ctrl+Enter 问 AI">
-        <button class="cite-btn" id="cite" title="把当前页选区或页面内容引用到右侧对话">引用</button>
+      <div class="address-block">
+        <div class="nav">
+          <button id="back" title="后退" aria-label="后退"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11 7H3M6.5 3.5L3 7l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button id="forward" title="前进" aria-label="前进"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7h8M7.5 3.5L11 7l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button id="reload" title="刷新" aria-label="刷新">↻</button>
+        </div>
+        <div class="address">
+          <input id="url" type="text" spellcheck="false" autocomplete="off" placeholder="输入网址或搜索，Ctrl+Enter 问 AI">
+          <button class="cite-btn" id="cite" title="把当前页选区或页面内容引用到右侧对话">引用</button>
+        </div>
       </div>
       <div class="sessionbar">
         <span class="session-title muted" id="session-title">新会话</span>
