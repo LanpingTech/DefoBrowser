@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('workbench', {
   activateLoginProfile: (site, id) => ipcRenderer.invoke('workbench:login-activate', site, id),
   openLoginProfile: (site, id) => ipcRenderer.invoke('workbench:login-open', site, id),
   clearLoginProfile: (site, id) => ipcRenderer.invoke('workbench:login-clear', site, id),
+  importChromeCookies: (site, id) => ipcRenderer.invoke('workbench:login-import-chrome', site, id),
   removeLoginProfile: (site, id) => ipcRenderer.invoke('workbench:login-remove', site, id),
   agentAccess: () => ipcRenderer.invoke('workbench:agent-access'),
   toggleAgentAccess: () => ipcRenderer.invoke('workbench:agent-toggle'),

@@ -580,6 +580,69 @@ async function clearLoginState(account) {
   await target.clearCache()
 }
 
+async function importChromeCookies(account) {
+  let host = ''
+  try { host = new URL(account.loginUrl).hostname } catch {}
+  if (!host) throw new Error('账号需要先填写登录网址')
+  const script = join(ROOT, 'scripts', 'import-chrome-cookies.mjs')
+  const result = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script, '--domain', host], {
+      cwd: ROOT,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    })
+    let stdout = ''
+    let stderr = ''
+    const timer = setTimeout(() => {
+      child.kill()
+      reject(new Error('读取 Chrome Cookies 超时'))
+    }, 30_000)
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', chunk => { stdout += chunk })
+    child.stderr.on('data', chunk => { stderr += chunk })
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (code !== 0) {
+        reject(new Error(stderr.trim().split('\n').pop() || '读取 Chrome Cookies 失败'))
+        return
+      }
+      try { resolve(JSON.parse(stdout.trim().split('\n').pop())) } catch {
+        reject(new Error('Chrome Cookies 返回格式异常'))
+      }
+    })
+  })
+  const target = session.fromPartition(loginPartition(account.profileKey))
+  let imported = 0
+  let failed = 0
+  for (const cookie of Array.isArray(result.cookies) ? result.cookies : []) {
+    const cookieHost = String(cookie.domain || '').replace(/^\./, '')
+    if (!cookieHost || !cookie.name) continue
+    const url = `${cookie.secure ? 'https' : 'http'}://${cookieHost}${cookie.path || '/'}`
+    try {
+      await target.cookies.set({
+        url,
+        name: cookie.name,
+        value: cookie.value,
+        path: cookie.path || '/',
+        secure: cookie.secure === true,
+        httpOnly: cookie.httpOnly === true,
+        ...(cookie.expirationDate !== undefined ? { expirationDate: cookie.expirationDate } : {}),
+        sameSite: cookie.sameSite || 'unspecified',
+      })
+      imported += 1
+    } catch {
+      failed += 1
+    }
+  }
+  return { imported, failed, skipped: Number(result.skipped || 0) }
+}
+
 async function openLoginAccount(site, id) {
   const account = loginProfiles.activate(site, id)
   if (!account) return { ok: false, error: '账号不存在' }
@@ -1372,6 +1435,17 @@ async function createWindow() {
   ipcMain.handle('workbench:login-open', (event, site, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return openLoginAccount(site, id).catch(error => ({ ok: false, error: String(error?.message || error) }))
+  })
+  ipcMain.handle('workbench:login-import-chrome', async (event, site, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const account = loginProfiles.get(site, id)
+      if (!account) return { ok: false, error: '账号不存在' }
+      const result = await importChromeCookies(account)
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
   })
   ipcMain.handle('workbench:login-clear', async (event, site, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

@@ -67,6 +67,7 @@
       "assets/defo-icon.png",
       "assets/defo.ico",
       "scripts/setup.mjs",
+      "scripts/import-chrome-cookies.mjs",
       "package.json",
       "!**/*.map"
     ],

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-const SERVER_INFO = { name: 'defo-browser', version: '0.0.2' }
+const SERVER_INFO = { name: 'defo-browser', version: '0.0.3' }
 const PROTOCOL_VERSION = '2024-11-05'
 const endpointArgIndex = process.argv.indexOf('--endpoint')
 const explicitEndpoint = endpointArgIndex >= 0 ? process.argv[endpointArgIndex + 1] : process.env.DEFO_AGENT_ENDPOINT

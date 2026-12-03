@@ -17,6 +17,7 @@ const loginFormName = document.getElementById('login-form-name')
 const loginFormUrl = document.getElementById('login-form-url')
 const loginFormSave = document.getElementById('login-form-save')
 const loginFormCancel = document.getElementById('login-form-cancel')
+const loginImportChrome = document.getElementById('login-import-chrome')
 const agentAccessStatus = document.getElementById('agent-access-status')
 const agentAccessToggle = document.getElementById('agent-access-toggle')
 const agentInstallSkill = document.getElementById('agent-install-skill')
@@ -324,12 +325,14 @@ function openLoginEditor(account) {
   loginFormSite.disabled = Boolean(account)
   loginFormName.value = account?.name ?? ''
   loginFormUrl.value = account?.loginUrl ?? ''
+  loginImportChrome.hidden = !account
   loginModal.hidden = false
   ;(account ? loginFormName : loginFormSite).focus()
 }
 
 function closeLoginEditor() {
   loginModal.hidden = true
+  loginImportChrome.hidden = true
   loginEditing = undefined
 }
 
@@ -385,6 +388,18 @@ document.addEventListener('keydown', (event) => {
     closeLoginEditor()
   }
 }, true)
+loginImportChrome?.addEventListener('click', async () => {
+  if (!loginEditing) return
+  loginImportChrome.disabled = true
+  const result = await window.workbench.importChromeCookies(loginEditing.site, loginEditing.id)
+  loginImportChrome.disabled = false
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '导入失败', '导入 Chrome')
+    return
+  }
+  await showAlert(`已导入 ${result.imported} 个 Cookie${result.skipped ? `，跳过 ${result.skipped} 个` : ''}`, '导入 Chrome')
+})
+
 loginFormSave?.addEventListener('click', async () => {
   const payload = {
     site: loginFormSite.value.trim(),

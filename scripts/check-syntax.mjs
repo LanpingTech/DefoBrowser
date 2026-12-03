@@ -16,6 +16,8 @@ const files = [
   'platform/bridge-host.js',
   'platform/index.js',
   'platform/provider.js',
+  'scripts/import-chrome-cookies.mjs',
+  'scripts/patch-dsh-browser-plus.mjs',
   'scripts/setup.mjs',
   'skills/defo-browser/scripts/defo-agent.mjs',
   'skills/defo-browser/scripts/defo-mcp.mjs',
