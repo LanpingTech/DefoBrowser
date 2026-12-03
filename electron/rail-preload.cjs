@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('workbench', {
   promoteTask: key => ipcRenderer.invoke('workbench:promote-task', key),
   stopTask: key => ipcRenderer.invoke('workbench:stop-task', key),
   clearResult: () => ipcRenderer.invoke('workbench:clear-result'),
+  openArtifact: filePath => ipcRenderer.invoke('workbench:open-artifact', filePath),
+  exportTrail: () => ipcRenderer.invoke('workbench:export-trail'),
   takeover: key => ipcRenderer.send('workbench:takeover', key),
   humanDone: id => ipcRenderer.send('workbench:human-done', id),
   exportResult: format => ipcRenderer.invoke('workbench:export-result', format),

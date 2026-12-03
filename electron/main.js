@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, screen, session, shell } from 'electron'
+import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -49,6 +49,7 @@ const PATCH = join(ROOT, 'patch', 'workbench.cordis.yml')
 const ADAPTERS_DIR = join(ROOT, 'adapters')
 const LOG_DIR = join(ROOT, 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
+const TRAIL_DIR = join(app.getPath('userData'), 'trail')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
 const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
 const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
@@ -86,6 +87,19 @@ let bridge
 let agentServer
 const agentAudit = []
 const agentApprovals = new Map()
+const trailHistory = []
+const TRAIL_SHOT_ACTIONS = new Set([
+  'navigate',
+  'reload',
+  'click',
+  'clickRef',
+  'doubleClick',
+  'fill',
+  'type',
+  'pressKey',
+  'download',
+  'uploadFile',
+])
 
 function loadAgentPolicy() {
   try {
@@ -224,9 +238,79 @@ function sendTasks(tasks) {
 }
 
 function sendTrail(item) {
-  if (railView && !railView.webContents.isDestroyed()) {
-    railView.webContents.send('workbench:trail', item)
+  if (!railView || railView.webContents.isDestroyed()) return
+  const entry = item?.entry
+  if (!entry) return
+  const deliver = (capture = {}) => {
+    const next = {
+      ...entry,
+      ...(capture.thumbnail ? { thumbnail: capture.thumbnail } : {}),
+      ...(capture.screenshot ? { screenshot: capture.screenshot } : {}),
+    }
+    trailHistory.push({ ...next, viewId: item.viewId ?? '', taskKey: item.taskKey ?? '' })
+    if (trailHistory.length > 200) trailHistory.splice(0, trailHistory.length - 200)
+    if (railView && !railView.webContents.isDestroyed()) {
+      railView.webContents.send('workbench:trail', { ...item, entry: next })
+    }
   }
+  if (!viewHost || !item.viewId || !TRAIL_SHOT_ACTIONS.has(String(entry.action ?? ''))) {
+    deliver()
+    return
+  }
+  void viewHost.captureTrail(item.viewId, entry).then((file) => {
+    if (!file) return deliver()
+    let thumbnail = ''
+    try {
+      const image = nativeImage.createFromPath(file)
+      if (!image.isEmpty()) thumbnail = image.resize({ width: 220 }).toDataURL()
+    } catch {}
+    deliver({ thumbnail, screenshot: file })
+  }).catch(() => deliver())
+}
+
+function trailDisplayTime(value) {
+  const date = new Date(value ?? Date.now())
+  return Number.isNaN(date.getTime())
+    ? String(value ?? '')
+    : date.toLocaleString('zh-CN', { hour12: false })
+}
+
+function trailParamsText(params) {
+  if (!params || typeof params !== 'object') return ''
+  return Object.entries(params).slice(0, 6).map(([key, value]) => `${key}=${String(value)}`).join(' ')
+}
+
+function escapeTrailHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[character]))
+}
+
+function buildTrailHtml(entries) {
+  const rows = entries.slice().reverse().map((entry) => {
+    const ok = entry.ok === false
+    const thumbnail = typeof entry.thumbnail === 'string' && entry.thumbnail.startsWith('data:image/') ? entry.thumbnail : ''
+    return `<article>
+      <header><b>${escapeTrailHtml(entry.action ?? '动作')}</b><span class="${ok ? 'bad' : 'ok'}">${ok ? '失败' : '成功'}</span><time>${escapeTrailHtml(trailDisplayTime(entry.at))}</time></header>
+      ${entry.params ? `<div class="params">${escapeTrailHtml(trailParamsText(entry.params))}</div>` : ''}
+      ${thumbnail ? `<img src="${thumbnail}" alt="">` : ''}
+    </article>`
+  }).join('')
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Defo 操作轨迹</title><style>
+    body{margin:0;background:#f5f7fa;color:#1f2937;font:13px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif}
+    main{max-width:900px;margin:0 auto;padding:24px}
+    h1{font-size:20px;margin:0 0 4px}
+    .meta{color:#6b7280;font-size:12px;margin-bottom:18px}
+    article{background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:12px;margin-bottom:10px}
+    header{display:flex;align-items:center;gap:10px}
+    header b{font-size:13px}
+    header span{font-size:11px;border-radius:999px;padding:1px 8px}
+    header .ok{color:#1f7a4c;background:rgba(31,157,85,.08)}
+    header .bad{color:#b33a3a;background:rgba(214,69,69,.08)}
+    header time{margin-left:auto;color:#9aa3af;font-size:11px}
+    .params{color:#6b7280;font-size:11.5px;margin-top:4px;word-break:break-all}
+    img{display:block;width:100%;max-height:360px;object-fit:contain;object-position:top;background:#fff;border:1px solid #eef1f5;border-radius:8px;margin-top:10px}
+  </style></head><body><main><h1>Defo 操作轨迹</h1><div class="meta">共 ${entries.length} 条 · 导出于 ${escapeTrailHtml(new Date().toLocaleString('zh-CN', { hour12: false }))}</div>${rows}</main></body></html>`
 }
 
 function sendResult(result) {
@@ -1651,6 +1735,7 @@ async function createWindow() {
     getCenterBounds: () => browserBounds,
     onTasks: sendTasks,
     onTrail: sendTrail,
+    trailDir: TRAIL_DIR,
     onViewAdded: raiseSplitters,
     onAddress: (state) => {
       if (topbarView && !topbarView.webContents.isDestroyed()) {
@@ -1951,6 +2036,31 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     saveAgentPolicy(defaultPolicy())
     return agentPolicyState()
+  })
+  ipcMain.handle('workbench:open-artifact', async (event, filePath) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const known = trailHistory.some(entry => typeof entry.screenshot === 'string' && entry.screenshot === filePath)
+    if (!known) return { ok: false, error: '文件不在操作轨迹中' }
+    const error = await shell.openPath(String(filePath))
+    return error ? { ok: false, error } : { ok: true }
+  })
+  ipcMain.handle('workbench:export-trail', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (trailHistory.length === 0) return { ok: false, error: '暂无可导出的轨迹' }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    const selection = await dialog.showSaveDialog({
+      title: '导出操作轨迹',
+      buttonLabel: '保存',
+      defaultPath: join(app.getPath('downloads'), `Defo-操作轨迹-${stamp}.html`),
+      filters: [{ name: 'HTML', extensions: ['html'] }],
+    })
+    if (selection.canceled || !selection.filePath) return { ok: false, canceled: true }
+    try {
+      writeFileSync(selection.filePath, buildTrailHtml(trailHistory))
+      return { ok: true, path: selection.filePath }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
   })
   ipcMain.handle('workbench:workflows', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }

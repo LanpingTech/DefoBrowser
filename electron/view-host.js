@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, statSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { WebContentsView } from 'electron'
 import { DEFO_MARK_DATA_URL } from './defo-mark-data.js'
 
@@ -26,9 +26,10 @@ function textOfConsoleArg(arg) {
  * It owns real WebContentsView objects and speaks CDP through webContents.debugger.
  */
 export class WorkbenchViewHost {
-  constructor({ window, getCenterBounds, onTasks, onTrail, onAddress, onViewAdded }) {
+  constructor({ window, getCenterBounds, onTasks, onTrail, onAddress, onViewAdded, trailDir }) {
     this.window = window
     this.getCenterBounds = getCenterBounds
+    this.trailDir = trailDir
     this.onTasks = onTasks
     this.onTrail = onTrail
     this.onAddress = onAddress
@@ -791,6 +792,26 @@ export class WorkbenchViewHost {
     const record = this.views.get(viewId)
     const taskKey = record?.key ?? 'default'
     this.onTrail?.({ viewId, taskKey, entry })
+  }
+
+  async captureTrail(viewId, entry) {
+    const record = this.views.get(viewId)
+    if (!record || !this.trailDir) return ''
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      if (this.visibleTaskKey === record.key && this.activeViewByTask.get(record.key) === record.id) {
+        try {
+          const image = await record.view.webContents.capturePage()
+          if (!image.isEmpty()) {
+            mkdirSync(this.trailDir, { recursive: true })
+            const file = join(this.trailDir, `trail-${Date.now()}-${randomUUID().slice(0, 8)}.png`)
+            writeFileSync(file, image.toPNG())
+            return file
+          }
+        } catch {}
+      }
+      await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 120 : 280))
+    }
+    return ''
   }
 
   updateTask(key, update = {}) {

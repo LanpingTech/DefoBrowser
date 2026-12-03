@@ -1069,20 +1069,43 @@ function renderTrail() {
   trailCount.textContent = String(trailEntries.length)
   const clearTrail = document.getElementById('clear-trail')
   if (clearTrail) clearTrail.hidden = trailEntries.length === 0
+  const exportTrail = document.getElementById('export-trail')
+  if (exportTrail) exportTrail.hidden = trailEntries.length === 0
   if (trailEntries.length === 0) {
     trailEl.innerHTML = '<div class="empty">暂无轨迹</div>'
     return
   }
-  trailEl.innerHTML = trailEntries.map((item) => {
+  trailEl.innerHTML = trailEntries.map((item, index) => {
     const entry = item.entry ?? {}
     const action = entry.action ?? '动作'
     const ok = entry.ok === false ? '（失败）' : ''
     const params = entry.params && typeof entry.params === 'object'
       ? Object.entries(entry.params).slice(0, 2).map(([key, value]) => `${key}=${String(value)}`).join(' ')
       : ''
-    return `<div class="trail-item"><b>${escapeHtml(action)}</b>${escapeHtml(ok)} ${escapeHtml(params)}<span class="time">${escapeHtml(timeOf(entry.at))}</span></div>`
+    const thumbnail = typeof entry.thumbnail === 'string' && entry.thumbnail.startsWith('data:image/') ? entry.thumbnail : ''
+    return `<div class="trail-item${thumbnail ? ' has-shot' : ''}">
+      <div class="trail-text"><b>${escapeHtml(action)}</b>${escapeHtml(ok)} ${escapeHtml(params)}<span class="time">${escapeHtml(timeOf(entry.at))}</span></div>
+      ${thumbnail ? `<img class="trail-shot" data-shot-index="${index}" src="${escapeHtml(thumbnail)}" alt="步骤截图">` : ''}
+    </div>`
   }).join('')
+  for (const image of trailEl.querySelectorAll('.trail-shot')) {
+    image.addEventListener('click', () => {
+      const entry = trailEntries[Number(image.dataset.shotIndex)]?.entry
+      if (typeof entry?.screenshot === 'string' && entry.screenshot) {
+        void window.workbench.openArtifact(entry.screenshot)
+      }
+    })
+  }
 }
+
+document.getElementById('export-trail')?.addEventListener('click', async () => {
+  const result = await window.workbench.exportTrail()
+  if (!result?.ok) {
+    if (!result?.canceled) await showAlert(result?.error ?? '导出失败', '导出轨迹')
+    return
+  }
+  await showAlert(`已导出到\n${result.path}`, '导出轨迹')
+})
 
 window.workbench.onTasks((tasks) => {
   renderTasks(tasks)
