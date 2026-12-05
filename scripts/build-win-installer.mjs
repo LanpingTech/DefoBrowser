@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { installerDefines } from './installer-version.mjs'
 
 const ROOT = join(import.meta.dirname, '..')
 const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version
@@ -25,7 +26,7 @@ if (!iscc) {
   process.exit(1)
 }
 
-run(iscc, [join(ROOT, 'installer', 'defo-setup.iss')])
+run(iscc, [...installerDefines(version), join(ROOT, 'installer', 'defo-setup.iss')])
 const installer = join(ROOT, 'dist', `Defo-Setup-${version}.exe`)
 if (!existsSync(installer)) {
   console.error(`installer was not created: ${installer}`)

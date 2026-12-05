@@ -1,4 +1,4 @@
-import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -10,6 +10,34 @@ import { startBridge } from './bridge-server.js'
 import { startAgentServer } from './agent-server.js'
 import { LoginProfileStore } from './login-profiles.js'
 import { writeCsv, writeXlsx } from './export.js'
+import {
+  isRedirectStatus,
+  normalizeSha256,
+  validateUpdateManifest,
+  validateUpdateUrl,
+  validateUpdateVersion,
+} from './update-policy.js'
+import { redactSensitive } from './log-redact.js'
+import { acquireInstanceLock } from './instance-guard.js'
+import { UPDATE_TICKET_TTL_MS, consumeUpdateTicket, createUpdateTicket } from './update-ticket.js'
+import { compareVersions } from './version-compare.js'
+import { buildHistoryContext, buildMultiTabContext, buildPageContext, buildSelectionContext, parseSourceBlocks, tabIdsInGroup } from './context-builder.js'
+import { auditClaims, buildAutoCitationReport, checkCitations, citationSummary } from './citation-check.js'
+import { buildInjectionNotice, detectPromptInjection } from './untrusted-content.js'
+import { ActionLimit } from './action-limit.js'
+import { selectDismissableTaskKeys } from './task-status.js'
+import { clearFilesInDirectory, clearTrailState, isPathInside, removeFileInside } from './artifact-cleanup.js'
+import { BookmarkStore } from './bookmarks.js'
+import { UiSettingsStore } from './ui-settings.js'
+import { WorkspaceStore, selectEmptyWorkspaceIds } from './workspaces.js'
+import { TabGroupStore, buildTabGroupView } from './tab-groups.js'
+import { humanTabsFromRecords, loadHumanTabs, saveHumanTabs } from './human-tabs.js'
+import { defaultBrowserRoots, readBrowserBookmarks, readBrowserHistory } from './chrome-import.js'
+import { createPowerShellDpapi, importPasswordsToVault, isChromiumPasswordImportAvailable, resolvePasswordRoots } from './chrome-passwords.js'
+import { PasswordVault, VAULT_UNAVAILABLE_MESSAGE, groupVaultEntries } from './password-vault.js'
+import { buildSessionReferenceText, extractLastAssistantText, findSessionFile, readSessionEvents } from './session-log.js'
+import { HistoryIndex } from './history-index.js'
+import { SessionModelStore, describeModelCatalog, hasModel, normalizeModelCatalog, resolveModelSelection } from './model-selection.js'
 import {
   POLICY_CATEGORIES,
   POLICY_LABELS,
@@ -31,8 +59,23 @@ try {
   app.setName('Defo智能浏览器')
   app.setPath('userData', legacyUserData)
 } catch {}
+const INSTANCE_LOCK_FILE = join(app.getPath('appData'), 'DefoBrowser', 'instance.lock')
+const instanceLock = acquireInstanceLock({ file: INSTANCE_LOCK_FILE })
+const instanceHeartbeat = instanceLock.ok
+  ? setInterval(() => {
+      if (instanceLock.ensure()) return
+      console.error('global instance lock lost; quitting this instance')
+      app.quit()
+    }, 5000)
+  : undefined
+instanceHeartbeat?.unref?.()
+process.on('exit', () => { try { if (instanceLock.ok) instanceLock.release() } catch {} })
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
-if (!hasSingleInstanceLock) app.quit()
+const canStart = hasSingleInstanceLock && instanceLock.ok
+if (!canStart) {
+  if (instanceLock.ok) instanceLock.release()
+  app.quit()
+}
 const RAIL_WIDTH = 360
 const RIGHT_WIDTH = 460
 const MIN_RAIL_WIDTH = 300
@@ -47,11 +90,14 @@ const PROFILE_DIR = join(DSH_HOME, 'profiles', PROFILE)
 const DSH_BIN = join(ROOT, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
 const PATCH = join(ROOT, 'patch', 'workbench.cordis.yml')
 const ADAPTERS_DIR = join(ROOT, 'adapters')
-const LOG_DIR = join(ROOT, 'logs')
+const LOG_DIR = join(app.getPath('userData'), 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
 const TRAIL_DIR = join(app.getPath('userData'), 'trail')
-const AGENT_DOWNLOAD_ROOT = join(app.getPath('downloads'), 'Defo Browser')
+const AGENT_DOWNLOAD_ROOT = process.env.DEFO_DOWNLOAD_ROOT || join(app.getPath('downloads'), 'Defo Browser')
+const ARTIFACTS_DIR = join(AGENT_DOWNLOAD_ROOT, 'artifacts')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
+const SESSION_MODELS_FILE = process.env.DEFO_SESSION_MODELS_FILE || join(app.getPath('userData'), 'session-models.json')
+const PASSWORD_VAULT_FILE = process.env.DEFO_PASSWORD_VAULT || join(app.getPath('userData'), 'password-vault.bin')
 const AGENT_ENDPOINT_FILE = process.env.DEFO_AGENT_ENDPOINT || join(app.getPath('userData'), 'agent-endpoint.json')
 const AGENT_APPROVALS_FILE = process.env.DEFO_AGENT_APPROVALS || join(app.getPath('userData'), 'agent-approvals.json')
 const AGENT_WORKFLOW_DIR = join(dirname(AGENT_ENDPOINT_FILE), 'workflows')
@@ -60,12 +106,21 @@ const SESSION_TABS_FILE = join(app.getPath('userData'), 'session-tabs.json')
 const SELECTOR_CACHE_DIR = join(app.getPath('userData'), 'selector-cache')
 const CHECKPOINT_DIR = join(app.getPath('userData'), 'agent-checkpoints')
 const loginProfiles = new LoginProfileStore(LOGIN_PROFILES_FILE)
+const sessionModels = new SessionModelStore(SESSION_MODELS_FILE)
+let passwordVault
+let passwordImporting = false
+
+function getPasswordVault() {
+  if (!passwordVault) passwordVault = new PasswordVault(PASSWORD_VAULT_FILE, safeStorage)
+  return passwordVault
+}
 const HUMAN_DIR = join(app.getPath('userData'), 'human')
 const BUNDLED_SKILL_DIR = join(ROOT, 'skills', 'defo-browser')
 const RAIL_HTML = join(ROOT, 'electron', 'rail.html')
 const RAIL_PRELOAD = join(ROOT, 'electron', 'rail-preload.cjs')
 const TOPBAR_HTML = join(ROOT, 'electron', 'topbar.html')
 const TOPBAR_PRELOAD = join(ROOT, 'electron', 'topbar-preload.cjs')
+const DSH_VIEW_PRELOAD = join(ROOT, 'electron', 'dsh-view-preload.cjs')
 const APP_ICON = join(ROOT, 'assets', 'defo.ico')
 const SPLITTER_HTML = join(ROOT, 'electron', 'splitter.html')
 const SPLITTER_PRELOAD = join(ROOT, 'electron', 'splitter-preload.cjs')
@@ -74,6 +129,28 @@ const CONFIRM_PRELOAD = join(ROOT, 'electron', 'confirm-preload.cjs')
 const LAYOUT_FILE = join(app.getPath('userData'), 'layout.json')
 const MODEL_SETTINGS_HTML = join(ROOT, 'electron', 'model-settings.html')
 const MODEL_SETTINGS_PRELOAD = join(ROOT, 'electron', 'model-settings-preload.cjs')
+const CONTEXT_PANEL_HTML = join(ROOT, 'electron', 'context-panel.html')
+const CONTEXT_PANEL_PRELOAD = join(ROOT, 'electron', 'context-panel-preload.cjs')
+const HISTORY_INDEX_FILE = process.env.DEFO_HISTORY_INDEX || join(app.getPath('userData'), 'history-index.json')
+const BOOKMARKS_FILE = process.env.DEFO_BOOKMARKS_FILE || join(app.getPath('userData'), 'bookmarks.json')
+const UI_SETTINGS_FILE = process.env.DEFO_UI_SETTINGS_FILE || join(app.getPath('userData'), 'ui-settings.json')
+const WORKSPACES_FILE = process.env.DEFO_WORKSPACES_FILE || join(app.getPath('userData'), 'workspaces.json')
+const TAB_GROUPS_FILE = process.env.DEFO_TAB_GROUPS_FILE || join(app.getPath('userData'), 'tab-groups.json')
+const HUMAN_TABS_FILE = process.env.DEFO_HUMAN_TABS_FILE || join(app.getPath('userData'), 'human-tabs.json')
+const historyIndex = new HistoryIndex(HISTORY_INDEX_FILE)
+const bookmarkStore = new BookmarkStore(BOOKMARKS_FILE)
+const uiSettings = new UiSettingsStore(UI_SETTINGS_FILE)
+const workspaceStore = new WorkspaceStore(WORKSPACES_FILE)
+const tabGroupStore = new TabGroupStore(TAB_GROUPS_FILE)
+let humanTabsSaveTimer
+let restoringHumanTabs = false
+const historyVisitSeen = new Map()
+let contextPanelWindow
+
+ipcMain.on('defo:selection-entry-setting', (event) => {
+  const settings = uiSettings.get()
+  event.returnValue = settings.selectionEntry !== false && settings.aiPanel !== false
+})
 const PI_AI_NS = 'llm-pi-ai'
 const MODEL_PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']
 const MODEL_ROUTE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
@@ -92,6 +169,11 @@ let bridge
 let agentServer
 const agentAudit = []
 const agentApprovals = new Map()
+const agentApprovalQueue = []
+let activeAgentApprovalId = ''
+const pausedTasks = new Set()
+const pausedPreviousStatus = new Map()
+const internalActionLimit = new ActionLimit(process.env.DEFO_MAX_INTERNAL_ACTIONS || 300)
 const trailHistory = []
 const TRAIL_SHOT_ACTIONS = new Set([
   'navigate',
@@ -109,6 +191,9 @@ const TRAIL_SHOT_ACTIONS = new Set([
 function loadExtraSessionTabs() {
   try {
     const value = JSON.parse(readFileSync(SESSION_TABS_FILE, 'utf8'))
+    sessionTabOrder = (Array.isArray(value?.order) ? value.order : [])
+      .map(id => String(id ?? ''))
+      .filter(id => /^session-[A-Za-z0-9-]+$/.test(id))
     for (const item of Array.isArray(value?.tabs) ? value.tabs : []) {
       const id = String(item?.id ?? '')
       if (!/^session-[A-Za-z0-9-]+$/.test(id)) continue
@@ -121,7 +206,7 @@ function loadExtraSessionTabs() {
 function saveExtraSessionTabs() {
   try {
     mkdirSync(dirname(SESSION_TABS_FILE), { recursive: true })
-    writeFileSync(SESSION_TABS_FILE, `${JSON.stringify({ version: 1, tabs: [...extraSessionTabs.values()] }, null, 2)}\n`)
+    writeFileSync(SESSION_TABS_FILE, `${JSON.stringify({ version: 1, tabs: [...extraSessionTabs.values()], order: sessionTabOrder }, null, 2)}\n`)
   } catch {}
 }
 
@@ -323,6 +408,77 @@ function startWorkflowScheduler() {
   workflowScheduleTimer.unref?.()
 }
 
+function pumpAgentApprovals() {
+  if (activeAgentApprovalId || agentApprovalQueue.length === 0) return
+  if (!railView || railView.webContents.isDestroyed()) {
+    while (agentApprovalQueue.length > 0) agentApprovalQueue.shift().resolve(false)
+    return
+  }
+  const entry = agentApprovalQueue.shift()
+  activeAgentApprovalId = entry.id
+  entry.timer = setTimeout(() => {
+    finishAgentApproval(entry.id, false, false, true)
+  }, 130_000)
+  agentApprovals.set(entry.id, entry)
+  railView.webContents.send('workbench:agent-approval', {
+    id: entry.id,
+    site: entry.site || '未知站点',
+    tool: entry.tool,
+    space: entry.space,
+    summary: entry.summary,
+    category: entry.category,
+    categories: entry.categories,
+    categoryLabel: POLICY_LABELS[entry.category] ?? '',
+    hardConfirm: entry.hardConfirm === true,
+    ...(entry.reason ? { reason: entry.reason } : {}),
+    level: 'ask',
+  })
+}
+
+function finishAgentApproval(id, allow, always, notifyCancel = false, global = false) {
+  const entry = agentApprovals.get(String(id ?? ''))
+  if (!entry) return
+  clearTimeout(entry.timer)
+  agentApprovals.delete(entry.id)
+  if (activeAgentApprovalId === entry.id) activeAgentApprovalId = ''
+  if (notifyCancel && railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:agent-approval-cancel', { id: entry.id })
+  }
+  if (allow === true && !entry.hardConfirm && entry.categories.length > 0 && (global || (always && entry.site))) {
+    let policy = loadAgentPolicy()
+    if (global) {
+      for (const value of entry.categories) policy.defaults[value] = 'allow'
+    } else {
+      for (const value of entry.categories) policy = setPolicyLevel(policy, entry.site, value, 'allow')
+    }
+    saveAgentPolicy(policy)
+  }
+  entry.resolve(allow === true)
+  pumpAgentApprovals()
+}
+
+function failPendingAgentApprovals() {
+  if (activeAgentApprovalId) {
+    const entry = agentApprovals.get(activeAgentApprovalId)
+    if (entry) {
+      clearTimeout(entry.timer)
+      if (railView && !railView.webContents.isDestroyed()) {
+        railView.webContents.send('workbench:agent-approval-cancel', { id: entry.id })
+      }
+      entry.resolve(false)
+    }
+    agentApprovals.delete(activeAgentApprovalId)
+    activeAgentApprovalId = ''
+  }
+  while (agentApprovalQueue.length > 0) {
+    const entry = agentApprovalQueue.shift()
+    if (railView && !railView.webContents.isDestroyed()) {
+      railView.webContents.send('workbench:agent-approval-cancel', { id: entry.id })
+    }
+    entry.resolve(false)
+  }
+}
+
 function requestAgentApproval(info) {
   const site = String(info?.site ?? '').trim().toLowerCase()
   const category = String(info?.category ?? '')
@@ -330,35 +486,20 @@ function requestAgentApproval(info) {
   if (!railView || railView.webContents.isDestroyed()) return Promise.resolve(false)
   const id = randomUUID()
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      agentApprovals.delete(id)
-      resolve(false)
-    }, 120_000)
-    agentApprovals.set(id, {
+    agentApprovalQueue.push({
+      id,
       site,
       category,
       categories,
-      resolve: (allow, always) => {
-        clearTimeout(timer)
-        if (allow && always && site && categories.length > 0) {
-          let policy = loadAgentPolicy()
-          for (const value of categories) policy = setPolicyLevel(policy, site, value, 'allow')
-          saveAgentPolicy(policy)
-        }
-        resolve(allow)
-      },
-    })
-    railView.webContents.send('workbench:agent-approval', {
-      id,
-      site: site || '未知站点',
       tool: String(info?.tool ?? ''),
       space: String(info?.space ?? ''),
       summary: String(info?.summary ?? ''),
-      category,
-      categories: Array.isArray(info?.categories) ? info.categories : (category ? [category] : []),
-      categoryLabel: POLICY_LABELS[category] ?? '',
-      level: 'ask',
+      hardConfirm: info?.hardConfirm === true,
+      reason: String(info?.reason ?? ''),
+      resolve,
+      timer: undefined,
     })
+    pumpAgentApprovals()
   })
 }
 
@@ -368,6 +509,8 @@ let dshStderrTail = ''
 let logStream
 let shuttingDown = false
 let lastResult = null
+let lastContextSources = []
+let pendingAutoCitation = null
 let dshSessionsTimer
 let dshWebUrl
 let dshCookiesCleared = false
@@ -378,9 +521,11 @@ let splitterDrag
 let currentSession = { id: '', title: '' }
 let dshSessionsSnapshot = { sessions: [], currentId: '', current: '' }
 const extraSessionTabs = new Map()
+let sessionTabOrder = []
 let confirmView
 let confirmReady
 let confirmPending
+const confirmQueue = []
 let sessionTitleOverride = null
 let railWidth = RAIL_WIDTH
 let rightWidth = RIGHT_WIDTH
@@ -398,16 +543,47 @@ function sendStatus(phase, text, detail = '') {
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:status', payload)
   }
-  if (process.env.WORKBENCH_VERBOSE === '1') console.log(`[workbench] ${phase}: ${text}`)
+  if (process.env.WORKBENCH_VERBOSE === '1') console.log(`[workbench] ${phase}: ${redactSensitive(text)}`)
+}
+
+function scheduleHumanTabsSave() {
+  if (restoringHumanTabs) return
+  if (humanTabsSaveTimer) clearTimeout(humanTabsSaveTimer)
+  humanTabsSaveTimer = setTimeout(() => {
+    humanTabsSaveTimer = undefined
+    if (!viewHost) return
+    saveHumanTabs(HUMAN_TABS_FILE, humanTabsFromRecords([...viewHost.views.values()], workspaceStore.get().activeId))
+  }, 350)
+  humanTabsSaveTimer.unref?.()
+}
+
+function withTabGroup(task) {
+  if (!task?.groupId) return task
+  const group = tabGroupStore.get(task.groupId)
+  if (!group || group.workspaceId !== (task.workspaceId || 'default')) return task
+  return { ...task, group: { id: group.id, name: group.name, color: group.color } }
 }
 
 function sendTasks(tasks) {
+  if (Array.isArray(tasks)) internalActionLimit.prune(new Set(tasks.map(task => task.key)))
+  if (pausedTasks.size > 0 && Array.isArray(tasks)) {
+    for (const key of pausedTasks) {
+      if (!tasks.some(task => task.key === key)) {
+        pausedTasks.delete(key)
+        pausedPreviousStatus.delete(key)
+      }
+    }
+  }
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:tasks', tasks)
   }
+  const activeWorkspaceId = workspaceStore.get().activeId
   if (topbarView && !topbarView.webContents.isDestroyed()) {
-    topbarView.webContents.send('workbench:topbar-tabs', (Array.isArray(tasks) ? tasks : []).filter(task => task.kind === 'human'))
+    topbarView.webContents.send('workbench:topbar-tabs', (Array.isArray(tasks) ? tasks : [])
+      .filter(task => task.kind === 'human' && (task.workspaceId || 'default') === activeWorkspaceId)
+      .map(withTabGroup))
   }
+  scheduleHumanTabsSave()
 }
 
 function sendTrail(item) {
@@ -418,13 +594,15 @@ function sendTrail(item) {
     && typeof entry.params?.script === 'string'
     && entry.params.script.includes('/*defo-internal*/')) return
   const deliver = (capture = {}) => {
+    const taskKey = item.taskKey ?? ''
     const next = {
       ...entry,
+      step: trailHistory.filter(previous => previous.taskKey === taskKey).length + 1,
       ...(capture.thumbnail ? { thumbnail: capture.thumbnail } : {}),
       ...(capture.screenshot ? { screenshot: capture.screenshot } : {}),
     }
     const taskLabel = viewHost?.getTask(item.taskKey)?.label || item.taskKey || ''
-    trailHistory.push({ ...next, viewId: item.viewId ?? '', taskKey: item.taskKey ?? '', taskLabel })
+    trailHistory.push({ ...next, viewId: item.viewId ?? '', taskKey, taskLabel })
     if (trailHistory.length > 200) trailHistory.splice(0, trailHistory.length - 200)
     if (railView && !railView.webContents.isDestroyed()) {
       railView.webContents.send('workbench:trail', { ...item, taskLabel, entry: next })
@@ -445,6 +623,20 @@ function sendTrail(item) {
   }).catch(() => deliver())
 }
 
+function pushInjectionTrail(summary, scope, at = new Date().toISOString()) {
+  const label = String(scope ?? '引用内容').trim().slice(0, 80) || '引用内容'
+  sendTrail({
+    viewId: '',
+    taskKey: '',
+    entry: {
+      action: 'prompt-injection',
+      ok: true,
+      at,
+      params: { scope: label, summary: String(summary ?? '').slice(0, 180) },
+    },
+  })
+}
+
 function trailDisplayTime(value) {
   const date = new Date(value ?? Date.now())
   return Number.isNaN(date.getTime())
@@ -459,7 +651,7 @@ function trailParamsText(params) {
 
 function listArtifacts() {
   const sources = [
-    { dir: join(AGENT_DOWNLOAD_ROOT, 'artifacts'), kind: '产物' },
+    { dir: ARTIFACTS_DIR, kind: '产物' },
     { dir: TRAIL_DIR, kind: '步骤截图' },
   ]
   const items = []
@@ -496,10 +688,7 @@ function listArtifacts() {
 function isAllowedArtifactPath(filePath) {
   const target = resolve(String(filePath ?? ''))
   if (!target) return false
-  return [resolve(TRAIL_DIR), resolve(AGENT_DOWNLOAD_ROOT)].some((root) => {
-    const rel = relative(root, target)
-    return rel !== '' && !rel.startsWith('..') && !rel.includes(':')
-  })
+  return isPathInside(TRAIL_DIR, target) || isPathInside(AGENT_DOWNLOAD_ROOT, target)
 }
 
 function escapeTrailHtml(value) {
@@ -562,6 +751,18 @@ function resolveHuman(id) {
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:human-resolved', { id })
   }
+}
+
+function cancelHuman(id) {
+  if (typeof id !== 'string' || id === '') return { ok: false, error: '无效的人工请求' }
+  mkdirSync(HUMAN_DIR, { recursive: true })
+  writeFileSync(join(HUMAN_DIR, `${id}.cancel`), 'cancel', 'utf8')
+  pendingHumans.delete(id)
+  log(`human cancelled by shell: id=${id}`)
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:human-resolved', { id, canceled: true })
+  }
+  return { ok: true }
 }
 
 async function exportResult(format) {
@@ -629,6 +830,105 @@ function clampWidths(width) {
   rightWidth = Math.round(Math.min(Math.max(rightWidth, MIN_RIGHT_WIDTH), maxRight))
 }
 
+const MIN_PAGE_ZOOM = 0.8
+const MAX_PAGE_ZOOM = 2
+const appUiContents = new Set()
+
+function clampPageZoom(value) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return 1
+  return Math.round(Math.min(MAX_PAGE_ZOOM, Math.max(MIN_PAGE_ZOOM, number)) * 100) / 100
+}
+
+function markAppUi(contents) {
+  if (!contents || contents.isDestroyed?.()) return
+  appUiContents.add(contents)
+  contents.once('destroyed', () => appUiContents.delete(contents))
+}
+
+function adjustPageZoom(contents, delta) {
+  try {
+    const current = Number(contents.getZoomFactor?.() ?? 1)
+    contents.setZoomFactor(clampPageZoom((Number.isFinite(current) ? current : 1) + delta))
+  } catch {}
+}
+
+function isAppUiContent(contents) {
+  return appUiContents.has(contents)
+}
+
+function railVisible() {
+  return uiSettings.get().railVisible !== false
+}
+
+function visibleRailWidthForMetrics() {
+  return railVisible() ? railWidth : 0
+}
+
+function toggleRailVisibility() {
+  const next = !railVisible()
+  uiSettings.set('railVisible', next)
+  layout()
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:ui-settings', uiSettings.get())
+  }
+  return next
+}
+
+function handleZoomShortcut(contents, input) {
+  if (input.type !== 'keyDown') return false
+  if (!(input.control || input.meta) || input.alt) return false
+  const key = String(input.key || '')
+  const lower = key.toLowerCase()
+  if (lower === 'l' && input.shift) {
+    toggleRailVisibility()
+    return true
+  }
+  if (isAppUiContent(contents)) return false
+  if (key === '+' || key === '=' || key === 'Add') {
+    adjustPageZoom(contents, 0.1)
+    return true
+  }
+  if (key === '-' || key === '_' || key === 'Subtract') {
+    adjustPageZoom(contents, -0.1)
+    return true
+  }
+  if (key === '0' || key === ')') {
+    try { contents.setZoomFactor(1) } catch {}
+    return true
+  }
+  return false
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('before-input-event', (event, input) => {
+    if (handleZoomShortcut(contents, input)) event.preventDefault()
+  })
+})
+
+function isDarkTheme() {
+  return nativeTheme.shouldUseDarkColors === true
+}
+
+function chromeBackground() {
+  return isDarkTheme() ? '#0f172a' : '#f5f7fa'
+}
+
+function panelBackground() {
+  return isDarkTheme() ? '#111827' : '#ffffff'
+}
+
+function applyThemeBackgrounds() {
+  const panel = panelBackground()
+  const chrome = chromeBackground()
+  try { win?.setBackgroundColor?.(chrome) } catch {}
+  for (const view of [railView, topbarView, rightView, confirmView]) {
+    try { view?.setBackgroundColor?.(panel) } catch {}
+  }
+  try { contextPanelWindow?.setBackgroundColor?.(chrome) } catch {}
+  try { modelSettingsWindow?.setBackgroundColor?.(panel) } catch {}
+}
+
 function raiseSplitters() {
   if (!win || win.isDestroyed()) return
   for (const view of [splitterLeftView, splitterRightView]) {
@@ -638,26 +938,88 @@ function raiseSplitters() {
   }
 }
 
-async function showRightConfirm({ title, message, detail = '', okText = '确定', cancelText = '取消', danger = false }) {
+function waitForConfirmReady(timeoutMs = 10_000) {
+  let timer
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs)
+    timer.unref?.()
+  })
+  const ready = Promise.resolve(confirmReady).then(value => value === true, () => false)
+  return Promise.race([ready, timeout]).finally(() => clearTimeout(timer))
+}
+
+function confirmTimeoutMs(item) {
+  return Math.max(1000, Number(item.timeoutMs) || 120_000)
+}
+
+async function showRightConfirm({ title, message, detail = '', okText = '确定', cancelText = '取消', danger = false, timeoutMs = 120_000 }) {
   if (!win || win.isDestroyed() || !confirmView || confirmView.webContents.isDestroyed()) return false
-  const ready = await confirmReady
+  const ready = await waitForConfirmReady()
   if (!ready) return false
-  if (confirmPending) {
-    const previous = confirmPending
-    confirmPending = null
-    previous.resolve(false)
-  }
   const id = randomUUID()
   return await new Promise((resolve) => {
-    confirmPending = { id, resolve }
+    confirmQueue.push({ id, title, message, detail, okText, cancelText, danger, timeoutMs, queuedAt: Date.now(), resolve })
+    void showNextRightConfirm()
+  })
+}
+
+async function showNextRightConfirm() {
+  if (confirmPending || confirmQueue.length === 0) return
+  if (!win || win.isDestroyed() || !confirmView || confirmView.webContents.isDestroyed()) {
+    while (confirmQueue.length > 0) confirmQueue.shift().resolve(false)
+    return
+  }
+  const now = Date.now()
+  while (confirmQueue.length > 0) {
+    const head = confirmQueue[0]
+    if (now - Number(head.queuedAt ?? now) < confirmTimeoutMs(head)) break
+    confirmQueue.shift().resolve(false)
+  }
+  if (confirmQueue.length === 0) return
+  const item = confirmQueue.shift()
+  const elapsed = Math.max(0, Date.now() - Number(item.queuedAt ?? Date.now()))
+  const timer = setTimeout(() => finishActiveConfirm(false), Math.max(1000, confirmTimeoutMs(item) - elapsed))
+  confirmPending = { id: item.id, resolve: item.resolve, timer }
+  try {
     const [width, height] = win.getContentSize()
     confirmView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: Math.max(0, height - TOPBAR_HEIGHT) })
     try { win.contentView.removeChildView(confirmView) } catch {}
     try { win.contentView.addChildView(confirmView) } catch {}
     confirmView.setVisible(true)
-    confirmView.webContents.send('workbench:right-confirm-show', { id, title, message, detail, okText, cancelText, danger })
+    confirmView.webContents.send('workbench:right-confirm-show', {
+      id: item.id,
+      title: item.title,
+      message: item.message,
+      detail: item.detail,
+      okText: item.okText,
+      cancelText: item.cancelText,
+      danger: item.danger,
+    })
     confirmView.webContents.focus()
-  })
+  } catch {
+    finishActiveConfirm(false)
+  }
+}
+
+function finishActiveConfirm(value) {
+  if (!confirmPending) return
+  const pending = confirmPending
+  confirmPending = null
+  clearTimeout(pending.timer)
+  try { confirmView?.setVisible(false) } catch {}
+  try { topbarView?.webContents.focus() } catch {}
+  pending.resolve(value === true)
+  void showNextRightConfirm()
+}
+
+function failPendingConfirms() {
+  if (confirmPending) {
+    const pending = confirmPending
+    confirmPending = null
+    clearTimeout(pending.timer)
+    pending.resolve(false)
+  }
+  while (confirmQueue.length > 0) confirmQueue.shift().resolve(false)
 }
 
 async function showRightAlert(title, message) {
@@ -668,38 +1030,56 @@ function layout() {
   if (!win || win.isDestroyed()) return
   const [width, height] = win.getContentSize()
   clampWidths(width)
-  const bodyHeight = Math.max(0, height - TOPBAR_HEIGHT)
-  const railHeight = Math.max(0, height - RAIL_TOP)
-  topbarView.setBounds({ x: 0, y: 0, width, height: TOPBAR_HEIGHT })
-  railView.setBounds({ x: 0, y: RAIL_TOP, width: railWidth, height: railHeight })
-  rightView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: bodyHeight })
+  const topbarHeight = TOPBAR_HEIGHT
+  const railTop = RAIL_TOP
+  const bodyHeight = Math.max(0, height - topbarHeight)
+  const railHeight = Math.max(0, height - railTop)
+  const aiPanelVisible = uiSettings.get().aiPanel !== false
+  const visibleRightWidth = aiPanelVisible ? rightWidth : 0
+  const visibleRailWidth = railVisible() ? railWidth : 0
+  topbarView.setBounds({ x: 0, y: 0, width, height: topbarHeight })
+  railView.setBounds({ x: 0, y: railTop, width: visibleRailWidth, height: railHeight })
+  try { railView.setVisible(visibleRailWidth > 0) } catch {}
+  rightView.setBounds({ x: width - visibleRightWidth, y: topbarHeight, width: visibleRightWidth, height: bodyHeight })
+  try { rightView.setVisible(aiPanelVisible) } catch {}
   if (confirmView && !confirmView.webContents.isDestroyed()) {
-    confirmView.setBounds({ x: width - rightWidth, y: TOPBAR_HEIGHT, width: rightWidth, height: bodyHeight })
+    confirmView.setBounds({ x: width - rightWidth, y: topbarHeight, width: rightWidth, height: bodyHeight })
   }
   if (splitterLeftView && !splitterLeftView.webContents.isDestroyed()) {
-    splitterLeftView.setBounds({ x: railWidth - SPLITTER_WIDTH / 2, y: TOPBAR_HEIGHT, width: SPLITTER_WIDTH, height: bodyHeight })
+    splitterLeftView.setBounds({ x: visibleRailWidth - SPLITTER_WIDTH / 2, y: topbarHeight, width: SPLITTER_WIDTH, height: bodyHeight })
+    try { splitterLeftView.setVisible(visibleRailWidth > 0) } catch {}
   }
   if (splitterRightView && !splitterRightView.webContents.isDestroyed()) {
-    splitterRightView.setBounds({ x: width - rightWidth - SPLITTER_WIDTH / 2, y: TOPBAR_HEIGHT, width: SPLITTER_WIDTH, height: bodyHeight })
+    splitterRightView.setBounds({ x: width - visibleRightWidth - SPLITTER_WIDTH / 2, y: topbarHeight, width: SPLITTER_WIDTH, height: bodyHeight })
+    try { splitterRightView.setVisible(aiPanelVisible) } catch {}
   }
-  const centerWidth = Math.max(0, width - railWidth - rightWidth)
+  const centerWidth = Math.max(0, width - visibleRailWidth - visibleRightWidth)
   browserBounds = {
-    x: railWidth,
-    y: TOPBAR_HEIGHT,
+    x: visibleRailWidth,
+    y: topbarHeight,
     width: centerWidth,
     height: bodyHeight,
   }
   if (topbarView && !topbarView.webContents.isDestroyed()) {
-    topbarView.webContents.send('workbench:topbar-metrics', { railWidth, centerWidth })
+    topbarView.webContents.send('workbench:topbar-metrics', {
+      railWidth: visibleRailWidth,
+      centerWidth,
+      aiPanelVisible,
+    })
   }
   viewHost?.layout()
 }
 
 function statusPage(message, detail = '') {
-  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:#ffffff;color:#1f2937;font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;display:grid;place-items:center;height:100vh">
+  const dark = isDarkTheme()
+  const bg = dark ? '#0f172a' : '#ffffff'
+  const text = dark ? '#e5e7eb' : '#1f2937'
+  const muted = dark ? '#a3adbd' : '#4b5563'
+  const faint = dark ? '#8b98ab' : '#9aa3af'
+  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;background:${bg};color:${text};font:13px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;display:grid;place-items:center;height:100vh">
   <div style="max-width:520px;padding:24px;text-align:center">
-    <div style="font-size:13.5px;font-weight:600;color:#4b5563">${escapeHtml(cleanUIText(message))}</div>
-    ${detail ? `<div style="margin-top:8px;color:#9aa3af;font-size:12px;white-space:pre-wrap">${escapeHtml(cleanUIText(detail))}</div>` : ''}
+    <div style="font-size:13.5px;font-weight:600;color:${muted}">${escapeHtml(cleanUIText(message))}</div>
+    ${detail ? `<div style="margin-top:8px;color:${faint};font-size:12px;white-space:pre-wrap">${escapeHtml(cleanUIText(detail))}</div>` : ''}
   </div></body>`
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
@@ -713,7 +1093,7 @@ function escapeHtml(value) {
 }
 
 function log(line) {
-  const text = `[${new Date().toISOString()}] ${line}\n`
+  const text = `[${new Date().toISOString()}] ${redactSensitive(line)}\n`
   logStream?.write(text)
   console.log(text.trimEnd())
 }
@@ -734,6 +1114,15 @@ function installBundledSkill() {
   }
 }
 
+function dshPatchApplied() {
+  try {
+    const file = join(ROOT, 'node_modules', 'dsh-browser-plus', 'lib', 'browser-electron', 'provider.js')
+    return readFileSync(file, 'utf8').includes('// DEFO_OOPIF_PATCH')
+  } catch {
+    return false
+  }
+}
+
 function agentAccessState() {
   const root = process.env.DEFO_SKILL_DIR || join(homedir(), '.agents', 'skills')
   const skill = join(root, 'defo-browser')
@@ -742,12 +1131,16 @@ function agentAccessState() {
     endpointFile: AGENT_ENDPOINT_FILE,
     skillPath: skill,
     skillInstalled: existsSync(join(skill, 'SKILL.md')),
+    patchApplied: dshPatchApplied(),
     audit: agentAudit.slice(-12),
   }
 }
 
 async function startAgentAccess() {
   if (agentServer) return { ok: true, ...agentAccessState() }
+  if (!dshPatchApplied()) {
+    log('WARNING: dsh-browser-plus OOPIF patch is not applied; cross-origin iframe support may be degraded')
+  }
   agentServer = await startAgentServer({
     viewHost,
     endpointFile: AGENT_ENDPOINT_FILE,
@@ -763,6 +1156,9 @@ async function startAgentAccess() {
     },
     onApproval: requestAgentApproval,
     onAuthorize: ({ site, category }) => decidePolicy(loadAgentPolicy(), site, category),
+    beforeCall: async ({ key }) => {
+      if (pausedTasks.has(String(key))) throw new Error('任务已被用户暂停，请在左侧任务列表点击“继续”后再操作')
+    },
     selectorCacheDir: SELECTOR_CACHE_DIR,
     checkpointDir: CHECKPOINT_DIR,
     onAudit: (entry) => {
@@ -771,6 +1167,14 @@ async function startAgentAccess() {
       if (railView && !railView.webContents.isDestroyed()) {
         railView.webContents.send('workbench:agent-audit', entry)
       }
+      if (Number(entry.injectionCount) > 0) {
+        const categories = Array.isArray(entry.injectionCategories) ? entry.injectionCategories.filter(Boolean) : []
+        const summary = `检测到 ${entry.injectionCount} 处可疑指令片段${categories.length ? `（${categories.join('、')}）` : ''}`
+        if (topbarView && !topbarView.webContents.isDestroyed()) {
+          topbarView.webContents.send('workbench:topbar-toast', { text: summary })
+        }
+        pushInjectionTrail(summary, `Agent · ${entry.space || '页面内容'}`, entry.at)
+      }
     },
   })
   return { ok: true, ...agentAccessState() }
@@ -778,6 +1182,7 @@ async function startAgentAccess() {
 
 async function stopAgentAccess() {
   if (!agentServer) return { ok: true, ...agentAccessState() }
+  failPendingAgentApprovals()
   const current = agentServer
   agentServer = undefined
   await current.close()
@@ -826,13 +1231,112 @@ const DSH_UI_CSS = `
   [class*="pXSMma_headline"] { display: none !important; }
   [class*="wSkVaW_tabs"] { display: none !important; }
   [class*="wSkVaW_titleRow"] { display: none !important; }
+  [class~="wSkVaW_header"] { min-height: 0 !important; height: 0 !important; padding: 0 !important; margin: 0 !important; border: 0 !important; overflow: hidden !important; }
   [class*="pI_x6G_frame"] { grid-template-columns: 0 minmax(0, 1fr) 0 !important; }
   [data-sidebar-mask], [class*="pI_x6G_drawerMask"] { display: none !important; }
+  [class*="EvIC1a_toBottomSlot"] {
+    justify-content: center !important;
+    padding-right: 0 !important;
+  }
+  [class*="fV0t5q_actionIcon"] {
+    display: inline-block !important;
+    flex: none;
+    width: 14px !important;
+    height: 14px !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    background-color: currentColor;
+    -webkit-mask-repeat: no-repeat;
+    -webkit-mask-position: center;
+    -webkit-mask-size: 14px 14px;
+    mask-repeat: no-repeat;
+    mask-position: center;
+    mask-size: 14px 14px;
+  }
+  [class*="fV0t5q_action"][aria-pressed="false"] > [class*="fV0t5q_actionIcon"] {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.5 8 3.5l4 4'/%3E%3Cpath d='M4 12.5l4-4 4 4'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.5 8 3.5l4 4'/%3E%3Cpath d='M4 12.5l4-4 4 4'/%3E%3C/svg%3E");
+  }
+  [class*="fV0t5q_action"][aria-pressed="true"] > [class*="fV0t5q_actionIcon"] {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 3.5l4 4 4-4'/%3E%3Cpath d='M4 8.5l4 4 4-4'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 3.5l4 4 4-4'/%3E%3Cpath d='M4 8.5l4 4 4-4'/%3E%3C/svg%3E");
+  }
+  [class*="fV0t5q_toggleIcon"] {
+    width: 14px !important;
+    height: 14px !important;
+    stroke: none !important;
+    background-color: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.5 8 3.5l4 4'/%3E%3Cpath d='M4 12.5l4-4 4 4'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.5 8 3.5l4 4'/%3E%3Cpath d='M4 12.5l4-4 4 4'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
+  }
+  [class*="fV0t5q_toggleIcon"] > * { display: none !important; }
 `
+
+let dshViewState = { ready: false, mode: 'chat', available: false }
+
+function publishDshViewState(next) {
+  const state = {
+    ready: next?.ready === true,
+    mode: next?.mode === 'trajectory' ? 'trajectory' : 'chat',
+    available: next?.available === true,
+  }
+  if (state.ready === dshViewState.ready && state.mode === dshViewState.mode && state.available === dshViewState.available) return
+  dshViewState = state
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:dsh-view-state', state)
+  }
+}
+
+async function readDshViewState() {
+  if (!rightView || rightView.webContents.isDestroyed()) return null
+  if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(rightView.webContents.getURL())) return null
+  try {
+    return await rightView.webContents.executeJavaScript(`(() => {
+      const tabs = [...document.querySelectorAll('[class~="wSkVaW_tab"]')];
+      const active = document.querySelector('[class*="wSkVaW_tabActive"]');
+      const activeLabel = (active?.innerText || '').trim();
+      const toolbar = Boolean(document.querySelector('[aria-label="轨迹工具栏"]'));
+      const trajectory = toolbar || activeLabel === '轨迹';
+      const hasTrajectoryTab = tabs.some(tab => (tab.innerText || '').trim() === '轨迹');
+      return { ready: true, mode: trajectory ? 'trajectory' : 'chat', available: trajectory || hasTrajectoryTab };
+    })()`, true)
+  } catch {
+    return null
+  }
+}
+
+async function refreshDshViewState() {
+  const state = await readDshViewState()
+  if (state) publishDshViewState(state)
+}
+
+async function toggleDshView() {
+  if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板不可用' }
+  try {
+    const result = await rightView.webContents.executeJavaScript(`(async () => {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      const label = el => (el?.innerText || '').trim();
+      const active = document.querySelector('[class*="wSkVaW_tabActive"]');
+      const trajectory = Boolean(document.querySelector('[aria-label="轨迹工具栏"]')) || label(active) === '轨迹';
+      const target = trajectory ? 'chat' : 'trajectory';
+      const labelText = target === 'trajectory' ? '轨迹' : '对话';
+      const direct = [...document.querySelectorAll('[class~="wSkVaW_tab"]')].find(tab => label(tab) === labelText);
+      if (!direct) return { ok: false, error: target === 'trajectory' ? '当前会话还没有轨迹视图' : '没有找到对话视图' };
+      direct.click();
+      await wait(250);
+      return { ok: true };
+    })()`, true)
+    await refreshDshViewState()
+    return result?.ok ? { ok: true, state: dshViewState } : { ok: false, error: result?.error || '切换视图失败' }
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) }
+  }
+}
 
 async function applyDshUiCss() {
   if (!rightView || rightView.webContents.isDestroyed()) return
   try { await rightView.webContents.insertCSS(DSH_UI_CSS) } catch {}
+  setTimeout(() => { void refreshDshViewState() }, 300)
 }
 
 async function readDshSessions() {
@@ -890,6 +1394,87 @@ async function readDshSessions() {
   }
 }
 
+function ensureSessionOrder(sessions) {
+  const ids = sessions.map(session => String(session.id ?? '')).filter(Boolean)
+  const known = new Set(ids)
+  let changed = false
+  if (sessionTabOrder.length === 0) {
+    const extras = [...extraSessionTabs.keys()].filter(id => known.has(id))
+    const extraSet = new Set(extras)
+    sessionTabOrder = [...extras, ...ids.filter(id => !extraSet.has(id))]
+    changed = true
+  } else {
+    const filtered = sessionTabOrder.filter(id => known.has(id))
+    if (filtered.length !== sessionTabOrder.length) {
+      sessionTabOrder = filtered
+      changed = true
+    }
+    for (const id of ids) {
+      if (!sessionTabOrder.includes(id)) {
+        sessionTabOrder.push(id)
+        changed = true
+      }
+    }
+  }
+  if (changed) saveExtraSessionTabs()
+  const rank = new Map(sessionTabOrder.map((id, index) => [id, index]))
+  return sessions.slice().sort((a, b) => (rank.get(String(a.id ?? '')) ?? Number.MAX_SAFE_INTEGER) - (rank.get(String(b.id ?? '')) ?? Number.MAX_SAFE_INTEGER))
+}
+
+function insertSessionTabAfter(id, afterId) {
+  const value = String(id ?? '')
+  if (!value) return
+  sessionTabOrder = sessionTabOrder.filter(item => item !== value)
+  const index = afterId ? sessionTabOrder.indexOf(String(afterId)) : -1
+  if (index >= 0) sessionTabOrder.splice(index + 1, 0, value)
+  else sessionTabOrder.push(value)
+  saveExtraSessionTabs()
+}
+
+function deliverAutoCitationReport(report) {
+  const payload = { ...report, at: new Date().toISOString() }
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:topbar-toast', { text: `出处检查：${report.headline}` })
+  }
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:citation-report', payload)
+  }
+  log(`auto citation check: level=${report.level} cited=${report.summary?.cited}/${report.summary?.total} uncited=${report.audit?.uncitedCount ?? 0} unknown=${report.audit?.unknownLinks?.length ?? 0}`)
+}
+
+async function checkAutoCitations() {
+  const pending = pendingAutoCitation
+  if (!pending) return
+  if (Date.now() - pending.insertedAt > 10 * 60 * 1000) {
+    pendingAutoCitation = null
+    return
+  }
+  if (!currentSession.id) return
+  if (pending.sessionId && pending.sessionId !== currentSession.id) {
+    pendingAutoCitation = null
+    return
+  }
+  if (!pending.sessionId) pending.sessionId = currentSession.id
+  const file = findSessionFile(join(DSH_HOME, 'sessions'), currentSession.id)
+  if (!file) return
+  let events
+  try { events = readSessionEvents(file) } catch { return }
+  const answer = extractLastAssistantText(events)
+  if (!answer || answer === pending.baseline) return
+  let lastStart = -1
+  let lastEnd = -1
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const type = events[index]?.type
+    if (lastStart < 0 && type === 'turn/start') lastStart = index
+    if (lastEnd < 0 && type === 'turn/end') lastEnd = index
+    if (lastStart >= 0 && lastEnd >= 0) break
+  }
+  if (lastEnd < 0 || lastStart > lastEnd) return
+  pendingAutoCitation = null
+  const report = buildAutoCitationReport(answer, pending.sources)
+  if (report) deliverAutoCitationReport(report)
+}
+
 async function refreshDshSessions() {
   const data = await readDshSessions()
   if (!data) return
@@ -907,6 +1492,7 @@ async function refreshDshSessions() {
     id: data.currentId || current?.id || '',
     title: current?.title || '',
   }
+  void applyStoredSessionModel(currentSession.id)
   let extrasChanged = false
   for (const session of sessions) {
     const extra = extraSessionTabs.get(session.id)
@@ -921,20 +1507,24 @@ async function refreshDshSessions() {
   for (const extra of extraSessionTabs.values()) {
     mergedSessions.push({ id: extra.id, title: extra.title || '新会话' })
   }
-  dshSessionsSnapshot = { ...data, sessions: mergedSessions }
+  dshSessionsSnapshot = { ...data, sessions: ensureSessionOrder(mergedSessions) }
   if (railView && !railView.webContents.isDestroyed()) {
     railView.webContents.send('workbench:dsh-sessions', dshSessionsSnapshot)
   }
   if (topbarView && !topbarView.webContents.isDestroyed()) {
     topbarView.webContents.send('workbench:dsh-sessions', dshSessionsSnapshot)
   }
+  void refreshDshViewState()
+  void checkAutoCitations()
 }
 
 async function archiveDshSession(id) {
   if (typeof id !== 'string' || !/^session-[A-Za-z0-9-]+$/.test(id)) return { ok: false, error: '无效的会话 ID' }
   try {
     const value = await dshRpc('workspace/archiveSession', { request: { sessionId: id } })
-    if (extraSessionTabs.delete(id)) saveExtraSessionTabs()
+    extraSessionTabs.delete(id)
+    sessionTabOrder = sessionTabOrder.filter(item => item !== id)
+    saveExtraSessionTabs()
     await refreshDshSessions()
     log(`dsh session archived: ${id}`)
     return { ok: true, archived: value?.archivedSessionIds ?? [] }
@@ -1085,7 +1675,7 @@ async function newDshSession() {
       const newId = String(value?.sessionId ?? '')
       if (!newId) return { ok: false, error: '新建会话失败' }
       extraSessionTabs.set(newId, { id: newId, title: '新会话' })
-      saveExtraSessionTabs()
+      insertSessionTabAfter(newId, beforeId)
       const opened = await openDshSessionById(newId)
       if (!opened?.ok) {
         extraSessionTabs.delete(newId)
@@ -1136,6 +1726,10 @@ async function newDshSession() {
     await new Promise(resolve => setTimeout(resolve, 500))
     await refreshDshSessions()
     const created = currentSession.id !== '' && currentSession.id !== beforeId
+    if (created) {
+      insertSessionTabAfter(currentSession.id, beforeId)
+      await refreshDshSessions()
+    }
     return { ok: true, created, sessionId: currentSession.id }
   } catch (error) {
     return { ok: false, error: String(error) }
@@ -1558,21 +2152,90 @@ async function deleteModelProvider(route) {
   return modelSettingsState()
 }
 
-function versionParts(value) {
-  return String(value).split(/[.+-]/).map(part => Number.parseInt(part, 10) || 0)
+let appliedModelSessionId = ''
+let applyingSessionModel = ''
+
+async function sessionModelState() {
+  const sessionId = currentSession.id
+  let raw
+  try {
+    raw = await dshRpc('session/modelCatalog', {})
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error), sessionId, current: null, catalog: { groups: [], failures: [], empty: true } }
+  }
+  const catalog = normalizeModelCatalog(raw)
+  const saved = sessionId ? sessionModels.get(sessionId) : undefined
+  const resolved = resolveModelSelection(catalog, saved)
+  return {
+    ok: true,
+    sessionId,
+    sessionTitle: currentSession.title,
+    catalog,
+    saved: saved ?? null,
+    current: resolved.selection ?? null,
+    source: resolved.source,
+    message: describeModelCatalog(catalog),
+  }
 }
 
-function compareVersions(left, right) {
-  const a = versionParts(left)
-  const b = versionParts(right)
-  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
-    const diff = (a[index] ?? 0) - (b[index] ?? 0)
-    if (diff !== 0) return diff
+async function selectSessionModel(input) {
+  const provider = String(input?.provider ?? '').trim()
+  const model = String(input?.model ?? '').trim()
+  if (!currentSession.id) return { ok: false, error: '当前还没有可切换模型的会话' }
+  if (!provider || !model) return { ok: false, error: '请选择有效的模型' }
+  const state = await sessionModelState()
+  if (!state.ok) return state
+  if (state.catalog.empty) return { ok: false, error: '暂无可用模型，请先在设置中配置提供商' }
+  if (!hasModel(state.catalog, { provider, model })) {
+    return { ok: false, error: '该模型当前不可用，请刷新模型列表后重试' }
   }
-  return 0
+  try {
+    await dshRpc('session/selectModel', { request: { sessionId: currentSession.id, provider, model } })
+  } catch (error) {
+    return { ok: false, error: String(error?.message || error) }
+  }
+  sessionModels.set(currentSession.id, { provider, model })
+  appliedModelSessionId = currentSession.id
+  log(`session model selected: session=${currentSession.id} provider=${provider}`)
+  return sessionModelState()
+}
+
+async function applyStoredSessionModel(sessionId) {
+  if (!sessionId || appliedModelSessionId === sessionId || applyingSessionModel === sessionId) return
+  applyingSessionModel = sessionId
+  try {
+    const saved = sessionModels.get(sessionId)
+    if (!saved) {
+      appliedModelSessionId = sessionId
+      return
+    }
+    let raw
+    try {
+      raw = await dshRpc('session/modelCatalog', {})
+    } catch {
+      return
+    }
+    const catalog = normalizeModelCatalog(raw)
+    if (!hasModel(catalog, saved)) {
+      sessionModels.remove(sessionId)
+      appliedModelSessionId = sessionId
+      log(`session model removed: ${sessionId}`)
+      return
+    }
+    try {
+      await dshRpc('session/selectModel', { request: { sessionId, provider: saved.provider, model: saved.model } })
+      log(`session model restored: ${sessionId}`)
+    } catch (error) {
+      log(`session model restore failed: ${String(error?.message || error)}`)
+    }
+    appliedModelSessionId = sessionId
+  } finally {
+    applyingSessionModel = ''
+  }
 }
 
 let updateDownloading = false
+let pendingUpdateTicket = null
 
 function sendUpdateProgress(phase, received, total) {
   if (!railView || railView.webContents.isDestroyed()) return
@@ -1580,20 +2243,60 @@ function sendUpdateProgress(phase, received, total) {
   railView.webContents.send('workbench:update-progress', { phase, received, total, percent })
 }
 
+const UPDATE_REDIRECT_LIMIT = 4
+
+function devUpdateLoopbackAllowed() {
+  return !app.isPackaged
+}
+
+async function fetchAllowedUpdate(rawUrl, options = {}) {
+  const initial = validateUpdateUrl(rawUrl, { allowDevLoopback: devUpdateLoopbackAllowed() })
+  if (!initial.ok) throw new Error(initial.error)
+  let current = initial.url
+  for (let redirects = 0; redirects <= UPDATE_REDIRECT_LIMIT; redirects += 1) {
+    const response = await fetch(current, { ...options, redirect: 'manual' })
+    if (!isRedirectStatus(response.status)) return { response, url: current }
+    if (redirects === UPDATE_REDIRECT_LIMIT) throw new Error('更新地址重定向次数过多')
+    const location = response.headers.get('location')
+    if (!location) throw new Error('更新地址重定向无效')
+    let nextUrl
+    try {
+      nextUrl = new URL(location, current).toString()
+    } catch {
+      throw new Error('更新地址重定向无效')
+    }
+    const next = validateUpdateUrl(nextUrl, { allowDevLoopback: devUpdateLoopbackAllowed() })
+    if (!next.ok) throw new Error(next.error)
+    try { await response.body?.cancel() } catch {}
+    current = next.url
+  }
+  throw new Error('更新地址重定向次数过多')
+}
+
 async function downloadAndInstallUpdate(input) {
   if (process.platform !== 'win32') return { ok: false, error: '当前平台暂不支持自动更新' }
   if (updateDownloading) return { ok: false, error: '更新正在下载中' }
-  const rawUrl = String(input?.url ?? '')
-  let parsed
-  try { parsed = new URL(rawUrl) } catch { return { ok: false, error: '无效的更新地址' } }
-  if (!['http:', 'https:'].includes(parsed.protocol)) return { ok: false, error: '无效的更新地址' }
-  const version = String(input?.version ?? 'latest').replace(/[^0-9A-Za-z._-]/g, '')
-  const expected = typeof input?.sha256 === 'string' ? input.sha256.trim().toLowerCase().replace(/^sha256:/, '') : ''
-  if (expected && !/^[0-9a-f]{64}$/.test(expected)) return { ok: false, error: '更新校验值格式错误' }
-  const target = join(app.getPath('temp'), `Defo-Setup-${version || 'latest'}.exe`)
+  const urlCheck = validateUpdateUrl(input?.url, { allowDevLoopback: devUpdateLoopbackAllowed() })
+  if (!urlCheck.ok) return { ok: false, error: urlCheck.error }
+  const version = validateUpdateVersion(input?.version)
+  if (!version) return { ok: false, error: '更新版本号无效' }
+  const expected = normalizeSha256(input?.sha256)
+  if (!expected) return { ok: false, error: '更新校验值缺失或格式错误' }
+  if (compareVersions(version, APP_VERSION) <= 0) {
+    return { ok: false, error: '更新版本必须高于当前版本' }
+  }
+  if (!consumeUpdateTicket(pendingUpdateTicket, input, { ttl: UPDATE_TICKET_TTL_MS }).ok) {
+    pendingUpdateTicket = null
+    return { ok: false, error: '更新请求已过期，请重新检查更新' }
+  }
+  pendingUpdateTicket = null
+  const target = join(app.getPath('temp'), `Defo-Setup-${version}.exe`)
+  try { unlinkSync(target) } catch {}
   updateDownloading = true
   try {
-    const response = await fetch(parsed)
+    const { response, url: downloadUrl } = await fetchAllowedUpdate(urlCheck.url, {
+      signal: AbortSignal.timeout(10 * 60 * 1000),
+    })
     if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）`)
     const total = Number(response.headers.get('content-length')) || 0
     const output = createWriteStream(target)
@@ -1617,9 +2320,22 @@ async function downloadAndInstallUpdate(input) {
       output.end(() => (outputError ? reject(outputError) : resolve()))
     })
     sendUpdateProgress('downloading', received, total)
-    if (expected && hash.digest('hex') !== expected) {
+    if (hash.digest('hex') !== expected) {
       try { unlinkSync(target) } catch {}
       throw new Error('安装包校验失败')
+    }
+    const accepted = await showRightConfirm({
+      title: '安装更新',
+      message: `下载完成，安装 Defo ${version}？`,
+      detail: `来源：${new URL(downloadUrl).hostname}\n校验：${expected}`,
+      okText: '安装并重启',
+      cancelText: '稍后',
+      danger: false,
+    })
+    if (!accepted) {
+      try { unlinkSync(target) } catch {}
+      sendUpdateProgress('error', 0, 0)
+      return { ok: false, canceled: true, error: '已取消安装' }
     }
     sendUpdateProgress('installing', received, total)
     const installer = spawn(target, [], { detached: true, stdio: 'ignore', windowsHide: false })
@@ -1636,6 +2352,7 @@ async function downloadAndInstallUpdate(input) {
 }
 
 async function checkForUpdates() {
+  pendingUpdateTicket = null
   let manifestUrl = process.env.DEFO_UPDATE_URL || ''
   if (!manifestUrl) {
     try {
@@ -1646,25 +2363,40 @@ async function checkForUpdates() {
   if (!manifestUrl) {
     return { ok: true, current: APP_VERSION, latest: APP_VERSION, hasUpdate: false, local: true }
   }
-  let manifestParsed
-  try { manifestParsed = new URL(manifestUrl) } catch { return { ok: false, error: '更新地址无效' } }
-  if (!['http:', 'https:'].includes(manifestParsed.protocol)) return { ok: false, error: '更新地址无效' }
+  const manifestUrlCheck = validateUpdateUrl(manifestUrl, { allowDevLoopback: devUpdateLoopbackAllowed() })
+  if (!manifestUrlCheck.ok) return { ok: false, error: manifestUrlCheck.error }
   try {
-    const response = await fetch(manifestUrl, { signal: AbortSignal.timeout(5000) })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    const manifest = await response.json()
-    const latest = typeof manifest?.version === 'string' ? manifest.version : APP_VERSION
+    const { response } = await fetchAllowedUpdate(manifestUrlCheck.url, {
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+    })
+    if (!response.ok) throw new Error(`更新检查失败（HTTP ${response.status}）`)
+    const raw = await response.json()
+    const manifest = validateUpdateManifest(raw, { allowDevLoopback: devUpdateLoopbackAllowed() })
+    if (!manifest.ok) return { ok: false, error: manifest.error }
+    const hasUpdate = compareVersions(manifest.version, APP_VERSION) > 0
+    let nonce = ''
+    if (hasUpdate) {
+      nonce = randomBytes(16).toString('hex')
+      pendingUpdateTicket = createUpdateTicket(manifest, { nonce })
+    }
     return {
       ok: true,
       current: APP_VERSION,
-      latest,
-      hasUpdate: compareVersions(latest, APP_VERSION) > 0,
-      notes: typeof manifest?.notes === 'string' ? manifest.notes : '',
-      url: typeof manifest?.url === 'string' ? manifest.url : '',
-      sha256: typeof manifest?.sha256 === 'string' ? manifest.sha256 : '',
+      latest: manifest.version,
+      hasUpdate,
+      notes: manifest.notes,
+      url: manifest.url,
+      sha256: manifest.sha256,
+      ...(nonce ? { nonce } : {}),
     }
-  } catch {
-    return { ok: false, error: '检查更新失败，请稍后再试' }
+  } catch (error) {
+    pendingUpdateTicket = null
+    const message = String(error?.message || '')
+    const safe = /更新地址|更新清单|HTTPS|白名单|版本号|sha256/.test(message)
+      ? message
+      : '检查更新失败，请稍后再试'
+    return { ok: false, error: safe }
   }
 }
 
@@ -1688,7 +2420,7 @@ async function openModelSettings() {
     title: '模型设置',
     icon: APP_ICON,
     frame: false,
-    backgroundColor: '#ffffff',
+    backgroundColor: panelBackground(),
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -1698,6 +2430,7 @@ async function openModelSettings() {
     },
   })
   modelSettingsWindow = settingsWindow
+  markAppUi(settingsWindow.webContents)
   settingsWindow.setMenu(null)
   settingsWindow.center()
   settingsWindow.on('page-title-updated', (event) => { event.preventDefault() })
@@ -1890,7 +2623,7 @@ async function createWindow() {
     show: true,
     title: 'Defo智能浏览器',
     frame: false,
-    backgroundColor: '#f5f7fa',
+    backgroundColor: chromeBackground(),
   })
   try { win.setIcon(APP_ICON) } catch {}
   win.setBounds({
@@ -1909,7 +2642,8 @@ async function createWindow() {
       preload: RAIL_PRELOAD,
     },
   })
-  railView.setBackgroundColor('#ffffff')
+  railView.setBackgroundColor(panelBackground())
+  markAppUi(railView.webContents)
   win.contentView.addChildView(railView)
 
   topbarView = new WebContentsView({
@@ -1920,7 +2654,8 @@ async function createWindow() {
       preload: TOPBAR_PRELOAD,
     },
   })
-  topbarView.setBackgroundColor('#ffffff')
+  topbarView.setBackgroundColor(panelBackground())
+  markAppUi(topbarView.webContents)
   win.contentView.addChildView(topbarView)
 
   rightView = new WebContentsView({
@@ -1929,10 +2664,13 @@ async function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       partition: 'persist:workbench-ui',
+      minimumFontSize: 13,
       backgroundThrottling: false,
+      preload: DSH_VIEW_PRELOAD,
     },
   })
-  rightView.setBackgroundColor('#ffffff')
+  rightView.setBackgroundColor(panelBackground())
+  markAppUi(rightView.webContents)
   win.contentView.addChildView(rightView)
   rightView.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
@@ -1960,9 +2698,11 @@ async function createWindow() {
       preload: CONFIRM_PRELOAD,
     },
   })
-  confirmView.setBackgroundColor('#f5f7fa')
+  confirmView.setBackgroundColor(chromeBackground())
+  markAppUi(confirmView.webContents)
   win.contentView.addChildView(confirmView)
   confirmView.setVisible(false)
+  confirmView.webContents.once('destroyed', () => failPendingConfirms())
   confirmReady = confirmView.webContents.loadFile(CONFIRM_HTML).then(() => true).catch((error) => {
     log(`confirm view load failed: ${String(error)}`)
     return false
@@ -1970,19 +2710,16 @@ async function createWindow() {
   ipcMain.on('workbench:right-confirm-reply', (event, id, accepted) => {
     if (!confirmView || event.sender !== confirmView.webContents) return
     if (!confirmPending || confirmPending.id !== id) return
-    const { resolve } = confirmPending
-    confirmPending = null
-    try { confirmView.setVisible(false) } catch {}
-    topbarView?.webContents.focus()
-    resolve(accepted === true)
+    finishActiveConfirm(accepted === true)
   })
 
   viewHost = new WorkbenchViewHost({
     window: win,
     getCenterBounds: () => browserBounds,
-    onTasks: sendTasks,
+    onTasks: (tasks) => { sendTasks(tasks); sendWorkspaceState() },
     onTrail: sendTrail,
     trailDir: TRAIL_DIR,
+    onPageVisited: recordHistoryVisit,
     onViewAdded: raiseSplitters,
     onAddress: (state) => {
       if (topbarView && !topbarView.webContents.isDestroyed()) {
@@ -1991,6 +2728,7 @@ async function createWindow() {
     },
   })
 
+  applyUiSettings()
   layout()
   dshSessionsTimer = setInterval(() => { void refreshDshSessions() }, 3000)
   startWorkflowScheduler()
@@ -2004,7 +2742,7 @@ async function createWindow() {
   if (lastResult) railView.webContents.send('workbench:result', lastResult)
   for (const request of pendingHumans.values()) railView.webContents.send('workbench:human', request)
   await topbarView.webContents.loadFile(TOPBAR_HTML)
-  viewHost.createHumanTab()
+  restoreHumanTabs()
   topbarView.webContents.send('workbench:address-state', viewHost.addressState())
   layout()
   sendWindowState()
@@ -2022,6 +2760,87 @@ async function createWindow() {
     if (event.sender !== topbarView.webContents) return
     viewHost.createHumanTab({ forceNew: true })
   })
+  function showTopbarTabMenu(key) {
+    const task = viewHost.listHumanTabs().find(item => item.key === key)
+    if (!task) return
+    const activeTab = (task.tabsInfo ?? []).find(tab => tab.active) ?? (task.tabsInfo ?? [])[0]
+    const record = activeTab ? viewHost.getRecord(activeTab.id) : undefined
+    const workspaceItems = workspaceStore.get().items.filter(item => item.id !== (task.workspaceId || 'default'))
+    const items = [
+      {
+        label: '重新加载',
+        enabled: Boolean(record && !record.view.webContents.isDestroyed()),
+        click: () => { try { record?.view.webContents.reload() } catch {} },
+      },
+      {
+        label: '复制标签页',
+        enabled: Boolean(task.url),
+        click: () => {
+          if (!task.url) return
+          viewHost.createHumanTab({
+            url: task.url,
+            label: task.label,
+            workspaceId: task.workspaceId || 'default',
+            forceNew: true,
+          })
+        },
+      },
+      { type: 'separator' },
+      {
+        label: '移动到分组',
+        submenu: (() => {
+          const groups = tabGroupStore.list(task.workspaceId || 'default')
+          const entries = [
+            ...(task.groupId ? [{
+              label: '移出分组',
+              click: () => {
+                viewHost.setHumanGroup(task.key, '')
+                scheduleHumanTabsSave()
+                sendTabGroupsState()
+              },
+            }] : []),
+            ...groups.map(group => ({
+              label: group.name,
+              type: 'checkbox',
+              checked: task.groupId === group.id,
+              click: () => {
+                viewHost.setHumanGroup(task.key, group.id)
+                scheduleHumanTabsSave()
+                sendTabGroupsState()
+              },
+            })),
+          ]
+          if (entries.length === 0) entries.push({ label: '暂无分组，可在左栏新建', enabled: false })
+          return entries
+        })(),
+      },
+      {
+        label: '移动到工作区',
+        submenu: workspaceItems.length > 0
+          ? workspaceItems.map(item => ({
+            label: item.name,
+            click: () => {
+              const wasActive = viewHost.activeRecord()?.key === task.key
+              viewHost.setHumanWorkspace(task.key, item.id)
+              if (wasActive) switchWorkspace(item.id)
+              else {
+                sendWorkspaceState()
+                scheduleHumanTabsSave()
+              }
+            },
+          }))
+          : [{ label: '暂无其他工作区', enabled: false }],
+      },
+      { type: 'separator' },
+      { label: '关闭标签页', click: () => { viewHost.closeHumanTask(task.key) } },
+    ]
+    Menu.buildFromTemplate(items).popup()
+  }
+
+  ipcMain.on('workbench:tab-menu', (event, key) => {
+    if (event.sender !== topbarView.webContents) return
+    if (typeof key === 'string') showTopbarTabMenu(key)
+  })
   ipcMain.on('workbench:topbar-tab-close', (event, key) => {
     if (event.sender !== topbarView.webContents) return
     if (typeof key === 'string') viewHost.closeHumanTask(key)
@@ -2030,6 +2849,143 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return
     railView.webContents.openDevTools({ mode: 'detach' })
   })
+  function workspaceSummaries() {
+    const counts = new Map()
+    for (const task of viewHost?.listHumanTabs() ?? []) {
+      const id = task.workspaceId || 'default'
+      counts.set(id, (counts.get(id) || 0) + 1)
+    }
+    const { activeId, items } = workspaceStore.get()
+    return { activeId, items: items.map(item => ({ ...item, count: counts.get(item.id) || 0 })) }
+  }
+
+  function removeWorkspaceById(id) {
+    const workspaceId = String(id ?? '')
+    if (workspaceId === 'default') return { ok: false, error: '默认工作区不能删除' }
+    if (!workspaceStore.get().items.some(item => item.id === workspaceId)) return { ok: false, error: '工作区不存在' }
+    const wasActive = workspaceStore.get().activeId === workspaceId
+    for (const task of viewHost.listHumanTabs()) {
+      if ((task.workspaceId || 'default') === workspaceId) viewHost.setHumanWorkspace(task.key, 'default')
+    }
+    tabGroupStore.removeWorkspace(workspaceId)
+    try {
+      workspaceStore.remove(workspaceId)
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+    if (wasActive) switchWorkspace('default')
+    else {
+      sendWorkspaceState()
+      scheduleHumanTabsSave()
+    }
+    return { ok: true, ...workspaceSummaries() }
+  }
+
+  function sendWorkspaceState() {
+    if (!railView || railView.webContents.isDestroyed()) return
+    railView.webContents.send('workbench:workspaces', workspaceSummaries())
+    sendTabGroupsState()
+  }
+
+  function tabGroupState() {
+    if (!viewHost) return { workspaceId: workspaceStore.get().activeId, groups: [] }
+    const workspaceId = workspaceStore.get().activeId
+    const tabs = viewHost.listHumanTabs()
+      .filter(task => (task.workspaceId || 'default') === workspaceId)
+      .map(task => ({
+        key: task.key,
+        label: task.label || '',
+        url: task.url || '',
+        active: task.active === true,
+        groupId: task.groupId || '',
+      }))
+    return {
+      workspaceId,
+      groups: buildTabGroupView(tabGroupStore.list(workspaceId), tabs),
+    }
+  }
+
+  function sendTabGroupsState() {
+    if (!railView || railView.webContents.isDestroyed()) return
+    railView.webContents.send('workbench:tab-groups', tabGroupState())
+  }
+
+  function switchWorkspace(id, { createIfEmpty = true } = {}) {
+    if (!workspaceStore.setActive(id)) return { ok: false, error: '工作区不存在' }
+    const activeId = workspaceStore.get().activeId
+    viewHost.defaultHumanWorkspaceId = activeId
+    const tabs = viewHost.listHumanTabs().filter(task => (task.workspaceId || 'default') === activeId)
+    if (tabs.length === 0 && createIfEmpty) {
+      viewHost.createHumanTab({ workspaceId: activeId })
+    } else if (tabs[0]) {
+      viewHost.setVisibleTask(tabs[0].key)
+    }
+    sendWorkspaceState()
+    scheduleHumanTabsSave()
+    return { ok: true, ...workspaceSummaries() }
+  }
+
+  function assignActiveToWorkspace(id) {
+    if (!workspaceStore.get().items.some(item => item.id === id)) return { ok: false, error: '工作区不存在' }
+    const record = viewHost.activeRecord()
+    if (!record || record.kind !== 'human') return { ok: false, error: '当前没有可移动的浏览标签' }
+    viewHost.setHumanWorkspace(record.key, id)
+    const result = switchWorkspace(id, { createIfEmpty: false })
+    if (!result.ok) return result
+    return { ok: true, ...workspaceSummaries() }
+  }
+
+  function restoreHumanTabs() {
+    const saved = loadHumanTabs(HUMAN_TABS_FILE)
+    const known = new Set(workspaceStore.get().items.map(item => item.id))
+    if (known.has(saved.activeWorkspaceId)) workspaceStore.setActive(saved.activeWorkspaceId)
+    const activeId = workspaceStore.get().activeId
+    viewHost.defaultHumanWorkspaceId = activeId
+    restoringHumanTabs = true
+    try {
+      for (const tab of saved.tabs) {
+        const workspaceId = known.has(tab.workspaceId) ? tab.workspaceId : 'default'
+        const savedGroup = tab.groupId ? tabGroupStore.get(tab.groupId) : undefined
+        const groupId = savedGroup && savedGroup.workspaceId === workspaceId ? savedGroup.id : ''
+        viewHost.createHumanTab({
+          workspaceId,
+          url: tab.url,
+          label: tab.label,
+          ...(groupId ? { groupId } : {}),
+          ...(tab.profileKey ? { profileKey: tab.profileKey } : {}),
+          forceNew: true,
+        })
+      }
+      const activeTabs = viewHost.listHumanTabs().filter(task => (task.workspaceId || 'default') === activeId)
+      if (activeTabs.length > 0) viewHost.setVisibleTask(activeTabs[0].key)
+      else viewHost.createHumanTab({ workspaceId: activeId })
+    } finally {
+      restoringHumanTabs = false
+    }
+    sendWorkspaceState()
+    scheduleHumanTabsSave()
+  }
+
+  function applyUiSettings() {
+    const settings = uiSettings.get()
+    const panel = settings.aiPanel !== false
+    if (rightView) {
+      try { rightView.setVisible(panel) } catch {}
+    }
+    if (splitterRightView) {
+      try { splitterRightView.setVisible(panel) } catch {}
+    }
+    const selection = settings.selectionEntry !== false && panel
+    for (const record of viewHost?.views?.values?.() ?? []) {
+      if (record.kind !== 'human') continue
+      try { record.view.webContents.send('defo:selection-entry-enabled', selection) } catch {}
+    }
+    if (railView && !railView.webContents.isDestroyed()) {
+      railView.webContents.send('workbench:ui-settings', settings)
+    }
+    layout()
+  }
+
   async function readActivePageContext() {
     const record = viewHost.activeRecord()
     if (!record) return { ok: false, error: '当前没有打开的页面' }
@@ -2051,8 +3007,19 @@ async function createWindow() {
     return { ok: true, url, title: title || '未命名', selection, pageText }
   }
 
-  async function insertIntoChat(text) {
+  function recordInjectionNotice(report, scope) {
+    const notice = buildInjectionNotice(report, scope)
+    if (!notice) return
+    notifyTopbar(notice.summary)
+    pushInjectionTrail(notice.summary, notice.trail.params.scope, notice.trail.at)
+  }
+
+  async function insertIntoChat(text, scope = '引用内容') {
     if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板尚未就绪' }
+    if (uiSettings.get().aiPanel === false) {
+      uiSettings.set('aiPanel', true)
+      applyUiSettings()
+    }
     try {
       if (win.isMinimized?.()) win.restore?.()
       win.show()
@@ -2072,10 +3039,297 @@ async function createWindow() {
         true,
       )
       if (!length) return { ok: false, error: '内容未能写入对话输入框' }
+      const sources = parseSourceBlocks(text)
+      if (sources.length > 0) {
+        lastContextSources = sources
+        const sessionId = currentSession.id
+        let baseline = ''
+        if (sessionId) {
+          try {
+            const file = findSessionFile(join(DSH_HOME, 'sessions'), sessionId)
+            if (file) baseline = extractLastAssistantText(readSessionEvents(file))
+          } catch {}
+        }
+        pendingAutoCitation = {
+          sources: sources.map(source => ({ title: source.title, url: source.url })),
+          sessionId,
+          baseline,
+          insertedAt: Date.now(),
+        }
+      }
+      const injection = detectPromptInjection(text)
+      if (injection.detected) recordInjectionNotice(injection, scope)
       return { ok: true }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }
+  }
+
+  function recordHistoryVisit(record) {
+    if (!record || record.kind !== 'human') return
+    let url = ''
+    try { url = record.view.webContents.getURL() } catch {}
+    if (!/^https?:\/\//i.test(url)) return
+    if (/(?:token|access_token|refresh_token|password|secret|sessionid|sid|code)=/i.test(url)) return
+    const previous = historyVisitSeen.get(url)
+    const now = Date.now()
+    if (previous && now - previous < 5000) return
+    historyVisitSeen.set(url, now)
+    if (historyVisitSeen.size > 200) {
+      const first = historyVisitSeen.keys().next().value
+      historyVisitSeen.delete(first)
+    }
+    const webContentsId = record.view.webContents.id
+    setTimeout(() => {
+      const current = record.view.webContents
+      if (!current || current.isDestroyed() || current.id !== webContentsId) return
+      try {
+        if (current.getURL() !== url) return
+      } catch {
+        return
+      }
+      let title = ''
+      let text = ''
+      try { title = current.getTitle() } catch {}
+      try {
+        text = current.executeJavaScript(`(() => {
+          const value = String(document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim()
+          return value.slice(0, 1200)
+        })()`, true)
+      } catch {}
+      Promise.resolve(text).then((value) => {
+        historyIndex.record({ url, title, text: String(value ?? ''), visitedAt: now })
+      }).catch(() => historyIndex.record({ url, title, text: '', visitedAt: now }))
+    }, 600)
+  }
+
+  function contextPanelTabs() {
+    const activeId = viewHost.activeRecord()?.id
+    return viewHost.listHumanTabs()
+      .flatMap(task => (Array.isArray(task.tabsInfo) ? task.tabsInfo : []).map((tab) => {
+        const record = viewHost.getRecord(String(tab.id ?? ''))
+        const pageUrl = String(record?.url || tab.url || '')
+        if (!/^https?:\/\//i.test(pageUrl)) return undefined
+        let pageTitle = ''
+        try { pageTitle = record?.view.webContents.getTitle() } catch {}
+        return {
+          id: String(tab.id ?? ''),
+          title: String(pageTitle || tab.label || pageUrl || '未命名').slice(0, 120),
+          url: pageUrl,
+          active: String(tab.id ?? '') === activeId,
+        }
+      }))
+      .filter(tab => tab?.id)
+      .slice(0, 50)
+  }
+
+  function closeContextPanel() {
+    if (!contextPanelWindow) return
+    try { contextPanelWindow.close() } catch {}
+    contextPanelWindow = undefined
+  }
+
+  function showContextPanel(mode = 'pages') {
+    if (contextPanelWindow && !contextPanelWindow.isDestroyed()) {
+      contextPanelWindow.show()
+      contextPanelWindow.focus()
+      contextPanelWindow.webContents.send('defo:context-panel-init', {
+        mode,
+        tabs: contextPanelTabs(),
+      })
+      return
+    }
+    if (!win || win.isDestroyed()) return
+    const bounds = win.getBounds()
+    const area = screen.getDisplayMatching(bounds).workArea
+    const width = Math.min(760, Math.max(520, area.width - 40))
+    const height = Math.min(640, Math.max(480, area.height - 40))
+    const x = Math.min(Math.max(area.x + 20, bounds.x + Math.round((bounds.width - width) / 2)), area.x + area.width - width - 20)
+    const y = Math.min(Math.max(area.y + 20, bounds.y + Math.round((bounds.height - height) / 2)), area.y + area.height - height - 20)
+    contextPanelWindow = new BrowserWindow({
+      x,
+      y,
+      width,
+      height,
+      minWidth: 520,
+      minHeight: 480,
+      show: false,
+      resizable: true,
+      alwaysOnTop: true,
+      skipTaskbar: true,
+      autoHideMenuBar: true,
+      backgroundColor: chromeBackground(),
+      icon: APP_ICON,
+      title: '添加到对话',
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        preload: CONTEXT_PANEL_PRELOAD,
+      },
+    })
+    markAppUi(contextPanelWindow.webContents)
+    contextPanelWindow.setMenuBarVisibility(false)
+    contextPanelWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contextPanelWindow.once('ready-to-show', () => contextPanelWindow?.show())
+    contextPanelWindow.webContents.once('did-finish-load', () => {
+      if (!contextPanelWindow || contextPanelWindow.isDestroyed()) return
+      contextPanelWindow.webContents.send('defo:context-panel-init', {
+        mode,
+        tabs: contextPanelTabs(),
+      })
+    })
+    contextPanelWindow.on('closed', () => { contextPanelWindow = undefined })
+    void contextPanelWindow.loadFile(CONTEXT_PANEL_HTML)
+  }
+
+  async function gatherTabSources(ids) {
+    const sources = []
+    for (const id of [...new Set(ids.map(String))].slice(0, 6)) {
+      const record = viewHost.getRecord(id)
+      if (!record || record.kind !== 'human') continue
+      const webContents = record.view.webContents
+      if (webContents.isDestroyed()) continue
+      let title = ''
+      let url = ''
+      try { title = webContents.getTitle() } catch {}
+      try { url = webContents.getURL() } catch {}
+      let text = ''
+      try {
+        text = await webContents.executeJavaScript(`(() => {
+          const value = String(document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim()
+          return value.slice(0, 3000)
+        })()`, true)
+      } catch {}
+      sources.push({
+        title: String(title || record.label || url || '未命名标签').slice(0, 160),
+        url: String(url ?? '').slice(0, 2000),
+        text: String(text || '').trim() || '（未能读取页面正文，可能是 PDF、登录墙或跨域页面。）',
+      })
+    }
+    return sources
+  }
+
+  async function submitContextPanelPages(ids) {
+    if (new Set(ids.map(String)).size > 6) return { ok: false, error: '一次最多引用 6 个标签页' }
+    const sources = await gatherTabSources(ids)
+    if (sources.length === 0) return { ok: false, error: '没有可读取的标签页' }
+    const context = buildMultiTabContext({ tabs: sources })
+    contextPanelWindow?.hide()
+    const inserted = await insertIntoChat(context, '多标签总结')
+    if (!inserted.ok) {
+      contextPanelWindow?.show()
+      return inserted
+    }
+    closeContextPanel()
+    return { ok: true, count: sources.length }
+  }
+
+  async function submitContextPanelHistory(ids, query) {
+    const text = String(query ?? '').trim().slice(0, 200)
+    const found = new Map(historyIndex.search(text, { limit: 50 }).map(item => [item.id, item]))
+    const entries = ids.map(String).map((id) => {
+      const result = found.get(id)
+      const entry = result ?? historyIndex.get(id)
+      if (!entry) return undefined
+      return {
+        title: entry.title || entry.url,
+        url: entry.url,
+        visitedAt: entry.visitedAt,
+        snippet: result?.snippet ?? String(entry.text ?? '').slice(0, 160),
+      }
+    }).filter(Boolean)
+    if (entries.length === 0) return { ok: false, error: '没有可引用的历史记录' }
+    const context = buildHistoryContext({ query: text, entries })
+    contextPanelWindow?.hide()
+    const inserted = await insertIntoChat(context, '历史片段')
+    if (!inserted.ok) {
+      contextPanelWindow?.show()
+      return inserted
+    }
+    closeContextPanel()
+    return { ok: true, count: entries.length }
+  }
+
+  function openContextPanelHistory(id) {
+    const entry = historyIndex.get(String(id ?? ''))
+    if (!entry) return { ok: false, error: '历史记录不存在' }
+    closeContextPanel()
+    const humanId = viewHost.createHumanTab({ url: entry.url, label: entry.title || entry.url, forceNew: true })
+    if (!humanId) return { ok: false, error: '无法打开历史页面' }
+    win?.show()
+    win?.focus()
+    return { ok: true, id: humanId }
+  }
+
+  ipcMain.on('defo:selection-ask', (event, payload) => {
+    const record = [...viewHost.views.values()].find(item => item.kind === 'human' && item.view.webContents.id === event.sender.id)
+    if (!record) return
+    const selection = String(payload?.text ?? '').trim().slice(0, 4000)
+    if (!selection) return
+    const title = String(payload?.title || record.label || '').slice(0, 200)
+    const url = String(payload?.url || record.url || '').slice(0, 2000)
+    const context = buildSelectionContext({ selection, title, url })
+    void insertIntoChat(context, '划词引用').then((result) => {
+      if (!result.ok) notifyTopbar(result.error ?? '引用选区失败')
+    })
+  })
+
+  ipcMain.handle('defo:context-history-search', (event, query) => {
+    if (!contextPanelWindow || event.sender !== contextPanelWindow.webContents) return []
+    const results = historyIndex.search(String(query ?? '').slice(0, 200), { limit: 30 })
+    return results
+  })
+  ipcMain.handle('defo:context-pages-submit', async (event, ids) => {
+    if (!contextPanelWindow || event.sender !== contextPanelWindow.webContents) return { ok: false, error: 'unauthorized' }
+    if (!Array.isArray(ids) || ids.length === 0) return { ok: false, error: '请选择至少一个标签页' }
+    return submitContextPanelPages(ids)
+  })
+  ipcMain.handle('defo:context-history-submit', async (event, ids, query) => {
+    if (!contextPanelWindow || event.sender !== contextPanelWindow.webContents) return { ok: false, error: 'unauthorized' }
+    if (!Array.isArray(ids) || ids.length === 0) return { ok: false, error: '请选择至少一条历史记录' }
+    return submitContextPanelHistory(ids, query)
+  })
+  ipcMain.handle('defo:context-history-open', (event, id) => {
+    if (!contextPanelWindow || event.sender !== contextPanelWindow.webContents) return { ok: false, error: 'unauthorized' }
+    return openContextPanelHistory(id)
+  })
+  ipcMain.on('defo:context-panel-close', (event) => {
+    if (!contextPanelWindow || event.sender !== contextPanelWindow.webContents) return
+    closeContextPanel()
+  })
+
+  async function verifyCitations() {
+    pendingAutoCitation = null
+    if (lastContextSources.length === 0) {
+      await showRightAlert('出处校验', '还没有可校验的引用来源，请先用划词、标签或历史把来源加入对话。')
+      return { ok: false, error: '没有引用来源' }
+    }
+    if (!currentSession.id) {
+      await showRightAlert('出处校验', '当前还没有可用的会话记录。')
+      return { ok: false, error: '没有会话' }
+    }
+    const sessionRoot = join(DSH_HOME, 'sessions')
+    const file = findSessionFile(sessionRoot, currentSession.id)
+    if (!file) {
+      await showRightAlert('出处校验', '找不到当前会话的本地记录。')
+      return { ok: false, error: '找不到会话记录' }
+    }
+    let answer = ''
+    try { answer = extractLastAssistantText(readSessionEvents(file)) } catch {}
+    if (!answer) {
+      await showRightAlert('出处校验', '当前会话还没有已保存的答案，请等回答完成后再试。')
+      return { ok: false, error: '没有答案' }
+    }
+    const results = checkCitations(answer, lastContextSources)
+    const summary = citationSummary(results)
+    const audit = auditClaims(answer, lastContextSources)
+      const detail = results.map((result, index) => `${index + 1}. ${result.cited ? '已检测到出处' : '未检测到出处'} · ${result.title || result.url}\n   ${result.url}`).join('\n')
+    const auditLines = [`逐句检查：共 ${audit.sentences} 句，疑似未标注 ${audit.uncitedCount} 句。`]
+    if (audit.uncited.length > 0) auditLines.push(`未标注示例：${audit.uncited.slice(0, 3).join(' / ')}`)
+    if (audit.unknownLinks.length > 0) auditLines.push(`答案中还有 ${audit.unknownLinks.length} 个链接不在本次来源中。`)
+    await showRightAlert('出处校验', `最近一次引用共 ${summary.total} 个来源，答案中检测到 ${summary.cited} 个。\n\n${detail}\n\n${auditLines.join('\n')}`)
+    return { ok: true, ...summary, results, audit }
   }
 
   ipcMain.handle('workbench:address-navigate', (event, value) => {
@@ -2088,31 +3342,70 @@ async function createWindow() {
     return viewHost.navigateActive(text)
   })
   ipcMain.handle('workbench:topbar-metrics', (event) => {
-    if (event.sender !== topbarView.webContents) return { railWidth, centerWidth: 0 }
+    if (event.sender !== topbarView.webContents) return { railWidth: visibleRailWidthForMetrics(), centerWidth: 0, aiPanelVisible: false }
     const [width] = win.getContentSize()
     clampWidths(width)
-    return { railWidth, centerWidth: Math.max(0, width - railWidth - rightWidth) }
+    const aiPanelVisible = uiSettings.get().aiPanel !== false
+    const rail = visibleRailWidthForMetrics()
+    const center = Math.max(0, width - rail - (aiPanelVisible ? rightWidth : 0))
+    return { railWidth: rail, centerWidth: center, aiPanelVisible }
   })
   ipcMain.handle('workbench:topbar-tabs', (event) => {
     if (event.sender !== topbarView.webContents) return { ok: false, tabs: [] }
-    return { ok: true, tabs: viewHost.listHumanTabs() }
+    const activeWorkspaceId = workspaceStore.get().activeId
+    return { ok: true, tabs: viewHost.listHumanTabs().filter(task => (task.workspaceId || 'default') === activeWorkspaceId).map(withTabGroup) }
   })
   async function askAiWithPage(value) {
     const question = String(value ?? '').trim().slice(0, 2000)
     if (!question) return { ok: false, error: '请输入问题' }
     const page = await readActivePageContext()
     const context = page.ok
-      ? `【提问】\n${question}\n\n【当前页面】\n标题：${page.title}\n网址：${page.url}\n${page.selection ? `选中内容：\n${page.selection}` : page.pageText ? `页面内容：\n${page.pageText}` : ''}\n\n`
+      ? buildPageContext({
+        title: page.title,
+        url: page.url,
+        text: page.selection || page.pageText || '（未能读取页面正文，可能是 PDF、登录墙或跨域页面。）',
+        question,
+      })
       : `【提问】\n${question}\n\n`
-    return insertIntoChat(context)
+    return insertIntoChat(context, '当前页面问答')
+  }
+
+  async function askPagePreset(kind) {
+    const page = await readActivePageContext()
+    if (!page.ok) {
+      notifyTopbar(page.error ?? '当前页面不可读')
+      return page
+    }
+    const selected = page.selection
+    const text = selected || page.pageText
+    if (!text) {
+      const error = '当前页面没有可读取的正文，可能是 PDF、登录墙或跨域页面'
+      notifyTopbar(error)
+      return { ok: false, error }
+    }
+    const question = kind === 'summarize'
+      ? '请总结当前页面的主要内容，并列出关键结论。'
+      : kind === 'translate'
+        ? '请翻译当前页面的主要内容，保留原文中的关键链接。'
+        : selected
+          ? '请改写选中的内容，使其更清晰简洁，不改变事实。'
+          : '请改写当前页面的主要内容，使其更清晰简洁，不改变事实。'
+    const context = buildPageContext({ title: page.title, url: page.url, text, question })
+    const inserted = await insertIntoChat(context, '当前页面')
+    notifyTopbar(inserted.ok ? '已把页面内容放入对话' : (inserted.error ?? '放入对话失败'))
+    return inserted
   }
 
   async function citeCurrentPage() {
     const page = await readActivePageContext()
     if (!page.ok) return page
     if (!page.selection && !page.pageText) return { ok: false, error: '当前页面没有可引用的内容' }
-    const context = `【引用页面】\n标题：${page.title}\n网址：${page.url}\n${page.selection ? `选中内容：\n${page.selection}` : `页面内容：\n${page.pageText}`}\n\n`
-    const inserted = await insertIntoChat(context)
+    const context = buildPageContext({
+      title: page.title,
+      url: page.url,
+      text: page.selection || page.pageText || '（未能读取页面正文，可能是 PDF、登录墙或跨域页面。）',
+    })
+    const inserted = await insertIntoChat(context, '当前页面')
     if (!inserted.ok) return inserted
     return { ok: true, selected: page.selection !== '', chars: context.length }
   }
@@ -2124,21 +3417,72 @@ async function createWindow() {
     }
   }
 
-  async function insertReference(text) {
-    const result = await insertIntoChat(text)
+  async function insertReference(text, scope = '引用内容') {
+    const result = await insertIntoChat(text, scope)
     notifyTopbar(result.ok ? '已插入到对话' : (result.error ?? '插入失败'))
     return result
   }
 
-  function referenceTab(task) {
+  async function referenceTab(task) {
+    const tabId = String(task?.tabsInfo?.find(tab => tab.active)?.id || task?.tabsInfo?.[0]?.id || '')
+    if (tabId) {
+      try {
+        const [source] = await gatherTabSources([tabId])
+        if (source) return await insertReference(buildPageContext(source), '标签页引用')
+      } catch {}
+    }
     const label = String(task?.label || task?.url || '标签').trim()
     const url = String(task?.url || '').trim()
-    return insertReference(`@标签：${label}${url ? `\n${url}` : ''}\n`)
+    return insertReference(`@标签：${label}${url ? `\n${url}` : ''}\n`, '标签页引用')
   }
 
-  function referenceSpace(task) {
+  async function referenceSpace(task) {
     const label = String(task?.label || task?.key || '空间').trim()
-    return insertReference(`@空间：${label}\n`)
+    return insertReference(`@空间：${label}\n`, '智能体空间')
+  }
+
+  async function referenceTabGroup(group) {
+    if (!group?.id) return { ok: false, error: '标签组不存在' }
+    const workspaceId = group.workspaceId || 'default'
+    const tasks = viewHost.listHumanTabs().filter(task =>
+      task.groupId === group.id && (task.workspaceId || 'default') === workspaceId)
+    const ids = tabIdsInGroup(tasks, group.id, workspaceId)
+    if (ids.length === 0) {
+      notifyTopbar('该标签组没有可引用的标签')
+      return { ok: false, error: '该标签组没有可引用的标签' }
+    }
+    const sources = await gatherTabSources(ids)
+    if (sources.length === 0) {
+      notifyTopbar('标签组中的页面不可读')
+      return { ok: false, error: '标签组中的页面不可读' }
+    }
+    const context = buildMultiTabContext({
+      tabs: sources,
+      question: `请总结标签组「${String(group.name || '未命名').slice(0, 60)}」中的标签页，并比较它们的差异。`,
+    })
+    return insertIntoChat(context, '标签组引用')
+  }
+
+  async function referenceSession(session) {
+    const id = String(session?.id ?? '').trim()
+    if (!id) {
+      notifyTopbar('该会话没有可引用的回答')
+      return { ok: false, error: '该会话没有可引用的回答' }
+    }
+    let answer = ''
+    try {
+      const file = findSessionFile(join(DSH_HOME, 'sessions'), id)
+      if (file) answer = extractLastAssistantText(readSessionEvents(file))
+    } catch {}
+    const text = buildSessionReferenceText({
+      title: session?.title ?? '历史会话',
+      answer,
+    })
+    if (!text) {
+      notifyTopbar('该会话没有可引用的回答')
+      return { ok: false, error: '该会话没有可引用的回答' }
+    }
+    return insertReference(text, '历史会话')
   }
 
   async function referenceFile() {
@@ -2147,12 +3491,17 @@ async function createWindow() {
       properties: ['openFile'],
     })
     if (selection.canceled || !selection.filePaths?.[0]) return { ok: false, canceled: true }
-    return insertReference(`@文件：${selection.filePaths[0]}\n`)
+    return insertReference(`@文件：${selection.filePaths[0]}\n`, '本地文件')
   }
 
-  function buildMentionItems() {
+  function buildMentionItems({ includeScreenshot = true } = {}) {
     const tabs = viewHost.listHumanTabs()
     const spaces = viewHost.listTasks()
+    const groups = tabGroupStore.list(workspaceStore.get().activeId)
+    const currentId = currentSession.id || dshSessionsSnapshot.currentId
+    const historySessions = (Array.isArray(dshSessionsSnapshot.sessions) ? dshSessionsSnapshot.sessions : [])
+      .filter(session => session?.id && session.id !== currentId)
+      .slice(0, 12)
     const tabItems = tabs.length > 0
       ? tabs.slice(0, 30).map(task => ({
         label: String(task.label || task.url || '浏览标签').slice(0, 90),
@@ -2165,10 +3514,28 @@ async function createWindow() {
         click: () => { void referenceSpace(task) },
       }))
       : [{ label: '暂无智能体空间', enabled: false }]
+    const sessionItems = historySessions.length > 0
+      ? historySessions.map(session => ({
+        label: String(session.title || '未命名会话').replace(/\s+/g, ' ').slice(0, 90),
+        click: () => { void referenceSession(session) },
+      }))
+      : [{ label: '暂无历史会话', enabled: false }]
+    const groupItems = groups.length > 0
+      ? groups.slice(0, 30).map(group => ({
+        label: `${String(group.name || '未命名分组').slice(0, 80)}（${tabs.filter(task => task.groupId === group.id).length} 个标签）`,
+        click: () => { void referenceTabGroup(group) },
+      }))
+      : [{ label: '暂无标签组', enabled: false }]
     return [
       { label: '浏览标签', submenu: tabItems },
       { label: '智能体空间', submenu: spaceItems },
+      { label: '历史会话', submenu: sessionItems },
+      { label: '引用标签组', submenu: groupItems },
       { type: 'separator' },
+      { label: '多选标签并总结…', click: () => { showContextPanel('pages') } },
+      { label: '找回浏览历史…', click: () => { showContextPanel('history') } },
+      { type: 'separator' },
+      ...(includeScreenshot ? [{ label: '引用当前截图', click: () => { void captureScreenshotAsk(false) } }] : []),
       { label: '选择文件…', click: () => { void referenceFile() } },
     ]
   }
@@ -2335,13 +3702,20 @@ async function createWindow() {
         click: () => { void askAiWithPage(text) },
       },
       { label: '引用选区 / 页面', click: () => { void citeCurrentPage() } },
+      { label: '总结当前页面', click: () => { void askPagePreset('summarize') } },
+      { label: '翻译当前页面', click: () => { void askPagePreset('translate') } },
+      { label: '改写选中内容', click: () => { void askPagePreset('rewrite') } },
+      { label: '校验最近答案出处', click: () => { void verifyCitations() } },
       { type: 'separator' },
       { label: '截图提问（当前页面）', click: () => { void captureScreenshotAsk(false) } },
       { label: '区域截图提问', click: () => { void captureScreenshotAsk(true) } },
       { type: 'separator' },
-      { label: '@ 引用标签 / 空间 / 文件', submenu: buildMentionItems() },
+      { label: '@ 引用标签 / 标签组 / 空间 / 历史会话 / 文件', submenu: buildMentionItems({ includeScreenshot: false }) },
+      { label: '多选标签并总结…', click: () => { showContextPanel('pages') } },
+      { label: '找回浏览历史…', click: () => { showContextPanel('history') } },
       { type: 'separator' },
-      { label: '新建智能体会话', click: () => { void newDshSession() } },
+      { label: railVisible() ? '隐藏左侧栏（Ctrl+Shift+L）' : '显示左侧栏（Ctrl+Shift+L）', click: () => { toggleRailVisibility() } },
+      { type: 'separator' },
     ]
     if (workflows.length > 0) {
       items.push({
@@ -2354,9 +3728,6 @@ async function createWindow() {
     } else {
       items.push({ label: '运行妙招（暂无）', enabled: false })
     }
-    items.push({ type: 'separator' })
-    items.push({ label: '插件', click: () => { void dshMenu('插件') } })
-    items.push({ label: '自动化', click: () => { void dshMenu('自动化任务') } })
     const menu = Menu.buildFromTemplate(items)
     menu.popup()
     return { ok: true }
@@ -2366,10 +3737,6 @@ async function createWindow() {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     return askAiWithPage(value)
   })
-  ipcMain.handle('workbench:cite-page', async (event) => {
-    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
-    return citeCurrentPage()
-  })
   ipcMain.handle('workbench:topbar-command', (event, value) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     return showTopbarCommandMenu(value)
@@ -2377,6 +3744,15 @@ async function createWindow() {
   ipcMain.handle('workbench:topbar-mention', (event) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
     return showMentionMenu()
+  })
+  ipcMain.handle('workbench:open-context-panel', (event, mode) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    showContextPanel(mode)
+    return { ok: true }
+  })
+  ipcMain.handle('workbench:verify-citations', (event) => {
+    if (event.sender !== topbarView.webContents && event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return verifyCitations()
   })
   for (const view of [rightView, railView]) {
     view.webContents.on('before-input-event', (event, input) => {
@@ -2429,6 +3805,18 @@ async function createWindow() {
   ipcMain.handle('workbench:topbar-sessions', (event) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized', sessions: [] }
     return { ok: true, ...dshSessionsSnapshot }
+  })
+  ipcMain.on('workbench:dsh-view-changed', (event, state) => {
+    if (!rightView || event.sender !== rightView.webContents) return
+    publishDshViewState(state)
+  })
+  ipcMain.handle('workbench:dsh-view-state', (event) => {
+    if (event.sender !== topbarView.webContents) return { ready: false, mode: 'chat', available: false }
+    return dshViewState
+  })
+  ipcMain.handle('workbench:dsh-view-toggle', (event) => {
+    if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return toggleDshView()
   })
   ipcMain.handle('workbench:topbar-session-new', (event) => {
     if (event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2499,6 +3887,12 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, ...agentAccessState() }
   })
+  ipcMain.handle('workbench:agent-audit-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const removed = agentAudit.length
+    agentAudit.length = 0
+    return { ok: true, removed }
+  })
   ipcMain.handle('workbench:agent-toggle', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
@@ -2521,10 +3915,19 @@ async function createWindow() {
   })
   ipcMain.on('workbench:agent-approval-response', (event, id, response) => {
     if (event.sender !== railView.webContents) return
-    const pending = agentApprovals.get(String(id ?? ''))
-    if (!pending) return
-    agentApprovals.delete(String(id))
-    pending.resolve(response?.allow === true, response?.always === true)
+    const approvalId = String(id ?? '')
+    if (agentApprovals.has(approvalId)) {
+      finishAgentApproval(approvalId, response?.allow === true, response?.always === true, false, response?.global === true)
+      return
+    }
+    const index = agentApprovalQueue.findIndex(entry => entry.id === approvalId)
+    if (index >= 0) {
+      const [entry] = agentApprovalQueue.splice(index, 1)
+      entry.resolve(false)
+      pumpAgentApprovals()
+      return
+    }
+    railView.webContents.send('workbench:agent-approval-cancel', { id: approvalId })
   })
   ipcMain.handle('workbench:agent-approvals-clear', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2568,6 +3971,32 @@ async function createWindow() {
   ipcMain.handle('workbench:artifacts', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, artifacts: listArtifacts() }
+  })
+  ipcMain.handle('workbench:artifact-remove', (event, filePath) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = removeFileInside(filePath, ARTIFACTS_DIR)
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error === 'outside'
+          ? '只能删除下载产物；步骤截图请通过操作轨迹清空'
+          : '产物不存在或不是普通文件',
+      }
+    }
+    log('download artifact removed')
+    return { ok: true }
+  })
+  ipcMain.handle('workbench:artifacts-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = clearFilesInDirectory(ARTIFACTS_DIR)
+    log(`download artifacts cleared: removed=${result.removed}`)
+    return { ok: true, ...result }
+  })
+  ipcMain.handle('workbench:trail-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = clearTrailState(trailHistory, TRAIL_DIR)
+    log(`trail cleared: entries=${result.entries} files=${result.files}`)
+    return { ok: true, ...result }
   })
   ipcMain.handle('workbench:export-trail', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2710,9 +4139,97 @@ async function createWindow() {
       return { ok: false, error: String(error?.message || error) }
     }
   })
+  ipcMain.handle('workbench:passwords-status', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    let available = false
+    try { available = getPasswordVault().isAvailable() } catch {}
+    return {
+      ok: true,
+      supported: isChromiumPasswordImportAvailable(),
+      available,
+      sources: resolvePasswordRoots().map(root => root.name),
+    }
+  })
+  ipcMain.handle('workbench:passwords-import', async (event, browsers) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!isChromiumPasswordImportAvailable()) return { ok: false, error: '仅支持在 Windows 导入 Chrome / Edge 已保存密码' }
+    if (passwordImporting) return { ok: false, error: '正在导入密码，请稍候' }
+    const allowed = new Map([['chrome', 'Chrome'], ['edge', 'Edge']])
+    const wanted = [...new Set((Array.isArray(browsers) ? browsers : [])
+      .map(name => allowed.get(String(name ?? '').trim().toLowerCase()))
+      .filter(Boolean))]
+    passwordImporting = true
+    try {
+      const roots = resolvePasswordRoots({ browsers: wanted })
+      if (roots.length === 0) return { ok: false, error: '未找到 Chrome 或 Edge 的用户数据目录' }
+      const result = importPasswordsToVault({
+        vault: getPasswordVault(),
+        roots,
+        dpapi: createPowerShellDpapi(),
+      })
+      log(`passwords imported: added=${result.added} updated=${result.updated} invalid=${result.invalid} skipped=${result.skipped} scanned=${result.scanned} browsers=${roots.map(root => root.name).join(',')}`)
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error).slice(0, 300) }
+    } finally {
+      passwordImporting = false
+    }
+  })
+  ipcMain.handle('workbench:passwords-list', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, available: false, error: 'unauthorized', groups: [] }
+    try {
+      const groups = groupVaultEntries(getPasswordVault().list())
+      return { ok: true, available: true, groups, total: groups.reduce((sum, group) => sum + group.count, 0) }
+    } catch (error) {
+      return { ok: false, available: false, error: String(error?.message || VAULT_UNAVAILABLE_MESSAGE).slice(0, 300), groups: [] }
+    }
+  })
+  ipcMain.handle('workbench:passwords-remove', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (typeof id !== 'string' || !id.trim()) return { ok: false, error: '无效的密码条目' }
+    try {
+      const removed = getPasswordVault().remove(id)
+      if (!removed) return { ok: false, error: '密码条目不存在' }
+      log('password entry removed')
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error).slice(0, 300) }
+    }
+  })
+  ipcMain.handle('workbench:passwords-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const result = getPasswordVault().clear()
+      log(`password vault cleared: removed=${result.removed}`)
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error).slice(0, 300) }
+    }
+  })
   ipcMain.handle('workbench:dismiss-task', (event, key) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    return viewHost.dismissTask(key)
+    const result = viewHost.dismissTask(key)
+    if (result?.ok) {
+      const value = String(key ?? '')
+      pausedTasks.delete(value)
+      pausedPreviousStatus.delete(value)
+      internalActionLimit.clear(value)
+    }
+    return result
+  })
+  ipcMain.handle('workbench:dismiss-finished-tasks', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const keys = selectDismissableTaskKeys(viewHost.listTasks())
+    let dismissed = 0
+    for (const key of keys) {
+      const result = viewHost.dismissTask(key)
+      if (!result?.ok) continue
+      pausedTasks.delete(key)
+      pausedPreviousStatus.delete(key)
+      internalActionLimit.clear(key)
+      dismissed += 1
+    }
+    return { ok: true, dismissed, scanned: keys.length }
   })
   ipcMain.handle('workbench:switch-task-tab', (event, key, viewId) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2720,11 +4237,202 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:promote-task', (event, key) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    return viewHost.promoteTaskTab(key)
+    return viewHost.promoteTaskTab(key, undefined, workspaceStore.get().activeId)
   })
   ipcMain.handle('workbench:stop-task', (event, key) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return viewHost.stopTask(key)
+  })
+  ipcMain.handle('workbench:pause-task', (event, key, paused) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
+    const task = viewHost.getTask(key)
+    if (!task || task.kind === 'human') return { ok: false, error: '任务不存在' }
+    const nextPaused = paused === true
+    if (nextPaused) {
+      pausedTasks.add(key)
+      pausedPreviousStatus.set(key, task.status)
+      viewHost.updateTask(key, { paused: true, control: 'human', status: 'waiting-user', latestAction: '用户已暂停' })
+      viewHost.setVisibleTask(key)
+    } else {
+      pausedTasks.delete(key)
+      const previousStatus = pausedPreviousStatus.get(key) || 'idle'
+      pausedPreviousStatus.delete(key)
+      viewHost.updateTask(key, {
+        paused: false,
+        control: 'agent',
+        status: previousStatus === 'waiting-user' ? 'running' : previousStatus,
+        latestAction: '用户已继续',
+      })
+    }
+    win?.show()
+    win?.focus()
+    return { ok: true, paused: nextPaused, task: viewHost.getTask(key) }
+  })
+  ipcMain.handle('workbench:workspaces', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, ...workspaceSummaries() }
+  })
+  ipcMain.handle('workbench:workspace-create', (event, name) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const item = workspaceStore.create(String(name ?? ''))
+      const result = switchWorkspace(item.id)
+      return result.ok ? { ok: true, item, ...result } : result
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:workspace-switch', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return switchWorkspace(String(id ?? ''))
+  })
+  ipcMain.handle('workbench:workspace-assign', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return assignActiveToWorkspace(String(id ?? ''))
+  })
+  ipcMain.handle('workbench:workspace-rename', (event, id, name) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      workspaceStore.rename(String(id ?? ''), String(name ?? ''))
+      sendWorkspaceState()
+      return { ok: true, ...workspaceSummaries() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:workspace-remove', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return removeWorkspaceById(id)
+  })
+  ipcMain.handle('workbench:workspaces-clear-empty', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const counts = new Map()
+    for (const task of viewHost.listHumanTabs()) {
+      const workspaceId = task.workspaceId || 'default'
+      counts.set(workspaceId, (counts.get(workspaceId) || 0) + 1)
+    }
+    const targets = selectEmptyWorkspaceIds(workspaceStore.get().items, counts)
+    let removed = 0
+    let failed = 0
+    for (const id of targets) {
+      const result = removeWorkspaceById(id)
+      if (result?.ok) removed += 1
+      else failed += 1
+    }
+    return { ok: true, removed, failed, scanned: targets.length, ...workspaceSummaries() }
+  })
+  ipcMain.handle('workbench:tab-groups', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, ...tabGroupState() }
+  })
+  ipcMain.handle('workbench:tab-group-create', (event, name, color) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const group = tabGroupStore.create(workspaceStore.get().activeId, String(name ?? ''), String(color ?? ''))
+      sendTabGroupsState()
+      return { ok: true, group, ...tabGroupState() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:tab-group-rename', (event, id, name, color) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const group = tabGroupStore.rename(String(id ?? ''), String(name ?? ''), color === undefined ? undefined : String(color))
+      viewHost.publishTasks()
+      sendTabGroupsState()
+      return { ok: true, group, ...tabGroupState() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:tab-group-remove', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const groupId = String(id ?? '')
+    const group = tabGroupStore.get(groupId)
+    if (!group) return { ok: false, error: '分组不存在' }
+    for (const task of viewHost.listHumanTabs()) {
+      if (task.groupId === groupId) viewHost.setHumanGroup(task.key, '')
+    }
+    tabGroupStore.remove(groupId)
+    viewHost.publishTasks()
+    scheduleHumanTabsSave()
+    sendTabGroupsState()
+    return { ok: true, ...tabGroupState() }
+  })
+  ipcMain.handle('workbench:tab-group-assign', (event, groupId) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const record = viewHost.activeRecord()
+    if (!record || record.kind !== 'human') return { ok: false, error: '当前没有可移动的浏览标签' }
+    const next = String(groupId ?? '').trim()
+    if (next) {
+      const group = tabGroupStore.get(next)
+      if (!group) return { ok: false, error: '分组不存在' }
+      if (group.workspaceId !== (record.workspaceId || 'default')) return { ok: false, error: '分组不属于当前工作区' }
+    }
+    const result = viewHost.setHumanGroup(record.key, next)
+    if (!result.ok) return result
+    scheduleHumanTabsSave()
+    sendTabGroupsState()
+    return { ok: true, ...tabGroupState() }
+  })
+  ipcMain.handle('workbench:ui-settings', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, settings: uiSettings.get() }
+  })
+  ipcMain.handle('workbench:ui-setting-set', (event, key, value) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!['selectionEntry', 'aiPanel', 'railVisible'].includes(key)) return { ok: false, error: '未知设置' }
+    const settings = uiSettings.set(key, value === true)
+    applyUiSettings()
+    return { ok: true, settings }
+  })
+  ipcMain.handle('workbench:bookmarks-list', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, bookmarks: bookmarkStore.list() }
+  })
+  ipcMain.handle('workbench:bookmarks-import', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const roots = defaultBrowserRoots()
+    if (roots.length === 0) return { ok: false, error: '未找到 Chrome、Edge 或 Firefox 的用户配置' }
+    const items = readBrowserBookmarks(roots)
+    const result = bookmarkStore.importItems(items)
+    log(`bookmarks imported: ${result.imported}/${items.length}`)
+    return { ok: true, ...result, scanned: items.length, sources: roots.map(root => root.name) }
+  })
+  ipcMain.handle('workbench:bookmarks-open', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const item = bookmarkStore.get(id)
+    if (!item) return { ok: false, error: '书签不存在' }
+    const humanId = viewHost.createHumanTab({ url: item.url, label: item.title, forceNew: true })
+    if (!humanId) return { ok: false, error: '无法打开书签' }
+    win?.show()
+    win?.focus()
+    return { ok: true, id: humanId }
+  })
+  ipcMain.handle('workbench:bookmarks-remove', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return bookmarkStore.remove(id) ? { ok: true } : { ok: false, error: '书签不存在' }
+  })
+  ipcMain.handle('workbench:bookmarks-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = bookmarkStore.clear()
+    log(`bookmarks cleared: removed=${result.removed}`)
+    return { ok: true, ...result }
+  })
+  ipcMain.handle('workbench:history-import', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const roots = defaultBrowserRoots()
+    if (roots.length === 0) return { ok: false, error: '未找到 Chrome、Edge 或 Firefox 的用户配置' }
+    const items = readBrowserHistory(roots, { limit: 1000 })
+    let imported = 0
+    for (const item of items) {
+      if (historyIndex.record(item)) imported += 1
+    }
+    historyIndex.flush()
+    log(`history imported: ${imported}/${items.length}`)
+    return { ok: true, imported, scanned: items.length, sources: roots.map(root => root.name) }
   })
   ipcMain.handle('workbench:clear-result', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2755,9 +4463,66 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return openModelSettings()
   })
+  ipcMain.handle('workbench:model-options', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return await sessionModelState()
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:model-select', async (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return await selectSessionModel(payload)
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
   ipcMain.handle('workbench:about', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, name: app.getName(), version: APP_VERSION, developer: '览平科技工作室' }
+  })
+  ipcMain.handle('workbench:rail-toggle', (event) => {
+    if (event.sender !== railView.webContents && event.sender !== topbarView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, visible: toggleRailVisibility() }
+  })
+  ipcMain.handle('workbench:open-artifacts-dir', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      mkdirSync(ARTIFACTS_DIR, { recursive: true })
+      const error = await shell.openPath(ARTIFACTS_DIR)
+      return error ? { ok: false, error } : { ok: true }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:focus-chat', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!rightView || rightView.webContents.isDestroyed()) return { ok: false, error: '对话面板尚未就绪' }
+    try {
+      if (uiSettings.get().aiPanel === false) {
+        uiSettings.set('aiPanel', true)
+        applyUiSettings()
+      }
+      if (win.isMinimized?.()) win.restore?.()
+      win.show()
+      win.focus()
+      rightView.webContents.focus()
+      const focused = await rightView.webContents.executeJavaScript(`(() => {
+        const editor = document.querySelector('[contenteditable="true"]')
+        if (!editor) return false
+        editor.focus()
+        return true
+      })()`, true)
+      return focused ? { ok: true } : { ok: false, error: '对话输入框尚未就绪' }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:workflow-save-hint', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return insertIntoChat('请把刚才完成的操作保存为妙招，并告诉我在左栏哪里运行。', '妙招引导')
   })
   ipcMain.handle('workbench:check-update', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -2807,6 +4572,11 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return
     resolveHuman(id)
   })
+  ipcMain.handle('workbench:human-cancel', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!pendingHumans.has(String(id ?? ''))) return { ok: false, error: '该请求已经结束' }
+    return cancelHuman(id)
+  })
   ipcMain.handle('workbench:export-result', (event, format) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return exportResult(format)
@@ -2824,6 +4594,29 @@ async function createWindow() {
     onResult: sendResult,
     onHuman: sendHuman,
     onLog: log,
+    onBeforeCommand: ({ viewId, method }) => {
+      const record = viewHost.getRecord(String(viewId ?? ''))
+      if (!record) return ''
+      if (pausedTasks.has(record.key)) return '任务已被用户暂停，请在左侧任务列表点击“继续”后再操作'
+      const hit = internalActionLimit.hit(record.key, method)
+      if (hit.counted && !hit.allowed) return `动作次数已达上限（${internalActionLimit.limit}），请检查进度后新建任务继续`
+      return ''
+    },
+    onApproval: async ({ viewId, category, summary, reason }) => {
+      const record = viewHost.getRecord(String(viewId ?? ''))
+      let site = ''
+      try { site = new URL(String(record?.url ?? '')).hostname } catch {}
+      return await requestAgentApproval({
+        site,
+        category,
+        categories: category ? [category] : [],
+        tool: 'dsh-browser',
+        space: record?.label || record?.key || '',
+        summary: summary || '网页操作',
+        hardConfirm: true,
+        reason: reason || '敏感操作必须人工确认',
+      })
+    },
   })
   log(`bridge listening at ${bridge.url}`)
 
@@ -2834,20 +4627,69 @@ async function createWindow() {
   }
 
   void startDsh(bridge.url, token)
+
+  if (process.env.DEFO_QA_EVIDENCE === '1') {
+    const qaContext = {
+      root: ROOT,
+      version: APP_VERSION,
+      log,
+      railView,
+      topbarView,
+      win,
+      viewHost,
+      workspaceStore,
+      showContextPanel,
+      closeContextPanel,
+      getContextPanelWindow: () => contextPanelWindow,
+      getRailWidth: () => railWidth,
+      setRailWidth: (value) => {
+        const next = Number(value)
+        if (!Number.isFinite(next)) return
+        railWidth = Math.round(next)
+        layout()
+      },
+      getThemeSource: () => nativeTheme.themeSource,
+      setThemeSource: (value) => {
+        nativeTheme.themeSource = value === 'dark' || value === 'light' ? value : 'system'
+        applyThemeBackgrounds()
+      },
+      createWorkspace: (name) => workspaceStore.create(name),
+      switchWorkspace,
+      removeWorkspaceById,
+      createDemoTab: (url, label) => {
+        const id = viewHost.createHumanTab({ url, label, forceNew: true })
+        const record = viewHost.getRecord(id)
+        if (!record) return ''
+        viewHost.setVisibleTask(record.key)
+        return record.key
+      },
+      closeHumanTab: (key) => viewHost.closeHumanTab(key),
+      listHumanTabs: () => viewHost.listHumanTabs(),
+    }
+    void import('../scripts/qa-ui-evidence.mjs')
+      .then(({ runUiEvidence }) => runUiEvidence(qaContext))
+      .catch((error) => log(`QA evidence failed: ${String(error?.message || error)}`))
+  }
 }
 
 async function shutdown(code) {
   if (shuttingDown) return
   shuttingDown = true
+  failPendingConfirms()
+  failPendingAgentApprovals()
   try { clearInterval(dshSessionsTimer) } catch {}
+  try { if (humanTabsSaveTimer) { clearTimeout(humanTabsSaveTimer); humanTabsSaveTimer = undefined } if (viewHost) saveHumanTabs(HUMAN_TABS_FILE, humanTabsFromRecords([...viewHost.views.values()], workspaceStore.get().activeId)) } catch {}
+  try { historyIndex.close() } catch {}
+  try { closeContextPanel() } catch {}
   try { dshChild?.kill() } catch {}
   try { await stopAgentAccess() } catch {}
   try { await bridge?.close() } catch {}
   try { logStream?.end() } catch {}
+  try { clearInterval(instanceHeartbeat); instanceLock.release() } catch {}
   app.exit(code)
 }
 
-if (hasSingleInstanceLock) {
+if (canStart) {
   app.on('second-instance', () => {
     if (!win || win.isDestroyed?.()) return
     log('second instance requested; focusing existing window')
@@ -2859,8 +4701,9 @@ if (hasSingleInstanceLock) {
   app.whenReady().then(() => {
     app.setAppUserModelId('com.defo.browser')
     Menu.setApplicationMenu(null)
+    nativeTheme.on('updated', () => applyThemeBackgrounds())
     createWindow().catch((error) => {
-      console.error(error)
+      console.error(redactSensitive(String(error?.stack || error)))
       app.exit(1)
     })
   })

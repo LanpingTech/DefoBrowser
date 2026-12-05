@@ -37,6 +37,16 @@ const PROVINCES = [
   '广东', '海南', '四川', '贵州', '云南', '陕西', '甘肃', '青海', '内蒙古',
   '广西', '西藏', '宁夏', '新疆',
 ]
+const SITE_DOMAINS = ['1688.com', 'taobao.com', 'tmall.com']
+
+export function matchesSiteUrl(value) {
+  try {
+    const host = new URL(String(value ?? '')).hostname.toLowerCase()
+    return SITE_DOMAINS.some(domain => host === domain || host.endsWith(`.${domain}`))
+  } catch {
+    return false
+  }
+}
 
 const RAW_SCRIPT = String.raw`(() => {
   const CARD = ${JSON.stringify(CARD_SELECTOR)};
@@ -235,15 +245,21 @@ export function parseRows(rawCards, args = {}) {
 
   const keyword = String(args.keyword ?? '').trim()
   if (keyword !== '') {
-    const terms = keyword.split(/\s+/).filter(Boolean)
-    rows = rows.filter(row => terms.some(term => row.title.includes(term)))
+    const terms = keyword.split(/\s+/).filter(Boolean).map(term => term.toLocaleLowerCase())
+    const keywordMode = args.keywordMode === 'any' ? 'any' : 'all'
+    rows = rows.filter(row => {
+      const title = row.title.toLocaleLowerCase()
+      return keywordMode === 'any'
+        ? terms.some(term => title.includes(term))
+        : terms.every(term => title.includes(term))
+    })
   }
 
   rows = rows
     .filter(row => !region || row.location.includes(region) || row._cardText.includes(region))
     .filter(row => args.factoryOnly !== true || row._factory)
-    .filter(row => minPrice === undefined || row._priceMin === undefined || row._priceMin >= minPrice)
-    .filter(row => maxPrice === undefined || row._priceMin === undefined || row._priceMin <= maxPrice)
+    .filter(row => minPrice === undefined || (row._priceMin !== undefined && row._priceMin >= minPrice))
+    .filter(row => maxPrice === undefined || (row._priceMin !== undefined && (row._priceMax ?? row._priceMin) <= maxPrice))
 
   if (args.sortBy === 'sales') {
     rows.sort((a, b) => (b._salesValue ?? -1) - (a._salesValue ?? -1))
@@ -279,6 +295,7 @@ const ACCOUNT_PARAMETER = {
 
 const FILTER_PARAMETERS = {
   ...ACCOUNT_PARAMETER,
+  keywordMode: { type: 'string', enum: ['all', 'any'], description: '多关键词匹配方式：all 全部命中（默认），any 任一命中' },
   topN: { type: 'number', description: '截断数量，默认 10，最大 50' },
   region: { type: 'string', description: '地域过滤，例如 浙江、金华' },
   factoryOnly: { type: 'boolean', description: '只保留带工厂/验厂标识的结果' },
@@ -297,12 +314,7 @@ export function apply(ctx) {
     profileKeyFor: profileKeyForAccount,
 
     matchUrl(url) {
-      try {
-        const host = new URL(url).hostname.toLowerCase()
-        return host.includes('1688.com') || host.includes('taobao.com') || host.includes('tmall.com')
-      } catch {
-        return false
-      }
+      return matchesSiteUrl(url)
     },
 
     async checkSession(page) {

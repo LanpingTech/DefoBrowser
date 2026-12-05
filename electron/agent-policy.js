@@ -14,13 +14,13 @@ export const DEFAULT_POLICY_LEVELS = {
   read: 'allow',
   navigate: 'allow',
   interact: 'allow',
-  execute: 'allow',
+  execute: 'ask',
   download: 'ask',
   upload: 'ask',
 }
 
 export function defaultPolicy() {
-  return { version: 2, defaults: { ...DEFAULT_POLICY_LEVELS }, sites: {} }
+  return { version: 3, defaults: { ...DEFAULT_POLICY_LEVELS }, sites: {} }
 }
 
 export function normalizeSite(site) {
@@ -48,12 +48,14 @@ export function normalizePolicy(value) {
     }
     return policy
   }
+  const legacy = Number(value.version) < 3
   if (value.defaults && typeof value.defaults === 'object') {
     for (const category of POLICY_CATEGORIES) {
       const level = categoryLevel(value.defaults[category])
       if (level) policy.defaults[category] = level
     }
   }
+  if (legacy && policy.defaults.execute === 'allow') policy.defaults.execute = 'ask'
   if (value.sites && typeof value.sites === 'object') {
     for (const [site, levels] of Object.entries(value.sites)) {
       const key = normalizeSite(site)

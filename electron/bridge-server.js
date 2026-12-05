@@ -50,7 +50,11 @@ function send(res, status, value) {
   res.end(body)
 }
 
-export async function startBridge({ token, host, onWebUrl, onResult, onHuman, onLog }) {
+export async function startBridge({ token, host, onWebUrl, onResult, onHuman, onApproval, onBeforeCommand, onLog }) {
+  async function pauseError(viewId, method = '') {
+    if (typeof onBeforeCommand !== 'function') return ''
+    return await onBeforeCommand({ viewId: String(viewId ?? ''), method: String(method ?? '') }) || ''
+  }
   const server = createServer(async (req, res) => {
     try {
       if (!loopback(req)) return send(res, 403, { error: 'loopback only' })
@@ -63,8 +67,20 @@ export async function startBridge({ token, host, onWebUrl, onResult, onHuman, on
 
       const body = await readJson(req)
       switch (url.pathname) {
+        case '/approval': {
+          if (typeof onApproval !== 'function') return send(res, 200, { allowed: false, error: 'approval unavailable' })
+          const allowed = await onApproval({
+            viewId: String(body.id ?? ''),
+            category: String(body.category ?? ''),
+            summary: String(body.summary ?? ''),
+            reason: String(body.reason ?? ''),
+            hardConfirm: body.hardConfirm !== false,
+          })
+          return send(res, 200, { allowed: allowed === true })
+        }
         case '/view/create': {
           host.createView(body.id, body.key, body.label)
+          await host.waitForSeedLoad?.(body.id)
           return send(res, 200, { id: body.id })
         }
         case '/view/destroy':
@@ -73,18 +89,27 @@ export async function startBridge({ token, host, onWebUrl, onResult, onHuman, on
         case '/view/show':
           host.showById(body.id)
           return send(res, 200, {})
-        case '/view/command':
+        case '/view/command': {
+          const paused = await pauseError(body.id, body.method)
+          if (paused) return send(res, 409, { error: paused })
           return send(res, 200, { result: await host.sendCommand(body.id, body.method, body.params ?? {}) })
+        }
         case '/view/capture':
           return send(res, 200, await host.capture(body.id))
         case '/view/frames':
           return send(res, 200, await host.snapshotFrames(body.id))
-        case '/view/frame-click':
+        case '/view/frame-click': {
+          const paused = await pauseError(body.id, 'frame-click')
+          if (paused) return send(res, 409, { error: paused })
           return send(res, 200, await host.clickFrame(body.id, body.frameToken, body.selector))
+        }
         case '/view/pdf':
           return send(res, 200, await host.printToPdf(body.id, body.options ?? {}))
-        case '/view/download':
+        case '/view/download': {
+          const paused = await pauseError(body.id, 'download')
+          if (paused) return send(res, 409, { error: paused })
           return send(res, 200, await host.download(body.id, body.url, body.target))
+        }
         case '/view/console':
           return send(res, 200, { messages: host.readConsole(body.id, body.clear === true) })
         case '/view/network':

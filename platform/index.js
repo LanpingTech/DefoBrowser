@@ -10,6 +10,26 @@ export const inject = ['tools', 'systemPrompt']
 const HUMAN_DIR = process.env.WORKBENCH_HUMAN_DIR
 const DEFAULT_HUMAN_TIMEOUT_MS = 15 * 60 * 1000
 
+export async function waitForHumanDecision({ dir, id, timeoutMs = DEFAULT_HUMAN_TIMEOUT_MS, pollMs = 1000, wait = delay } = {}) {
+  if (!dir || !id) throw new Error('workbench: human directory and request id are required')
+  const doneFile = join(dir, `${id}.done`)
+  const cancelFile = join(dir, `${id}.cancel`)
+  const deadline = Date.now() + (Number(timeoutMs) || DEFAULT_HUMAN_TIMEOUT_MS)
+  while (Date.now() < deadline) {
+    if (existsSync(cancelFile)) {
+      try { unlinkSync(cancelFile) } catch {}
+      try { unlinkSync(doneFile) } catch {}
+      throw new Error('human intervention cancelled')
+    }
+    if (existsSync(doneFile)) {
+      try { unlinkSync(doneFile) } catch {}
+      return { status: 'done' }
+    }
+    await wait(pollMs)
+  }
+  throw new Error('workbench: human intervention timed out')
+}
+
 export function apply(ctx) {
   const baseUrl = process.env.WORKBENCH_BRIDGE_URL
   const token = process.env.WORKBENCH_BRIDGE_TOKEN
@@ -41,18 +61,16 @@ export function apply(ctx) {
     } catch (error) {
       throw new Error(`workbench: could not notify the shell about human intervention: ${String(error)}`)
     }
-    const doneFile = join(HUMAN_DIR, `${request.id}.done`)
-    const deadline = Date.now() + (request.timeoutMs ?? DEFAULT_HUMAN_TIMEOUT_MS)
     process.stderr.write(`[workbench-platform] waiting for human: ${request.id} (${request.adapterId})\n`)
-    while (Date.now() < deadline) {
-      if (existsSync(doneFile)) {
-        try { unlinkSync(doneFile) } catch {}
-        process.stderr.write(`[workbench-platform] human completed: ${request.id}\n`)
-        return
+    try {
+      await waitForHumanDecision({ dir: HUMAN_DIR, id: request.id, timeoutMs: request.timeoutMs })
+      process.stderr.write(`[workbench-platform] human completed: ${request.id}\n`)
+    } catch (error) {
+      if (/cancelled/.test(String(error?.message ?? ''))) {
+        process.stderr.write(`[workbench-platform] human intervention cancelled: ${request.id}\n`)
       }
-      await delay(1000)
+      throw error
     }
-    throw new Error('workbench: human intervention timed out')
   }
 
   const siteAdapters = new SiteAdapterRegistry(ctx, {

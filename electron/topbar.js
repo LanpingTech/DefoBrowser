@@ -28,12 +28,26 @@ function tabTitle(tab) {
 
 const TAB_FALLBACK_ICON = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="#9aa3af" stroke-width="1.2"/><ellipse cx="8" cy="8" rx="2.6" ry="6.2" fill="none" stroke="#9aa3af" stroke-width="1.1"/><path d="M1.8 8h12.4" stroke="#9aa3af" stroke-width="1.1"/></svg>')
 
+function tabGroupOf(tab) {
+  const group = tab && typeof tab.group === 'object' ? tab.group : null
+  if (!group) return null
+  const color = /^#[0-9a-f]{6}$/i.test(String(group.color || '')) ? String(group.color) : ''
+  if (!color) return null
+  return { name: String(group.name || ''), color }
+}
+
 function renderTabs(tabs) {
   const list = Array.isArray(tabs) ? tabs : []
   tabsEl.innerHTML = list.map(tab => {
     const favicon = typeof tab.favicon === 'string' && /^(https?:|data:image\/)/i.test(tab.favicon) ? tab.favicon : ''
     const icon = favicon || TAB_FALLBACK_ICON
-    return `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${tab.active === true}" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tabTitle(tab))}">
+    const group = tabGroupOf(tab)
+    const groupDot = group
+      ? `<span class="tab-group-dot" style="background:${escapeHtml(group.color)}" title="${escapeHtml(`分组：${group.name}`)}"></span>`
+      : ''
+    const titleText = [tab.url || tabTitle(tab), group ? `分组：${group.name}` : ''].filter(Boolean).join(' · ')
+    return `<div class="tab${tab.active ? ' active' : ''}" role="tab" tabindex="0" aria-selected="${tab.active === true}" data-tab-key="${escapeHtml(tab.key)}" title="${escapeHtml(titleText)}">
+    ${groupDot}
     <img class="tab-icon${favicon ? '' : ' placeholder'}" src="${escapeHtml(icon)}" alt="" draggable="false">
     <span class="tab-title">${escapeHtml(tabTitle(tab))}</span>
     <button class="tab-close" data-tab-close="${escapeHtml(tab.key)}" title="关闭标签页" aria-label="关闭标签页">×</button>
@@ -52,6 +66,11 @@ function renderTabs(tabs) {
       if (event.button !== 1) return
       event.preventDefault()
       window.topbar.closeTab(element.dataset.tabKey)
+    })
+    element.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      window.topbar.tabMenu(element.dataset.tabKey)
     })
     element.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -185,24 +204,34 @@ function beginSessionRename(element) {
       return
     }
     ended = true
-    if (value === original) {
+    let committed = false
+    try {
+      if (value === original) {
+        if (input.isConnected) input.replaceWith(titleEl)
+        finish(true)
+        committed = true
+        return
+      }
+      const result = await window.topbar.renameSession(id, value)
+      if (!result?.ok) {
+        showToast(result?.error || '重命名失败')
+        return
+      }
+      const nextTitle = result.title || value
+      titleEl.textContent = nextTitle
+      element.dataset.sessionTitle = nextTitle
+      element.title = nextTitle
       if (input.isConnected) input.replaceWith(titleEl)
-      finish(true)
-      return
+      finish(false)
+      committed = true
+    } catch {
+      showToast('重命名失败')
+    } finally {
+      if (!committed) {
+        ended = false
+        restore()
+      }
     }
-    const result = await window.topbar.renameSession(id, value)
-    if (!result?.ok) {
-      showToast(result?.error || '重命名失败')
-      ended = false
-      restore()
-      return
-    }
-    const nextTitle = result.title || value
-    titleEl.textContent = nextTitle
-    element.dataset.sessionTitle = nextTitle
-    element.title = nextTitle
-    if (input.isConnected) input.replaceWith(titleEl)
-    finish(false)
   }
 
   input.addEventListener('keydown', (event) => {
@@ -249,9 +278,13 @@ function renderSessions(data) {
     element.addEventListener('click', async (event) => {
       if (event.target.closest('input')) return
       if (element.classList.contains('active')) return
-      const result = await window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
-      if (result?.ok) markSessionTabActive(element.dataset.sessionId)
-      else element.title = result?.error ?? '切换会话失败'
+      try {
+        const result = await window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle)
+        if (result?.ok) markSessionTabActive(element.dataset.sessionId)
+        else element.title = result?.error ?? '切换会话失败'
+      } catch {
+        element.title = '切换会话失败'
+      }
     })
     element.addEventListener('dblclick', (event) => {
       if (event.target.closest('button') || event.target.closest('input')) return
@@ -261,8 +294,12 @@ function renderSessions(data) {
       event.preventDefault()
       const id = element.dataset.sessionId
       if (!id) return
-      const result = await window.topbar.copySessionId(id)
-      showToast(result?.ok ? '已复制会话 ID' : (result?.error || '复制失败'))
+      try {
+        const result = await window.topbar.copySessionId(id)
+        showToast(result?.ok ? '已复制会话 ID' : (result?.error || '复制失败'))
+      } catch {
+        showToast('复制失败')
+      }
     })
     element.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -279,7 +316,7 @@ function renderSessions(data) {
             active?.focus()
             active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
           }, 80)
-        })
+        }).catch(() => {})
         return
       }
       if (event.key === 'Enter' || event.key === ' ') {
@@ -287,7 +324,7 @@ function renderSessions(data) {
         if (!element.classList.contains('active')) {
           window.topbar.switchSession(element.dataset.sessionId, element.dataset.sessionTitle).then((result) => {
             if (result?.ok) markSessionTabActive(element.dataset.sessionId)
-          })
+          }).catch(() => {})
         }
       }
     })
@@ -295,7 +332,7 @@ function renderSessions(data) {
   for (const button of sessionTabsEl.querySelectorAll('[data-session-delete]')) {
     button.addEventListener('click', (event) => {
       event.stopPropagation()
-      window.topbar.deleteSession(button.dataset.sessionDelete, button.dataset.sessionTitle)
+      window.topbar.deleteSession(button.dataset.sessionDelete, button.dataset.sessionTitle).catch(() => {})
     })
   }
   revealActiveTab(sessionTabsEl)
@@ -306,15 +343,60 @@ window.topbar.sessions().then(renderSessions).catch(() => {})
 newSessionBtn.addEventListener('click', async () => {
   if (newSessionBtn.disabled) return
   newSessionBtn.disabled = true
-  const result = await window.topbar.newSession()
-  newSessionBtn.disabled = false
-  if (!result?.ok) {
-    showToast(result?.error || '新建会话失败')
-    return
+  try {
+    const result = await window.topbar.newSession()
+    if (!result?.ok) {
+      showToast(result?.error || '新建会话失败')
+      return
+    }
+    if (result.created === false) showToast('当前已是新会话')
+  } catch {
+    showToast('新建会话失败')
+  } finally {
+    newSessionBtn.disabled = false
   }
-  if (result.created === false) showToast('当前已是新会话')
 })
 enableWheelScroll(sessionTabsEl)
+
+const dshViewToggle = document.getElementById('dsh-view-toggle')
+const dshViewToggleLabel = document.getElementById('dsh-view-toggle-label')
+let dshViewState = { ready: false, mode: 'chat', available: false }
+let aiPanelVisible = true
+
+function updateDshViewVisibility() {
+  dshViewToggle.hidden = !(aiPanelVisible && dshViewState.ready && dshViewState.available)
+}
+
+function applyDshViewState(next) {
+  if (next && typeof next === 'object') {
+    dshViewState = {
+      ready: next.ready === true,
+      mode: next.mode === 'trajectory' ? 'trajectory' : 'chat',
+      available: next.available === true,
+    }
+  }
+  const trajectory = dshViewState.mode === 'trajectory'
+  dshViewToggleLabel.textContent = trajectory ? '会话' : '轨迹'
+  dshViewToggle.title = trajectory ? '回到会话视图' : '查看执行轨迹'
+  dshViewToggle.setAttribute('aria-label', dshViewToggle.title)
+  updateDshViewVisibility()
+}
+
+dshViewToggle.addEventListener('click', async () => {
+  if (dshViewToggle.disabled) return
+  dshViewToggle.disabled = true
+  try {
+    const result = await window.topbar.toggleDshView()
+    if (result?.state) applyDshViewState(result.state)
+    if (!result?.ok) showToast(result?.error || '切换视图失败')
+  } catch {
+    showToast('切换视图失败')
+  } finally {
+    dshViewToggle.disabled = false
+  }
+})
+window.topbar.onDshViewState(applyDshViewState)
+window.topbar.dshViewState().then(applyDshViewState).catch(() => {})
 
 let state = { url: '', canGoBack: false, canGoForward: false, loading: false }
 
@@ -328,9 +410,14 @@ function applyState(next) {
 }
 
 window.topbar.onState(applyState)
-function applyMetrics({ railWidth, centerWidth } = {}) {
+function applyMetrics({ railWidth, centerWidth, aiPanelVisible: panelVisible } = {}) {
   if (Number.isFinite(railWidth)) document.documentElement.style.setProperty('--rail-width', `${railWidth}px`)
   if (Number.isFinite(centerWidth)) document.documentElement.style.setProperty('--address-width', `${centerWidth}px`)
+  if (typeof panelVisible === 'boolean') {
+    aiPanelVisible = panelVisible
+    document.body.classList.toggle('ai-panel-hidden', panelVisible === false)
+    updateDshViewVisibility()
+  }
   requestAnimationFrame(() => {
     revealActiveTab(tabsEl)
     revealActiveTab(sessionTabsEl)
@@ -348,14 +435,19 @@ window.topbar.onWindowState(({ maximized }) => {
 async function navigate() {
   const value = input.value.trim()
   if (!value) return
-  const result = await window.topbar.navigate(value)
-  if (result?.ok) {
-    input.classList.remove('error')
-    input.title = ''
-    input.blur()
-  } else {
+  try {
+    const result = await window.topbar.navigate(value)
+    if (result?.ok) {
+      input.classList.remove('error')
+      input.title = ''
+      input.blur()
+    } else {
+      input.classList.add('error')
+      input.title = result?.error ?? '无法打开该网址'
+    }
+  } catch {
     input.classList.add('error')
-    input.title = result?.error ?? '无法打开该网址'
+    input.title = '无法打开该网址'
   }
 }
 
@@ -363,16 +455,22 @@ async function askAi() {
   const value = input.value.trim()
   if (!value) return
   input.disabled = true
-  const result = await window.topbar.askAi(value)
-  input.disabled = false
-  if (result?.ok) {
-    input.value = ''
-    input.classList.remove('error')
-    input.title = ''
-    input.blur()
-  } else {
+  try {
+    const result = await window.topbar.askAi(value)
+    if (result?.ok) {
+      input.value = ''
+      input.classList.remove('error')
+      input.title = ''
+      input.blur()
+    } else {
+      input.classList.add('error')
+      input.title = result?.error ?? '未能放入对话'
+    }
+  } catch {
     input.classList.add('error')
-    input.title = result?.error ?? '未能放入对话'
+    input.title = '未能放入对话'
+  } finally {
+    input.disabled = false
   }
 }
 
@@ -402,11 +500,28 @@ input.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') input.blur()
 })
 const commandBtn = document.getElementById('command')
-commandBtn.addEventListener('click', () => { void window.topbar.command(input.value) })
+commandBtn.addEventListener('click', () => {
+  window.topbar.command(input.value).catch(() => { showToast('命令菜单打开失败') })
+})
 document.addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
-    void window.topbar.command(input.value)
+    window.topbar.command(input.value).catch(() => { showToast('命令菜单打开失败') })
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'm') {
+    event.preventDefault()
+    window.topbar.openContextPanel('pages').catch(() => { showToast('打开标签选择失败') })
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'h') {
+    event.preventDefault()
+    window.topbar.openContextPanel('history').catch(() => { showToast('打开历史检索失败') })
+    return
+  }
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v') {
+    event.preventDefault()
+    window.topbar.verifyCitations().catch(() => { showToast('出处校验失败') })
   }
 })
 back.addEventListener('click', () => window.topbar.back())
@@ -414,28 +529,6 @@ forward.addEventListener('click', () => window.topbar.forward())
 reload.addEventListener('click', () => {
   if (state.loading) window.topbar.stop()
   else window.topbar.reload()
-})
-const cite = document.getElementById('cite')
-cite.addEventListener('click', async () => {
-  cite.disabled = true
-  cite.textContent = '引用中'
-  const result = await window.topbar.citePage()
-  cite.disabled = false
-  if (!result?.ok) {
-    cite.textContent = '无法引用'
-    cite.title = result?.error ?? '当前没有可引用的页面'
-    setTimeout(() => {
-      cite.textContent = '引用'
-      cite.title = '把当前页选区或页面内容引用到右侧对话'
-    }, 2200)
-    return
-  }
-  cite.textContent = result.selected ? '已引用选区' : '已引用页面'
-  cite.title = '已插入右侧对话输入框'
-  setTimeout(() => {
-    cite.textContent = '引用'
-    cite.title = '把当前页选区或页面内容引用到右侧对话'
-  }, 1800)
 })
 document.getElementById('win-min').addEventListener('click', () => window.topbar.minimize())
 winMax.addEventListener('click', () => window.topbar.toggleMaximize())

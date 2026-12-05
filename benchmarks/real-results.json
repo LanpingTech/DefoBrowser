@@ -1,6 +1,7 @@
 {
-  "at": "2026-12-03T17:20:11.940Z",
-  "fixture": "http://127.0.0.1:50671/",
+  "version": "0.0.5",
+  "at": "2026-12-04T19:48:15.309Z",
+  "fixture": "http://127.0.0.1:54685/",
   "live": true,
   "passed": 8,
   "total": 8,
@@ -8,17 +9,17 @@
     {
       "name": "订单筛选与异步结果",
       "ok": true,
-      "ms": 1741
+      "ms": 1879
     },
     {
       "name": "悬停双击与下拉",
       "ok": true,
-      "ms": 1092
+      "ms": 1229
     },
     {
       "name": "角色定位与自然语言断言",
       "ok": true,
-      "ms": 963,
+      "ms": 920,
       "checks": {
         "aiTitle": "Defo Real Benchmark",
         "aiAssert": true,
@@ -28,7 +29,7 @@
     {
       "name": "上传校验",
       "ok": true,
-      "ms": 939,
+      "ms": 1137,
       "checks": {
         "upload": "defo-real-bench-upload.txt"
       }
@@ -36,10 +37,10 @@
     {
       "name": "下载对账单",
       "ok": true,
-      "ms": 1532,
+      "ms": 1573,
       "checks": {
         "download": {
-          "path": "C:\\Users\\lanping_tech\\Downloads\\Defo Browser\\artifacts\\file.txt",
+          "path": "C:\\Users\\lanping_tech\\Downloads\\Defo Browser\\artifacts\\file-4.txt",
           "bytes": 18
         }
       }
@@ -47,19 +48,14 @@
     {
       "name": "诊断与对话框",
       "ok": true,
-      "ms": 1001,
+      "ms": 5137,
       "checks": {
         "console": 2,
         "network": [
           {
             "method": "GET",
             "status": 500,
-            "url": "http://127.0.0.1:50671/missing"
-          },
-          {
-            "method": "GET",
-            "status": 500,
-            "url": "http://127.0.0.1:50671/missing"
+            "url": "http://127.0.0.1:54685/missing"
           }
         ],
         "dialog": {
@@ -72,12 +68,12 @@
     {
       "name": "线上示例页",
       "ok": true,
-      "ms": 1024
+      "ms": 1628
     },
     {
       "name": "线上搜索页",
       "ok": true,
-      "ms": 2588
+      "ms": 1605
     }
   ]
 }

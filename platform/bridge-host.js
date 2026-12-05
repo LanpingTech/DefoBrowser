@@ -10,7 +10,7 @@ export class ShellViewHost {
     this.pending = new Map()
   }
 
-  async request(path, body) {
+  async request(path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
     const response = await fetch(this.baseUrl + path, {
       method: 'POST',
       headers: {
@@ -18,7 +18,7 @@ export class ShellViewHost {
         authorization: `Bearer ${this.token}`,
       },
       body: JSON.stringify(body ?? {}),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
     if (!response.ok) {
       const text = await response.text().catch(() => '')
@@ -42,8 +42,28 @@ export class ShellViewHost {
     const host = this
     const handle = {
       id,
+      async requestApproval(info = {}) {
+        await ready
+        const result = await host.request('/approval', {
+          id,
+          category: String(info.category ?? ''),
+          summary: String(info.summary ?? ''),
+          reason: String(info.reason ?? ''),
+          hardConfirm: info.hardConfirm !== false,
+        }, 140_000)
+        return result.allowed === true
+      },
       async sendCommand(method, params = {}) {
         await ready
+        if (method === 'DOM.setFileInputFiles') {
+          const fileCount = Array.isArray(params.files) ? params.files.length : 0
+          const approved = await handle.requestApproval({
+            category: 'upload',
+            summary: fileCount > 0 ? `上传文件：${fileCount} 个` : '上传文件',
+            reason: '上传文件必须人工确认',
+          })
+          if (!approved) throw new Error('用户拒绝了该操作')
+        }
         const result = await host.request('/view/command', { id, method, params })
         return result.result ?? {}
       },
@@ -81,6 +101,12 @@ export class ShellViewHost {
       },
       async download(url, target) {
         await ready
+        const approved = await handle.requestApproval({
+          category: 'download',
+          summary: `下载文件：${url}`,
+          reason: '下载文件必须人工确认',
+        })
+        if (!approved) throw new Error('用户拒绝了该操作')
         return host.request('/view/download', { id, url, target })
       },
       async focusWindow() {

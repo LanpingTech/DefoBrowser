@@ -71,7 +71,7 @@ async function request(endpoint, path, body) {
         authorization: `Bearer ${endpoint.token}`,
       },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(requestTimeoutMs),
     })
   } catch (error) {
     fail(`cannot reach Defo at ${endpoint.url}: ${String(error?.message || error)}`)
@@ -91,6 +91,14 @@ function commonArgs() {
 }
 
 let requestId = ''
+let requestTimeoutMs = Math.max(1000, Number(process.env.DEFO_REQUEST_TIMEOUT_MS) || 120_000)
+
+function extendRequestTimeout(value) {
+  const timeout = Number(value)
+  if (Number.isFinite(timeout) && timeout >= 0) {
+    requestTimeoutMs = Math.max(requestTimeoutMs, timeout + 5000)
+  }
+}
 
 function pointerArgs() {
   const selector = option('selector')
@@ -152,11 +160,19 @@ Usage:
   defo-agent batch <json-array> [--space name]
 
 Endpoint: --endpoint FILE or DEFO_AGENT_ENDPOINT.
+Global: --request-timeout ms (or DEFO_REQUEST_TIMEOUT_MS; default 120000).
 Each --space maps to an isolated Defo agent task; the human's own tab is untouched.
 Write/submit calls may pass --request-id <id>; repeating the same ID in the same space returns the
 original receipt instead of running the action again.
 `)
     return
+  }
+
+  const requestTimeout = option('request-timeout')
+  if (requestTimeout !== undefined) {
+    const value = Number(requestTimeout)
+    if (!Number.isFinite(value) || value < 1000) fail('--request-timeout must be at least 1000 ms')
+    requestTimeoutMs = value
   }
 
   if (command === 'install-skill') {
@@ -311,6 +327,7 @@ original receipt instead of running the action again.
     const fn = option('function')
     const ms = option('ms')
     const timeout = option('timeout')
+    extendRequestTimeout(timeout)
     const kind = url !== undefined ? 'url' : fn !== undefined ? 'function' : ms !== undefined ? 'delay' : ''
     print(await request(loadEndpoint(), '/call', {
       space,
@@ -337,6 +354,7 @@ original receipt instead of running the action again.
     const fn = option('function')
     const mode = option('mode')
     const timeout = option('timeout')
+    extendRequestTimeout(timeout)
     print(await request(loadEndpoint(), '/call', {
       space,
       tool: 'browser_assert',
@@ -465,6 +483,7 @@ original receipt instead of running the action again.
     const statement = positional(0) ?? ''
     if (!statement) fail('ai-assert requires a statement')
     const timeout = option('timeout')
+    extendRequestTimeout(timeout)
     print(await request(loadEndpoint(), '/call', {
       space,
       tool: 'browser_ai_assert',

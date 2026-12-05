@@ -1,13 +1,13 @@
 {
   "name": "dsh-workbench",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "private": true,
   "type": "module",
   "description": "Single-window agent browser for real web tasks",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "setup": "node scripts/setup-profile.mjs",
+    "setup": "node scripts/setup.mjs",
     "dist": "node scripts/build-win-installer.mjs",
     "check": "node scripts/check-syntax.mjs",
     "test": "node --test tests/*.test.mjs",
@@ -41,7 +41,7 @@
     "@deepseek-ai/dsh-workflow": "^0.2.2-rc.5",
     "dsh-browser-plus": "0.5.2",
     "iconv-lite": "^0.7.3",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "electron": "44.11.5",
@@ -70,6 +70,7 @@
       "assets/defo.ico",
       "scripts/setup.mjs",
       "scripts/import-chrome-cookies.mjs",
+      "scripts/cookie-domain.mjs",
       "package.json",
       "!**/*.map"
     ],

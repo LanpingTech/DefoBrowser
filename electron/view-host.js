@@ -1,14 +1,20 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { WebContentsView } from 'electron'
 import { DEFO_MARK_DATA_URL } from './defo-mark-data.js'
+import { PerPageDownloadQueue } from './download-queue.js'
+import { waitForDownload } from './download-waiter.js'
+import { canDismissTask, isTaskStatus, normalizeTaskTodos } from './task-status.js'
+import { pickHumanSeedUrl } from './view-seed.js'
 
 const MAX_CONSOLE = 200
 const MAX_NETWORK = 200
 const MAX_TRAIL = 100
 const MAX_AGENT_TASKS = Math.max(1, Number(process.env.DEFO_MAX_AGENT_TASKS) || 32)
 const MAX_TASK_VIEWS = Math.max(1, Number(process.env.DEFO_MAX_TASK_VIEWS) || 16)
+const MIN_PAGE_FONT_SIZE = 13
+const PAGE_PRELOAD = join(import.meta.dirname, 'page-preload.cjs')
 
 function nowIso() {
   return new Date().toISOString()
@@ -26,7 +32,7 @@ function textOfConsoleArg(arg) {
  * It owns real WebContentsView objects and speaks CDP through webContents.debugger.
  */
 export class WorkbenchViewHost {
-  constructor({ window, getCenterBounds, onTasks, onTrail, onAddress, onViewAdded, trailDir }) {
+  constructor({ window, getCenterBounds, onTasks, onTrail, onAddress, onViewAdded, onPageVisited, trailDir }) {
     this.window = window
     this.getCenterBounds = getCenterBounds
     this.trailDir = trailDir
@@ -34,12 +40,15 @@ export class WorkbenchViewHost {
     this.onTrail = onTrail
     this.onAddress = onAddress
     this.onViewAdded = onViewAdded
+    this.onPageVisited = onPageVisited
     this.views = new Map()
     this.taskStates = new Map()
     this.visibleTaskKey = undefined
     this.activeViewByTask = new Map()
     this.sequence = 0
     this.humanSeq = 0
+    this.defaultHumanWorkspaceId = 'default'
+    this.downloadQueue = new PerPageDownloadQueue()
   }
 
   layout() {
@@ -58,6 +67,8 @@ export class WorkbenchViewHost {
         kind,
         status: 'idle',
         control: kind === 'human' ? 'human' : 'agent',
+        paused: false,
+        ...(kind === 'human' ? { workspaceId: this.defaultHumanWorkspaceId || 'default' } : {}),
         updatedAt: Date.now(),
         latestAction: undefined,
         error: undefined,
@@ -96,7 +107,12 @@ export class WorkbenchViewHost {
           active: item.id === activeId,
         })),
       status: state.status,
+      dismissable: canDismissTask(state.kind, state.status),
       control: state.control,
+      paused: state.paused === true,
+      todos: normalizeTaskTodos(state.todos),
+      ...(state.kind === 'human' ? { workspaceId: state.workspaceId || 'default' } : {}),
+      ...(state.kind === 'human' && state.groupId ? { groupId: state.groupId } : {}),
       ...(record?.url && !/^(about:blank|data:)/i.test(record.url) ? { url: record.url } : {}),
       ...(record?.favicon ? { favicon: record.favicon } : {}),
       ...(state.latestAction !== undefined ? { latestAction: state.latestAction } : {}),
@@ -150,7 +166,9 @@ export class WorkbenchViewHost {
         nodeIntegration: false,
         sandbox: true,
         partition,
+        minimumFontSize: MIN_PAGE_FONT_SIZE,
         backgroundThrottling: false,
+        ...(kind === 'human' ? { preload: PAGE_PRELOAD } : {}),
       },
     })
     view.setBackgroundColor('#ffffff')
@@ -174,11 +192,24 @@ export class WorkbenchViewHost {
       networkById: new Map(),
       dialog: null,
       dialogPolicy: { behavior: 'accept' },
+      seedLoad: null,
     }
     this.views.set(id, record)
     this.activeViewByTask.set(key, id)
     this.attachDebugger(record)
     this.watchNavigation(record)
+    if (kind !== 'human' && keyViews === 0) {
+      const visible = this.views.get(this.activeViewByTask.get(this.visibleTaskKey) ?? '')
+      const seedUrl = pickHumanSeedUrl([...this.views.values()], {
+        preferKey: visible?.kind === 'human' ? visible.key : '',
+        workspaceId: this.defaultHumanWorkspaceId || 'default',
+        workspaceOf: taskKey => this.taskStates.get(taskKey)?.workspaceId,
+      })
+      if (seedUrl) {
+        record.url = seedUrl
+        record.seedLoad = view.webContents.loadURL(seedUrl).catch(() => {})
+      }
+    }
     if (this.visibleTaskKey === undefined || this.visibleTaskKey === key) {
       this.visibleTaskKey = key
       this.showById(id)
@@ -319,6 +350,9 @@ export class WorkbenchViewHost {
     contents.on('did-navigate-in-page', updateAddress)
     contents.on('did-start-loading', updateAddress)
     contents.on('did-stop-loading', updateAddress)
+    contents.on('did-finish-load', () => {
+      if (record.kind === 'human') this.onPageVisited?.(record)
+    })
     contents.on('page-favicon-updated', (_event, favicons) => {
       const icon = Array.isArray(favicons) ? String(favicons[0] ?? '') : ''
       if (icon === record.favicon) return
@@ -335,6 +369,26 @@ export class WorkbenchViewHost {
         this.publishTasks()
       }
       updateAddress()
+    })
+    contents.on('unresponsive', () => {
+      record.console.push({ level: 'error', text: 'renderer unresponsive', at: nowIso() })
+      if (record.console.length > MAX_CONSOLE) record.console.shift()
+    })
+    contents.on('responsive', () => {
+      record.console.push({ level: 'log', text: 'renderer responsive again', at: nowIso() })
+      if (record.console.length > MAX_CONSOLE) record.console.shift()
+    })
+    contents.on('render-process-gone', (_event, details) => {
+      const reason = String(details?.reason ?? 'unknown')
+      record.console.push({ level: 'error', text: `render-process-gone: ${reason}`, at: nowIso() })
+      if (record.console.length > MAX_CONSOLE) record.console.shift()
+      if (reason === 'clean-exit') return
+      const now = Date.now()
+      if (record.lastCrashReloadAt && now - record.lastCrashReloadAt < 10_000) return
+      record.lastCrashReloadAt = now
+      setTimeout(() => {
+        try { contents.reload() } catch {}
+      }, 250)
     })
   }
 
@@ -369,14 +423,28 @@ export class WorkbenchViewHost {
     if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的浏览标签' }
     const records = [...this.views.values()].filter(record => record.key === key && record.kind === 'human')
     if (records.length === 0 && !this.taskStates.has(key)) return { ok: false, error: '浏览标签不存在' }
+    const workspaceId = this.defaultHumanWorkspaceId || 'default'
+    const humanKeys = [...this.taskStates.keys()].filter((taskKey) => {
+      const state = this.taskStates.get(taskKey)
+      return state?.kind === 'human' && (state.workspaceId || 'default') === workspaceId
+    })
+    const closingIndex = humanKeys.indexOf(key)
+    const wasVisible = this.visibleTaskKey === key
     for (const record of records) this.destroyView(record.id)
     this.taskStates.delete(key)
-    let nextHuman = [...this.views.values()].find(record => record.kind === 'human')
-    if (!nextHuman) {
-      const id = this.createHumanTab()
-      nextHuman = this.views.get(id)
+    if (wasVisible) {
+      const candidates = []
+      if (closingIndex > 0) candidates.push(humanKeys[closingIndex - 1])
+      if (closingIndex >= 0 && closingIndex + 1 < humanKeys.length) candidates.push(humanKeys[closingIndex + 1])
+      let nextHuman = candidates
+        .map(candidate => [...this.views.values()].find(record => record.key === candidate && record.kind === 'human'))
+        .find(Boolean)
+      if (!nextHuman) {
+        const id = this.createHumanTab({ workspaceId })
+        nextHuman = this.views.get(id)
+      }
+      if (nextHuman) this.setVisibleTask(nextHuman.key)
     }
-    if (nextHuman) this.setVisibleTask(nextHuman.key)
     this.publishTasks()
     this.sendAddress()
     return { ok: true }
@@ -390,7 +458,7 @@ export class WorkbenchViewHost {
     return { ok: true }
   }
 
-  promoteTaskTab(key, viewId) {
+  promoteTaskTab(key, viewId, workspaceId) {
     if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
     const views = [...this.views.values()].filter(record => record.key === key)
     const record = (viewId !== undefined ? this.views.get(viewId) : undefined)
@@ -403,6 +471,7 @@ export class WorkbenchViewHost {
       profileKey: record.profileKey === 'default' ? undefined : record.profileKey,
       label: `结果 · ${task.label || '任务'}`,
       url: record.url,
+      workspaceId,
       forceNew: true,
     })
     return { ok: true, id, url: record.url }
@@ -427,7 +496,7 @@ export class WorkbenchViewHost {
     if (typeof key !== 'string' || key === '') return { ok: false, error: '无效的任务' }
     const state = this.taskStates.get(key)
     if (!state || state.kind === 'human') return { ok: false, error: '任务不存在' }
-    if (['running', 'pending', 'queued', 'waiting-user'].includes(state.status)) {
+    if (!canDismissTask(state.kind, state.status)) {
       return { ok: false, error: '任务仍在执行，暂不能关闭' }
     }
     const ids = [...this.views.entries()].filter(([, record]) => record.key === key).map(([id]) => id)
@@ -436,6 +505,45 @@ export class WorkbenchViewHost {
     this.publishTasks()
     this.sendAddress()
     return { ok: true }
+  }
+
+  setHumanWorkspace(key, workspaceId) {
+    const state = this.taskStates.get(key)
+    if (!state || state.kind !== 'human') return { ok: false, error: '浏览标签不存在' }
+    const nextWorkspaceId = String(workspaceId || 'default')
+    const changed = (state.workspaceId || 'default') !== nextWorkspaceId
+    state.workspaceId = nextWorkspaceId
+    for (const record of this.views.values()) {
+      if (record.kind === 'human' && record.key === key) {
+        record.workspaceId = state.workspaceId
+        // 分组按工作区隔离，标签跨工作区移动后回到未分组。
+        if (changed) delete record.groupId
+      }
+    }
+    if (changed) delete state.groupId
+    this.publishTasks()
+    return { ok: true, workspaceId: state.workspaceId }
+  }
+
+  setHumanGroup(key, groupId) {
+    const state = this.taskStates.get(key)
+    if (!state || state.kind !== 'human') return { ok: false, error: '浏览标签不存在' }
+    const next = String(groupId ?? '').trim()
+    if (next) state.groupId = next
+    else delete state.groupId
+    for (const record of this.views.values()) {
+      if (record.kind === 'human' && record.key === key) {
+        if (next) record.groupId = next
+        else delete record.groupId
+      }
+    }
+    state.updatedAt = Date.now()
+    this.publishTasks()
+    return { ok: true, groupId: state.groupId ?? '' }
+  }
+
+  getRecord(id) {
+    return this.views.get(id)
   }
 
   activeRecord() {
@@ -503,10 +611,14 @@ export class WorkbenchViewHost {
 
   createHumanTab(options = {}) {
     const profileKey = typeof options.profileKey === 'string' && options.profileKey !== '' ? options.profileKey : undefined
+    const workspaceId = typeof options.workspaceId === 'string' && options.workspaceId !== ''
+      ? options.workspaceId
+      : (this.defaultHumanWorkspaceId || 'default')
     const label = typeof options.label === 'string' && options.label !== '' ? options.label : '我的浏览'
+    const groupId = typeof options.groupId === 'string' && options.groupId !== '' ? options.groupId : ''
     const forceNew = options.forceNew === true
     if (!forceNew && profileKey !== undefined) {
-      const existing = [...this.views.values()].find(record => record.kind === 'human' && record.profileKey === profileKey)
+      const existing = [...this.views.values()].find(record => record.kind === 'human' && record.profileKey === profileKey && (record.workspaceId || 'default') === workspaceId)
       if (existing) {
         this.showById(existing.id)
         if (typeof options.url === 'string' && options.url !== '') {
@@ -515,7 +627,7 @@ export class WorkbenchViewHost {
         return existing.id
       }
     } else if (!forceNew && options.reuseAny !== false) {
-      const existing = [...this.views.values()].find(record => record.kind === 'human')
+      const existing = [...this.views.values()].find(record => record.kind === 'human' && (record.workspaceId || 'default') === workspaceId)
       if (existing) {
         this.showById(existing.id)
         return existing.id
@@ -525,7 +637,16 @@ export class WorkbenchViewHost {
     const id = `human:${randomUUID()}`
     const key = profileKey === undefined ? `human-${seq}` : `${profileKey}::human-${seq}`
     this.createView(id, key, label, { kind: 'human' })
+    const record = this.views.get(id)
+    if (record) {
+      record.workspaceId = workspaceId
+      if (groupId) record.groupId = groupId
+    }
+    const state = this.ensureTask(key)
+    state.workspaceId = workspaceId
+    if (groupId) state.groupId = groupId
     if (typeof options.url === 'string' && options.url !== '') {
+      if (record) record.url = options.url
       void this.views.get(id)?.view.webContents.loadURL(options.url).catch(() => {})
     } else {
       this.loadStartPage(id)
@@ -565,6 +686,15 @@ export class WorkbenchViewHost {
 
   stop() {
     try { this.activeRecord()?.view.webContents.stop() } catch {}
+  }
+
+  async waitForSeedLoad(id, timeoutMs = 5000) {
+    const record = this.views.get(id)
+    if (!record?.seedLoad) return
+    await Promise.race([
+      record.seedLoad,
+      new Promise(resolve => setTimeout(resolve, timeoutMs)),
+    ])
   }
 
   async sendCommand(id, method, params = {}) {
@@ -664,46 +794,20 @@ export class WorkbenchViewHost {
 
   async download(id, url, target) {
     const record = this.views.get(id)
-    if (!record) throw new Error(`view ${id} does not exist`)
+    if (!record || record.view.webContents.isDestroyed()) throw new Error(`view ${id} does not exist`)
     const parsed = new URL(String(url ?? ''))
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('download url must use HTTP(S)')
     const savePath = String(target ?? '')
     if (!savePath) throw new Error('download target is required')
+    const pageId = record.view.webContents.id
+    return await this.downloadQueue.run(pageId, () => this.downloadOnPage(record, parsed.toString(), savePath))
+  }
+
+  async downloadOnPage(record, url, savePath) {
+    if (!record || record.view.webContents.isDestroyed()) throw new Error('download page is gone')
+    const webContents = record.view.webContents
     mkdirSync(dirname(savePath), { recursive: true })
-    const session = record.view.webContents.session
-    return await new Promise((resolve, reject) => {
-      let settled = false
-      const finish = (error, value) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        session.removeListener('will-download', onWillDownload)
-        if (error) reject(error)
-        else resolve(value)
-      }
-      const timer = setTimeout(() => finish(new Error('download timed out')), 60_000)
-      const onWillDownload = (event, item) => {
-        if (item.getURL() !== parsed.toString()) return
-        try { item.setSavePath(savePath) } catch (error) { finish(error); return }
-        item.once('done', (_event, state) => {
-          if (state !== 'completed') {
-            finish(new Error(`download ${state}`))
-            return
-          }
-          let bytes = item.getTotalBytes()
-          if (!Number.isFinite(bytes) || bytes < 0) {
-            try { bytes = statSync(savePath).size } catch { bytes = 0 }
-          }
-          finish(null, { path: savePath, bytes })
-        })
-      }
-      session.on('will-download', onWillDownload)
-      try {
-        record.view.webContents.downloadURL(parsed.toString())
-      } catch (error) {
-        finish(error)
-      }
-    })
+    return await waitForDownload({ session: webContents.session, webContents, url, savePath })
   }
 
   async printToPdf(id, options = {}) {
@@ -816,10 +920,11 @@ export class WorkbenchViewHost {
 
   updateTask(key, update = {}) {
     const state = this.ensureTask(key)
-    if (update.status === 'idle' || update.status === 'running' || update.status === 'waiting-user' || update.status === 'failed') {
+    if (isTaskStatus(update.status)) {
       state.status = update.status
     }
     if (update.control === 'agent' || update.control === 'human') state.control = update.control
+    if (typeof update.paused === 'boolean') state.paused = update.paused
     if (typeof update.latestAction === 'string') state.latestAction = update.latestAction
     if (typeof update.error === 'string') state.error = update.error
     else if (state.status !== 'failed') state.error = undefined
@@ -847,7 +952,9 @@ export class WorkbenchViewHost {
 
   setTaskTodos(key, todos) {
     const state = this.ensureTask(key)
-    state.todos = Array.isArray(todos) ? todos : []
+    state.todos = normalizeTaskTodos(todos)
     state.updatedAt = Date.now()
+    this.publishTasks()
+    return this.taskInfo(key)
   }
 }

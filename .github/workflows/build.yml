@@ -7,21 +7,8 @@ on:
       - 'v*'
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            args: --win nsis
-            artifact: defo-windows
-          - os: macos-latest
-            args: --mac dmg zip
-            artifact: defo-macos
-          - os: ubuntu-latest
-            args: --linux AppImage deb
-            artifact: defo-linux
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
@@ -31,19 +18,101 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
+      - name: Verify dsh-browser-plus patch
+        run: node scripts/patch-dsh-browser-plus.mjs --verify
       - name: Syntax check
         run: node scripts/check-syntax.mjs
       - name: Unit tests
         run: npm test
-      - name: Build
-        run: npx electron-builder ${{ matrix.args }} --publish never
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build Windows installer (Inno Setup)
+        run: npm run dist
+      - name: Generate update manifest from installer
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $file = "dist/Defo-Setup-$($pkg.version).exe"
+          if (-not (Test-Path $file)) { throw "installer missing: $file" }
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          $manifest = [ordered]@{
+            version = $pkg.version
+            url = "https://lanping.tech/defo/Defo-Setup-$($pkg.version).exe"
+            sha256 = $hash
+            notes = "Defo智能浏览器 $($pkg.version) · 注入检测 · 密码迁移 · 模型切换 · 步骤可见 · 自动出处校验"
+          }
+          $json = $manifest | ConvertTo-Json
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist/latest.json"), $json, (New-Object System.Text.UTF8Encoding($false)))
+      - name: Verify installer and update manifest
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $file = "dist/Defo-Setup-$($pkg.version).exe"
+          $item = Get-Item $file
+          $version = $item.VersionInfo.FileVersion
+          if (-not $version.StartsWith($pkg.version)) { throw "installer version mismatch: $version" }
+          $manifest = Get-Content dist/latest.json -Raw | ConvertFrom-Json
+          if ($manifest.version -ne $pkg.version) { throw "latest.json version mismatch: $($manifest.version)" }
+          if ($manifest.sha256 -ne (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()) { throw "latest.json sha256 mismatch" }
+          Write-Output "$file $($item.Length) bytes $version sha256=$($manifest.sha256)"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: defo-windows
           path: |
-            dist/*.exe
+            dist/Defo-Setup-*.exe
+            dist/latest.json
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Verify dsh-browser-plus patch
+        run: node scripts/patch-dsh-browser-plus.mjs --verify
+      - name: Syntax check
+        run: node scripts/check-syntax.mjs
+      - name: Unit tests
+        run: npm test
+      - name: Build (unverified on macOS)
+        run: npx electron-builder --mac dmg zip --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: defo-macos-unverified
+          path: |
             dist/*.dmg
             dist/*.zip
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Verify dsh-browser-plus patch
+        run: node scripts/patch-dsh-browser-plus.mjs --verify
+      - name: Syntax check
+        run: node scripts/check-syntax.mjs
+      - name: Unit tests
+        run: npm test
+      - name: Build (unverified on Linux)
+        run: npx electron-builder --linux AppImage deb --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: defo-linux-unverified
+          path: |
             dist/*.AppImage
             dist/*.deb
           if-no-files-found: error

@@ -1,10 +1,16 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { isPathInside } from './artifact-path.mjs'
 
 const SERVER_INFO = { name: 'defo-browser', version: '0.0.4' }
 const PROTOCOL_VERSION = '2024-11-05'
+const REQUEST_TIMEOUT_MS = Math.max(1000, Number(process.env.DEFO_REQUEST_TIMEOUT_MS) || 120_000)
+const DEFAULT_ARTIFACT_ROOT = process.env.DEFO_ARTIFACTS_DIR
+  || join(process.env.USERPROFILE || homedir(), 'Downloads', 'Defo Browser')
+let activeArtifactRoot = DEFAULT_ARTIFACT_ROOT
 const endpointArgIndex = process.argv.indexOf('--endpoint')
 const explicitEndpoint = endpointArgIndex >= 0 ? process.argv[endpointArgIndex + 1] : process.env.DEFO_AGENT_ENDPOINT
 
@@ -30,7 +36,7 @@ function loadEndpoint() {
   throw new Error('Defo is not running or agent-endpoint.json is missing')
 }
 
-async function request(endpoint, path, body) {
+async function request(endpoint, path, body, timeoutMs = REQUEST_TIMEOUT_MS) {
   const response = await fetch(`${endpoint.url}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -38,7 +44,7 @@ async function request(endpoint, path, body) {
       authorization: `Bearer ${endpoint.token}`,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   const text = await response.text()
   let value
@@ -385,6 +391,10 @@ const CALL_MAP = {
 }
 
 for (const tool of TOOLS) {
+  tool.inputSchema.properties.requestTimeoutMs = {
+    type: 'number',
+    description: 'Optional HTTP request timeout in milliseconds; defaults to DEFO_REQUEST_TIMEOUT_MS or 120000.',
+  }
   if (!['defo_open', 'defo_click_ref', 'defo_click', 'defo_fill', 'defo_pointer', 'defo_select', 'defo_wait', 'defo_files', 'defo_dialog', 'defo_nav'].includes(tool.name)) continue
   tool.inputSchema.properties.requestId = {
     type: 'string',
@@ -421,14 +431,23 @@ function send(message) {
 async function callTool(name, args) {
   const endpoint = loadEndpoint()
   if (name === 'defo_tasks') return await request(endpoint, '/spaces')
+  activeArtifactRoot = typeof endpoint.artifactDir === 'string' && endpoint.artifactDir
+    ? endpoint.artifactDir
+    : DEFAULT_ARTIFACT_ROOT
   const space = typeof args.space === 'string' && args.space.trim() ? args.space : 'mcp'
-  const { space: _space, requestId, action, ...input } = args
+  const { space: _space, requestId, requestTimeoutMs, action, ...input } = args
+  const timeoutValue = Number.isFinite(Number(requestTimeoutMs))
+    ? Number(requestTimeoutMs)
+    : Number.isFinite(Number(input.timeoutMs))
+      ? Number(input.timeoutMs) + 5000
+      : REQUEST_TIMEOUT_MS
+  const requestedTimeout = Math.max(1000, timeoutValue)
   const call = (toolName, toolArgs) => request(endpoint, '/call', {
     space,
     tool: toolName,
     args: toolArgs,
     ...(typeof requestId === 'string' && requestId ? { requestId } : {}),
-  })
+  }, requestedTimeout)
   if (name === 'defo_pointer') {
     return await call(pointerTool(action).tool, input)
   }
@@ -455,6 +474,9 @@ async function callTool(name, args) {
 
 function imageResult(value) {
   if (!value || typeof value.path !== 'string' || !existsSync(value.path)) return null
+  if (!isPathInside(activeArtifactRoot, value.path)) {
+    throw new Error('截图路径不在允许的产物目录内')
+  }
   const data = readFileSync(value.path).toString('base64')
   return [
     { type: 'image', data, mimeType: 'image/png' },

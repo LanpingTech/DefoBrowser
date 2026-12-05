@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..')
+const VERSION = (() => {
+  try { return String(JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version || '') } catch { return '' }
+})()
 const args = process.argv.slice(2)
 const arg = (name, fallback) => {
   const i = args.indexOf(name)
@@ -82,9 +85,9 @@ if (policyFile) {
         defaults: { read: 'allow', navigate: 'allow', interact: 'allow', execute: 'allow', download: 'ask', upload: 'ask' },
         sites: {},
       }
-    policy.version = 2
+    policy.version = 3
     policy.sites = policy.sites && typeof policy.sites === 'object' ? policy.sites : {}
-    policy.sites[fixtureHost] = { ...(policy.sites[fixtureHost] ?? {}), download: 'allow', upload: 'allow' }
+    policy.sites[fixtureHost] = { ...(policy.sites[fixtureHost] ?? {}), download: 'allow', upload: 'allow', execute: 'allow' }
     writeFileSync(policyFile, `${JSON.stringify(policy, null, 2)}\n`)
     policyPatched = true
   } catch {}
@@ -264,7 +267,7 @@ for (const item of results) {
 const passed = results.filter(item => item.ok).length
 console.log(`\n${passed}/${results.length} 通过`)
 
-const report = { at: new Date().toISOString(), fixture, live, passed, total: results.length, results }
+const report = { version: VERSION, at: new Date().toISOString(), fixture, live, passed, total: results.length, results }
 mkdirSync(join(REPO, 'benchmarks'), { recursive: true })
 const out = join(REPO, 'benchmarks', 'real-results.json')
 writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`)

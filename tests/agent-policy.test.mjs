@@ -22,9 +22,23 @@ test('normalizes site names to host keys', () => {
 test('ships safe default levels', () => {
   const policy = defaultPolicy()
   assert.equal(decidePolicy(policy, 'example.com', 'read'), 'allow')
+  assert.equal(decidePolicy(policy, 'example.com', 'execute'), 'ask')
   assert.equal(decidePolicy(policy, 'example.com', 'download'), 'ask')
   assert.equal(decidePolicy(policy, 'example.com', 'upload'), 'ask')
   assert.deepEqual(policy.defaults, DEFAULT_POLICY_LEVELS)
+})
+
+test('migrates legacy v2 execute allow to ask and keeps site overrides', () => {
+  const policy = normalizePolicy({
+    version: 2,
+    defaults: { execute: 'allow', download: 'block' },
+    sites: { 'shop.example.com': { execute: 'allow' } },
+  })
+  assert.equal(policy.version, 3)
+  assert.equal(policy.defaults.execute, 'ask')
+  assert.equal(policy.defaults.download, 'block')
+  assert.equal(decidePolicy(policy, 'other.example.com', 'execute'), 'ask')
+  assert.equal(decidePolicy(policy, 'shop.example.com', 'execute'), 'allow')
 })
 
 test('migrates the legacy allow-site file to per-category overrides', () => {
@@ -66,7 +80,8 @@ test('serialized policy is normalized and ends with a newline', () => {
   const text = serializePolicy({ version: 2, defaults: { download: 'block' }, sites: { 'www.a.com': { read: 'ask' } } })
   assert.ok(text.endsWith('\n'))
   const parsed = JSON.parse(text)
-  assert.equal(parsed.version, 2)
+  assert.equal(parsed.version, 3)
   assert.deepEqual(parsed.sites, { 'a.com': { read: 'ask' } })
   assert.equal(parsed.defaults.download, 'block')
+  assert.equal(parsed.defaults.execute, 'ask')
 })

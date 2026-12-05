@@ -1,9 +1,11 @@
 const tasksEl = document.getElementById('tasks')
 const trailEl = document.getElementById('trail')
+const citationReportEl = document.getElementById('citation-report')
 const resultEl = document.getElementById('result')
 const resultCount = document.getElementById('result-count')
 const humanSection = document.getElementById('human-section')
 const humansEl = document.getElementById('humans')
+const humanCancelAll = document.getElementById('human-cancel-all')
 const loginProfilesEl = document.getElementById('login-profiles')
 const newLoginBtn = document.getElementById('new-login')
 const loginModal = document.getElementById('login-modal')
@@ -19,11 +21,49 @@ const chromeImportModal = document.getElementById('chrome-import-modal')
 const chromeImportDomains = document.getElementById('chrome-import-domains')
 const chromeImportCancel = document.getElementById('chrome-import-cancel')
 const chromeImportConfirm = document.getElementById('chrome-import-confirm')
+const passwordCount = document.getElementById('password-count')
+const passwordClear = document.getElementById('password-clear')
+const passwordListEl = document.getElementById('password-vault')
+const passwordImportChrome = document.getElementById('password-import-chrome')
+const passwordImportEdge = document.getElementById('password-import-edge')
 const approvalModal = document.getElementById('approval-modal')
+const approvalTitle = document.getElementById('approval-title')
 const approvalMessage = document.getElementById('approval-message')
 const approvalDeny = document.getElementById('approval-deny')
 const approvalOnce = document.getElementById('approval-once')
 const approvalAlways = document.getElementById('approval-always')
+const approvalGlobal = document.getElementById('approval-global')
+const toggleSelectionBtn = document.getElementById('toggle-selection')
+const toggleAiPanelBtn = document.getElementById('toggle-ai-panel')
+const workspacesEl = document.getElementById('workspaces')
+const workspaceCount = document.getElementById('workspace-count')
+const workspaceAddBtn = document.getElementById('workspace-add')
+const workspaceAssign = document.getElementById('workspace-assign')
+const workspaceModal = document.getElementById('workspace-modal')
+const workspaceNameInput = document.getElementById('workspace-name')
+const workspaceCreateBtn = document.getElementById('workspace-create')
+const workspaceCancelBtn = document.getElementById('workspace-cancel')
+const workspaceRenameBtn = document.getElementById('workspace-rename')
+const workspaceRemoveBtn = document.getElementById('workspace-remove')
+const workspaceClearEmptyBtn = document.getElementById('workspace-clear-empty')
+const workspaceModalTitle = document.getElementById('workspace-modal-title')
+let workspaceEditingId = ''
+const tabgroupsEl = document.getElementById('tabgroups')
+const tabgroupCount = document.getElementById('tabgroup-count')
+const tabgroupAddBtn = document.getElementById('tabgroup-add')
+const tabgroupClearEmptyBtn = document.getElementById('tabgroup-clear-empty')
+const tabgroupModal = document.getElementById('tabgroup-modal')
+const tabgroupModalTitle = document.getElementById('tabgroup-modal-title')
+const tabgroupNameInput = document.getElementById('tabgroup-name')
+const tabgroupColorsEl = document.getElementById('tabgroup-colors')
+const tabgroupSaveBtn = document.getElementById('tabgroup-save')
+const tabgroupCancelBtn = document.getElementById('tabgroup-cancel')
+const bookmarksEl = document.getElementById('bookmarks')
+const bookmarkCount = document.getElementById('bookmark-count')
+const bookmarkClear = document.getElementById('bookmark-clear')
+const bookmarkImportBtn = document.getElementById('bookmark-import')
+const historyImportBtn = document.getElementById('history-import')
+const bookmarkMoreBtn = document.getElementById('bookmark-more')
 const agentAccessStatus = document.getElementById('agent-access-status')
 const agentAccessToggle = document.getElementById('agent-access-toggle')
 const agentInstallSkill = document.getElementById('agent-install-skill')
@@ -31,6 +71,7 @@ const agentCopyMcp = document.getElementById('agent-copy-mcp')
 const agentClearApprovals = document.getElementById('agent-clear-approvals')
 const agentPolicyBtn = document.getElementById('agent-policy')
 const agentAuditEl = document.getElementById('agent-audit')
+const agentAuditClear = document.getElementById('agent-audit-clear')
 const policyModal = document.getElementById('policy-modal')
 const policyDefaultsEl = document.getElementById('policy-defaults')
 const policySitesEl = document.getElementById('policy-sites')
@@ -45,6 +86,7 @@ const POLICY_LEVEL_TEXT = { allow: '允许', ask: '询问', block: '禁止' }
 const workflowsEl = document.getElementById('workflows')
 const workflowCount = document.getElementById('workflow-count')
 const refreshWorkflowsBtn = document.getElementById('refresh-workflows')
+const workflowClearUnscheduledBtn = document.getElementById('workflow-clear-unscheduled')
 const scheduleModal = document.getElementById('schedule-modal')
 const scheduleNameEl = document.getElementById('schedule-name')
 const scheduleMode = document.getElementById('schedule-mode')
@@ -56,12 +98,18 @@ const scheduleSaveBtn = document.getElementById('schedule-save')
 const scheduleCancelBtn = document.getElementById('schedule-cancel')
 let workflowSchedules = []
 let scheduleWorkflowName = ''
+const runningWorkflows = new Set()
 const statusText = document.getElementById('status-text')
 const dot = document.getElementById('dot')
 const taskCount = document.getElementById('task-count')
+const taskClearFinished = document.getElementById('task-clear-finished')
+const modelSelect = document.getElementById('model-select')
+const modelRefreshBtn = document.getElementById('model-refresh')
+const modelNote = document.getElementById('model-note')
 const trailCount = document.getElementById('trail-count')
 const artifactsEl = document.getElementById('artifacts')
 const artifactCount = document.getElementById('artifact-count')
+const artifactClear = document.getElementById('artifact-clear')
 const refreshArtifactsBtn = document.getElementById('refresh-artifacts')
 const replayModal = document.getElementById('replay-modal')
 const replayTaskSelect = document.getElementById('replay-task')
@@ -74,25 +122,29 @@ const replayPlayBtn = document.getElementById('replay-play')
 const replayCloseBtn = document.getElementById('replay-close')
 const mainEl = document.querySelector('main')
 const scrollHint = document.getElementById('scroll-hint')
+const aiIntro = document.getElementById('ai-intro')
+const aiIntroClose = document.getElementById('ai-intro-close')
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
 function updateScrollHint() {
   if (!mainEl || !scrollHint) return
   scrollHint.hidden = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight <= 12
 }
 scrollHint.addEventListener('click', () => {
-  mainEl.scrollBy({ top: Math.max(80, Math.round(mainEl.clientHeight * 0.75)), behavior: 'smooth' })
+  mainEl.scrollBy({ top: Math.max(80, Math.round(mainEl.clientHeight * 0.75)), behavior: reducedMotion?.matches ? 'auto' : 'smooth' })
 })
 mainEl.addEventListener('scroll', updateScrollHint)
 window.addEventListener('resize', updateScrollHint)
 if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateScrollHint).observe(mainEl)
-new MutationObserver(updateScrollHint).observe(mainEl, { childList: true, subtree: true, characterData: true })
+new MutationObserver(updateScrollHint).observe(mainEl, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] })
 
 const modalEl = document.getElementById('rail-modal')
 const modalTitleEl = document.getElementById('rail-modal-title')
 const modalMessageEl = document.getElementById('rail-modal-message')
 const modalOk = document.getElementById('rail-modal-ok')
 const modalCancel = document.getElementById('rail-modal-cancel')
-let modalResolve
+const modalQueue = []
+let modalActive
 let modalPreviousFocus
 
 function cleanUIText(value) {
@@ -104,26 +156,33 @@ function cleanUIText(value) {
 
 function showModal({ title = '提示', message = '', okText = '确定', cancelText, danger = false }) {
   return new Promise((resolve) => {
-    modalResolve = resolve
-    modalTitleEl.textContent = cleanUIText(title)
-    modalMessageEl.textContent = cleanUIText(message)
-    modalOk.textContent = okText
-    modalOk.className = 'modal-btn ' + (danger ? 'danger' : 'primary')
-    modalCancel.hidden = cancelText === undefined
-    if (cancelText !== undefined) modalCancel.textContent = cancelText
-    modalPreviousFocus = document.activeElement
-    modalEl.hidden = false
-    ;(cancelText === undefined ? modalOk : modalCancel).focus()
+    modalQueue.push({ title, message, okText, cancelText, danger, resolve })
+    showNextModal()
   })
 }
 
+function showNextModal() {
+  if (modalActive || modalQueue.length === 0) return
+  modalActive = modalQueue.shift()
+  modalTitleEl.textContent = cleanUIText(modalActive.title)
+  modalMessageEl.textContent = cleanUIText(modalActive.message)
+  modalOk.textContent = modalActive.okText
+  modalOk.className = 'modal-btn ' + (modalActive.danger ? 'danger' : 'primary')
+  modalCancel.hidden = modalActive.cancelText === undefined
+  if (modalActive.cancelText !== undefined) modalCancel.textContent = modalActive.cancelText
+  modalPreviousFocus = document.activeElement
+  modalEl.hidden = false
+  ;(modalActive.cancelText === undefined ? modalOk : modalCancel).focus()
+}
+
 function closeModal(value) {
-  if (modalEl.hidden) return
+  if (modalEl.hidden || !modalActive) return
   modalEl.hidden = true
-  const resolve = modalResolve
-  modalResolve = undefined
+  const active = modalActive
+  modalActive = undefined
   modalPreviousFocus?.focus?.()
-  resolve?.(value)
+  active.resolve(value)
+  showNextModal()
 }
 
 function showAlert(message, title = '提示') {
@@ -147,7 +206,52 @@ document.addEventListener('keydown', (event) => {
   }
 }, true)
 
+function topOpenDialog() {
+  const dialogs = [...document.querySelectorAll('.modal-backdrop')].filter(element => !element.hidden)
+  return dialogs[dialogs.length - 1]
+}
+
+function focusableIn(dialog) {
+  return [...dialog.querySelectorAll('button, input, select, textarea, [tabindex]')]
+    .filter(element => !element.disabled && !element.hidden && element.tabIndex !== -1 && element.getClientRects().length > 0)
+}
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Tab') return
+  const dialog = topOpenDialog()
+  if (!dialog) return
+  const focusables = focusableIn(dialog)
+  if (focusables.length === 0) return
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement
+  if (!dialog.contains(active)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
+    return
+  }
+  if (event.shiftKey && active === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}, true)
+
 let currentTasks = []
+let bookmarkItems = []
+let bookmarkLimit = 80
+let bookmarkSearchMode = false
+let uiSettingsState = { selectionEntry: true, aiPanel: true, railVisible: true }
+let workspaceState = { activeId: 'default', items: [] }
+let tabGroupState = { workspaceId: 'default', groups: [] }
+let tabGroupRenderKey = ''
+const collapsedTabGroups = new Set()
+let tabGroupEditingId = ''
+// 与 electron/tab-groups.js 的 TAB_GROUP_COLORS 保持一致（tests/tab-groups.test.mjs 会校验）。
+const TAB_GROUP_COLORS = ['#2f6fdf', '#1f9d55', '#b7791f', '#d64545', '#7c3aed', '#0e7490']
+let tabGroupSelectedColor = TAB_GROUP_COLORS[0]
 let trailEntries = []
 let latestResult = null
 const humans = new Map()
@@ -175,6 +279,7 @@ const STATUS_LABEL = {
   'waiting-user': '等待人工',
   failed: '失败',
   pending: '待执行',
+  queued: '排队中',
   completed: '已完成',
 }
 
@@ -189,6 +294,7 @@ const ACTION_LABELS = {
   'reload page': '刷新页面',
   'go back': '后退',
   'go forward': '前进',
+  'prompt-injection': '可疑指令检测',
 }
 
 function escapeHtml(value) {
@@ -218,21 +324,53 @@ function tabLabel(tab) {
   return tab.label || '页面'
 }
 
+const TODO_STATUS_TEXT = { done: '完成', current: '当前', next: '下一步', failed: '失败', pending: '待处理' }
+const TODO_MARK = { done: '✓', current: '▶', next: '→', failed: '×', pending: '·' }
+
+function taskTodosHtml(task) {
+  const todos = Array.isArray(task?.todos) ? task.todos.slice(0, 12) : []
+  if (todos.length === 0) return ''
+  let done = 0
+  let failed = 0
+  let current
+  let next
+  for (const todo of todos) {
+    if (todo.status === 'done') done += 1
+    else if (todo.status === 'failed') failed += 1
+    else if (todo.status === 'current' && !current) current = todo
+    else if ((todo.status === 'next' || todo.status === 'pending') && !next) next = todo
+  }
+  const head = [`已用 ${done + failed}/${todos.length}`]
+  if (current) head.push(`当前：${current.text}`)
+  else if (next) head.push(`下一步：${next.text}`)
+  const items = todos.map((todo, index) => {
+    const status = ['done', 'current', 'next', 'failed', 'pending'].includes(todo.status) ? todo.status : 'pending'
+    const step = Number(todo.step) || index + 1
+    const title = `${TODO_STATUS_TEXT[status]}：${todo.text}`
+    return `<button class="task-todo ${status}" data-todo-task="${escapeHtml(task.key)}" data-todo-step="${step}" data-todo-index="${index}" title="${escapeHtml(title)}"><span class="todo-mark">${TODO_MARK[status]}</span><span class="todo-text">${escapeHtml(todo.text)}</span></button>`
+  }).join('')
+  return `<div class="task-todos"><div class="task-todos-head" title="${escapeHtml(head.join(' · '))}">${escapeHtml(head.join(' · '))}</div>${items}</div>`
+}
+
 function renderTasks(tasks) {
   currentTasks = Array.isArray(tasks) ? tasks : []
   const agentTasks = currentTasks.filter(task => task.kind !== 'human')
   taskCount.textContent = String(agentTasks.length)
+  if (taskClearFinished) {
+    taskClearFinished.hidden = !agentTasks.some(task => task.dismissable !== false)
+  }
   if (agentTasks.length === 0) {
-    tasksEl.innerHTML = '<div class="empty">暂无任务</div>'
+    tasksEl.innerHTML = '<div class="empty">暂无任务<button class="empty-action" data-empty-action="focus-chat">在右侧发起任务</button></div>'
     return
   }
   tasksEl.innerHTML = agentTasks.map((task) => {
     const status = task.status ?? 'idle'
-    const badgeClass = status === 'waiting-user' ? 'waiting-user' : status
-    const badge = STATUS_LABEL[status] ?? status
+    const paused = task.paused === true
+    const badgeClass = paused || status === 'waiting-user' ? 'waiting-user' : status
+    const badge = paused ? '已暂停' : (STATUS_LABEL[status] ?? status)
     const action = ACTION_LABELS[task.latestAction] ?? task.latestAction
     const meta = [action, task.error].filter(Boolean).join(' · ') || '等待下一步'
-    const control = task.control === 'human'
+    const control = !paused && task.control === 'human'
       ? '<span class="task-flags"><span class="badge human">人工接管</span></span>'
       : ''
     const tabs = Array.isArray(task.tabsInfo) ? task.tabsInfo : []
@@ -240,8 +378,11 @@ function renderTasks(tasks) {
     const tabsHtml = shownTabs.length > 0
       ? `<div class="task-tabs">${shownTabs.map(tab => `<button class="task-tab${tab.active ? ' active' : ''}" data-tab-key="${escapeHtml(task.key)}" data-tab-id="${escapeHtml(tab.id)}" title="${escapeHtml(tab.url || tabLabel(tab))}">${escapeHtml(tabLabel(tab))}</button>`).join('')}${tabs.length > shownTabs.length ? `<span class="task-tab-more">+${tabs.length - shownTabs.length}</span>` : ''}</div>`
       : ''
+    const todosHtml = taskTodosHtml(task)
+    const canPause = ['idle', 'running', 'waiting-user', 'pending', 'queued'].includes(status)
     const actions = `<div class="task-actions">
-      <button data-task-promote="${escapeHtml(task.key)}" title="把当前页面保留为我的浏览标签">保留页</button>
+      <button data-task-promote="${escapeHtml(task.key)}" title="把当前页面保留为我的浏览标签">保留为我的标签</button>
+      ${canPause ? `<button data-task-pause="${escapeHtml(task.key)}" title="${paused ? '把控制权交回 Agent' : '暂停 Agent 并把页面交还给你'}">${paused ? '继续' : '暂停'}</button>` : ''}
       <button data-task-stop="${escapeHtml(task.key)}" title="停止当前页面的加载">停止</button>
     </div>`
     return `<div class="task-row">
@@ -253,6 +394,7 @@ function renderTasks(tasks) {
         <span class="meta">${escapeHtml(meta)}</span>
         ${control}
       </button>
+      ${todosHtml}
       ${tabsHtml}
       ${actions}
       <button class="task-close" data-close-task="${escapeHtml(task.key)}" title="移除任务">×</button>
@@ -273,7 +415,7 @@ function renderTasks(tasks) {
       button.disabled = true
       const result = await window.workbench.promoteTask(button.dataset.taskPromote)
       button.disabled = false
-      if (!result?.ok) await showAlert(result?.error ?? '保留页面失败', '保留页')
+      if (!result?.ok) await showAlert(result?.error ?? '保留页面失败', '保留为我的标签')
     })
   }
   for (const button of tasksEl.querySelectorAll('[data-task-stop]')) {
@@ -283,13 +425,25 @@ function renderTasks(tasks) {
       if (!result?.ok) await showAlert(result?.error ?? '停止失败', '停止')
     })
   }
+  for (const button of tasksEl.querySelectorAll('[data-task-pause]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const key = button.dataset.taskPause
+      const task = currentTasks.find(item => item.key === key)
+      if (!task) return
+      button.disabled = true
+      const result = await window.workbench.pauseTask(key, !task.paused)
+      button.disabled = false
+      if (!result?.ok) await showAlert(result?.error ?? '暂停失败', '暂停')
+    })
+  }
   for (const button of tasksEl.querySelectorAll('[data-close-task]')) {
     button.addEventListener('click', async (event) => {
       event.stopPropagation()
       const key = button.dataset.closeTask
       const task = currentTasks.find(item => item.key === key)
       if (!task) return
-      if (['running', 'pending', 'queued', 'waiting-user'].includes(task.status)) {
+      if (task.dismissable === false) {
         await showAlert('任务仍在执行，暂不能移除。', '无法移除')
         return
       }
@@ -298,9 +452,155 @@ function renderTasks(tasks) {
       if (!result?.ok) await showAlert(result?.error ?? '移除任务失败', '移除失败')
     })
   }
+  for (const button of tasksEl.querySelectorAll('[data-todo-step]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const taskKey = button.dataset.todoTask
+      const step = Number(button.dataset.todoStep)
+      const task = currentTasks.find(item => item.key === taskKey)
+      const todo = task?.todos?.[Number(button.dataset.todoIndex)]
+      let match = trailEntries.find(item => item.taskKey === taskKey && Number(item.entry?.step) === step)
+      if (!match) {
+        try {
+          const result = await window.workbench.trailSteps()
+          const full = Array.isArray(result?.steps) ? result.steps : []
+          const hit = full.find(item => item.taskKey === taskKey && Number(item.entry?.step ?? item.step) === step)
+          if (hit) match = { entry: hit.entry ?? hit, taskKey }
+        } catch {}
+      }
+      if (!match) {
+        await showAlert(`步骤「${todo?.text ?? ''}」还没有可回放的轨迹。`, `步骤 #${step}`)
+        return
+      }
+      const entry = match.entry ?? {}
+      const lines = [`${entry.action ?? '动作'}${entry.ok === false ? '（失败）' : ''}`]
+      if (entry.params && typeof entry.params === 'object') {
+        const params = Object.entries(entry.params).slice(0, 6)
+          .map(([key, value]) => `${key}=${typeof value === 'object' ? JSON.stringify(value) : String(value)}`)
+        lines.push(params.join('\n') || '（无参数）')
+      } else {
+        lines.push('（无参数）')
+      }
+      if (typeof entry.screenshot === 'string' && entry.screenshot) {
+        void window.workbench.openArtifact(entry.screenshot)
+        lines.push('已打开步骤截图。')
+      }
+      await showAlert(lines.join('\n'), `步骤 #${step}`)
+    })
+  }
 }
 
+taskClearFinished?.addEventListener('click', async () => {
+  if (!(await showConfirm('清理所有已完成/空闲的智能体任务？执行中的任务不会受影响。', { title: '清理已完成任务', okText: '清理', danger: true }))) return
+  const result = await window.workbench.dismissFinishedTasks()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清理失败', '清理已完成任务')
+    return
+  }
+  flashStatus(`已清理 ${result.dismissed} 个任务`)
+})
 
+tasksEl.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-empty-action="focus-chat"]')
+  if (!button) return
+  button.disabled = true
+  const result = await window.workbench.focusChat()
+  button.disabled = false
+  if (!result?.ok) await showAlert(result?.error ?? '对话面板尚未就绪', '发起任务')
+})
+
+let modelState = { ok: false, sessionId: '', current: null, catalog: { groups: [], failures: [], empty: true }, message: '' }
+let modelOptions = new Map()
+let modelLoading = false
+let modelRetryTimer
+let modelSessionId = ''
+
+function modelSelectionText(state) {
+  if (!state?.ok) return '模型服务尚未就绪'
+  if (!state?.sessionId) return '打开智能体会话后可切换模型'
+  if (state?.catalog?.empty) return '暂无可用模型，请先在设置中配置提供商'
+  if (state?.message) return state.message
+  return state?.source === 'saved' ? '已为当前会话记住选择' : ''
+}
+
+function renderModelPicker() {
+  if (!modelSelect) return
+  modelSelect.textContent = ''
+  modelOptions = new Map()
+  const groups = Array.isArray(modelState?.catalog?.groups) ? modelState.catalog.groups : []
+  for (const group of groups) {
+    const optgroup = document.createElement('optgroup')
+    optgroup.label = group.name || group.id
+    for (const model of group.models ?? []) {
+      const option = document.createElement('option')
+      const value = JSON.stringify([group.id, model.id])
+      option.value = value
+      option.textContent = model.name || model.id
+      modelOptions.set(value, { provider: group.id, model: model.id })
+      optgroup.append(option)
+    }
+    modelSelect.append(optgroup)
+  }
+  const current = modelState?.current
+  const currentValue = current ? JSON.stringify([current.provider, current.model]) : ''
+  if (currentValue && modelOptions.has(currentValue)) modelSelect.value = currentValue
+  if (modelOptions.size === 0) {
+    const option = document.createElement('option')
+    option.value = ''
+    option.textContent = modelState?.catalog?.empty ? '暂无可用模型' : '模型列表未就绪'
+    modelSelect.append(option)
+  }
+  modelSelect.disabled = !(modelState?.ok && modelState?.sessionId && modelOptions.size > 0)
+  const note = modelSelectionText(modelState)
+  modelNote.textContent = note
+  modelNote.hidden = !note
+  if (modelRefreshBtn) modelRefreshBtn.disabled = modelLoading
+}
+
+async function refreshModelOptions(retries = 8) {
+  if (!modelSelect || modelLoading) return
+  modelLoading = true
+  if (modelRefreshBtn) modelRefreshBtn.disabled = true
+  try {
+    const result = await window.workbench.modelOptions()
+    modelState = result?.ok
+      ? result
+      : { ...modelState, ok: false, message: result?.error ?? '读取模型列表失败' }
+    renderModelPicker()
+    if (!result?.ok && retries > 0 && /就绪|加载|ECONN|socket/i.test(result?.error ?? '')) {
+      clearTimeout(modelRetryTimer)
+      modelRetryTimer = setTimeout(() => { void refreshModelOptions(retries - 1) }, 1200)
+    }
+  } catch (error) {
+    modelState = { ...modelState, ok: false, message: String(error?.message || error) }
+    renderModelPicker()
+  } finally {
+    modelLoading = false
+    if (modelRefreshBtn) modelRefreshBtn.disabled = false
+  }
+}
+
+modelSelect?.addEventListener('change', async () => {
+  const picked = modelOptions.get(modelSelect.value)
+  if (!picked) return
+  modelSelect.disabled = true
+  try {
+    const result = await window.workbench.selectModel(picked)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '切换模型失败', '切换模型')
+      await refreshModelOptions(0)
+      return
+    }
+    modelState = result
+    renderModelPicker()
+    flashStatus(`已切换模型：${picked.model}`)
+  } catch (error) {
+    await showAlert(String(error?.message || error), '切换模型')
+    await refreshModelOptions(0)
+  }
+})
+
+modelRefreshBtn?.addEventListener('click', () => { void refreshModelOptions(1) })
 
 let loginSites = []
 let workflows = []
@@ -338,7 +638,10 @@ function renderLoginProfiles() {
   loginProfilesEl.innerHTML = loginSites.map(group => {
     const accounts = Array.isArray(group.accounts) ? group.accounts : []
     return `<div class="login-site">
-      <div class="login-site-name">${escapeHtml(group.site)}</div>
+      <div class="login-site-head">
+        <span class="login-site-name">${escapeHtml(group.site)}</span>
+        <button class="section-action" data-login-remove-site="${escapeHtml(group.site)}" title="删除该站点全部账号并清除登录态">删除全部账号</button>
+      </div>
       ${accounts.map(account => {
         const active = account.id === group.activeId
         const health = loginHealth[account.id]
@@ -416,6 +719,36 @@ loginProfilesEl?.addEventListener('click', async (event) => {
   await refreshLoginProfiles()
 })
 
+loginProfilesEl?.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-login-remove-site]')
+  if (!button) return
+  event.stopPropagation()
+  const site = button.dataset.loginRemoveSite
+  const group = loginSites.find(item => item.site === site)
+  const accounts = Array.isArray(group?.accounts) ? group.accounts : []
+  if (!site || accounts.length === 0) return
+  if (!(await showConfirm(`删除站点「${site}」的全部 ${accounts.length} 个账号并清除登录态？其他站点不受影响。`, { title: '删除站点全部账号', okText: '删除全部', danger: true }))) return
+  button.disabled = true
+  let removed = 0
+  let failed = 0
+  for (const account of accounts) {
+    const result = await window.workbench.removeLoginProfile(site, account.id)
+    if (result?.ok) {
+      removed += 1
+      loginSites = Array.isArray(result.sites) ? result.sites : loginSites
+    } else {
+      failed += 1
+    }
+  }
+  button.disabled = false
+  renderLoginProfiles()
+  if (failed > 0) {
+    await showAlert(`已删除 ${removed} 个账号，${failed} 个删除失败。`, '删除站点全部账号')
+    return
+  }
+  flashStatus(`已删除 ${site} 的 ${removed} 个账号`)
+})
+
 newLoginBtn?.addEventListener('click', () => openLoginEditor())
 loginFormCancel?.addEventListener('click', closeLoginEditor)
 loginModal?.addEventListener('click', (event) => {
@@ -469,6 +802,108 @@ chromeImportConfirm?.addEventListener('click', async () => {
   await showAlert(`已导入 ${result.imported} 个 Cookie，覆盖 ${result.domains} 个站点${result.failed ? `，失败 ${result.failed} 个` : ''}${result.skipped ? `，跳过 ${result.skipped} 个` : ''}`, '导入 Chrome')
 })
 
+let passwordGroups = []
+let passwordStatus = { supported: true, available: true, sources: [] }
+
+function applyPasswordStatus() {
+  const blocked = passwordStatus.supported === false || passwordStatus.available === false
+  for (const button of [passwordImportChrome, passwordImportEdge]) {
+    if (!button) continue
+    button.disabled = blocked
+    if (passwordStatus.supported === false) button.title = '仅支持在 Windows 导入 Chrome / Edge 密码'
+    else if (passwordStatus.available === false) button.title = '系统加密不可用，无法写入密码库'
+  }
+}
+
+async function refreshPasswords(attempt = 0) {
+  try {
+    const status = await window.workbench.passwordStatus()
+    if (status?.ok) passwordStatus = status
+    applyPasswordStatus()
+    const data = await window.workbench.listPasswords()
+    if (!data?.ok) {
+      passwordGroups = []
+      renderPasswords(data?.error ?? '读取密码库失败')
+      return
+    }
+    passwordGroups = Array.isArray(data.groups) ? data.groups : []
+    renderPasswords()
+  } catch {
+    if (attempt < 12) setTimeout(() => { void refreshPasswords(attempt + 1) }, 300)
+  }
+}
+
+function renderPasswords(unavailable) {
+  const total = passwordGroups.reduce((sum, group) => sum + (Number(group.count) || 0), 0)
+  if (passwordCount) passwordCount.textContent = String(total)
+  if (passwordClear) passwordClear.hidden = total === 0
+  if (!passwordListEl) return
+  if (passwordGroups.length === 0) {
+    passwordListEl.innerHTML = `<div class="empty">${escapeHtml(unavailable || '暂无已导入的密码')}</div>`
+    return
+  }
+  passwordListEl.innerHTML = passwordGroups.map(group => `<div class="login-site">
+      <div class="login-site-name">${escapeHtml(group.site)}</div>
+      ${(Array.isArray(group.entries) ? group.entries : []).map(entry => `<div class="login-row">
+          <span class="password-user" title="${escapeHtml(entry.username || '（无用户名）')}">${escapeHtml(entry.username || '（无用户名）')}</span>
+          <span class="password-source" title="${escapeHtml(entry.source || '')}">${escapeHtml(entry.source || '本机导入')}</span>
+          <div class="login-actions"><button data-password-remove="${escapeHtml(entry.id)}" title="删除密码">×</button></div>
+        </div>`).join('')}
+    </div>`).join('')
+  for (const button of passwordListEl.querySelectorAll('[data-password-remove]')) {
+    button.addEventListener('click', async () => {
+      if (!(await showConfirm('删除这条已保存密码？不可恢复。', { title: '删除密码', okText: '删除', danger: true }))) return
+      const result = await window.workbench.removePassword(button.dataset.passwordRemove)
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '删除密码失败', '删除密码')
+        return
+      }
+      await refreshPasswords()
+      flashStatus('已删除密码')
+    })
+  }
+}
+
+async function importPasswordsFrom(browser, button) {
+  if (!button) return
+  const label = button.textContent
+  button.disabled = true
+  button.textContent = '导入中…'
+  try {
+    const result = await window.workbench.importPasswords([browser])
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '导入失败', `导入 ${browser} 密码`)
+      return
+    }
+    await refreshPasswords()
+    const lines = [`新增 ${result.added} 条，更新 ${result.updated} 条，密码库共 ${result.total} 条。`]
+    if (result.skipped) lines.push(`跳过 ${result.skipped} 条。`)
+    if (result.skippedDetail?.v20) lines.push(`其中 ${result.skippedDetail.v20} 条为 v20（App-Bound）加密，暂不支持解密。`)
+    if (result.skippedDetail?.unreadable) lines.push(`${result.skippedDetail.unreadable} 个配置文件读取失败，请完全退出 ${browser} 后重试。`)
+    if (result.added === 0 && result.updated === 0) lines.push('没有可导入的密码；如果浏览器仍在运行，请完全退出后重试。')
+    await showAlert(lines.join('\n'), `导入 ${browser} 密码`)
+  } catch (error) {
+    await showAlert(String(error?.message || error), `导入 ${browser} 密码`)
+  } finally {
+    button.disabled = false
+    button.textContent = label
+    applyPasswordStatus()
+  }
+}
+
+passwordImportChrome?.addEventListener('click', () => { void importPasswordsFrom('Chrome', passwordImportChrome) })
+passwordImportEdge?.addEventListener('click', () => { void importPasswordsFrom('Edge', passwordImportEdge) })
+passwordClear?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空密码库？所有已导入密码将被删除且不可恢复。', { title: '清空密码库', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearPasswords()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空密码库失败', '清空密码库')
+    return
+  }
+  await refreshPasswords()
+  flashStatus(`已清空 ${result.removed} 条密码`)
+})
+
 loginFormSave?.addEventListener('click', async () => {
   const payload = {
     site: loginFormSite.value.trim(),
@@ -488,32 +923,64 @@ loginFormSave?.addEventListener('click', async () => {
 })
 
 let pendingApprovalId = ''
+let approvalTimer
+const approvalQueue = []
+// 先于主进程 130 秒兜底触发，避免界面超时形同虚设。
+const APPROVAL_TIMEOUT_MS = 120_000
 
-function closeApproval(allow, always = false) {
+function clearApprovalTimer() {
+  if (!approvalTimer) return
+  clearTimeout(approvalTimer)
+  approvalTimer = undefined
+}
+
+function closeApproval(allow, always = false, global = false) {
   if (!pendingApprovalId) return
   const id = pendingApprovalId
   pendingApprovalId = ''
+  clearApprovalTimer()
   approvalModal.hidden = true
-  window.workbench.respondAgentApproval(id, { allow, always })
+  window.workbench.respondAgentApproval(id, { allow, always, global })
+  showNextApproval()
 }
 
 function showAgentApproval(request) {
   if (!request?.id) return
-  if (pendingApprovalId) {
-    window.workbench.respondAgentApproval(request.id, { allow: false, always: false })
-    return
+  approvalQueue.push({ ...request, receivedAt: Date.now() })
+  showNextApproval()
+}
+
+function showNextApproval() {
+  if (pendingApprovalId) return
+  const now = Date.now()
+  while (approvalQueue.length > 0 && now - Number(approvalQueue[0].receivedAt || 0) > APPROVAL_TIMEOUT_MS) {
+    const dropped = approvalQueue.shift()
+    try { window.workbench.respondAgentApproval(dropped.id, { allow: false }) } catch {}
   }
+  if (approvalQueue.length === 0) return
+  const request = approvalQueue.shift()
   pendingApprovalId = request.id
+  clearApprovalTimer()
+  approvalTimer = setTimeout(() => {
+    if (pendingApprovalId === request.id) closeApproval(false)
+  }, APPROVAL_TIMEOUT_MS)
   const categories = Array.isArray(request.categories) ? request.categories : (request.category ? [request.category] : [])
   const risk = categories.map(category => POLICY_CATEGORY_TEXT[category] ?? category).join('、')
-  approvalMessage.textContent = `站点：${request.site || '未知站点'}\n风险：${risk || '网页操作'}（需确认）\n操作：${request.summary || request.tool || '网页操作'}\n空间：${request.space || '默认'}`
+  const hard = request.hardConfirm === true
+  approvalTitle.textContent = hard ? '确认敏感操作？' : '允许智能体操作？'
+  approvalMessage.textContent = `站点：${request.site || '未知站点'}\n风险：${risk || '网页操作'}（需确认）\n操作：${request.summary || request.tool || '网页操作'}\n空间：${request.space || '默认'}${hard ? `\n\n${request.reason || '敏感操作'}；本次必须逐次确认，不能始终允许。` : ''}`
+  approvalAlways.hidden = hard
+  approvalAlways.disabled = hard
+  approvalGlobal.hidden = hard
+  approvalGlobal.disabled = hard
   approvalModal.hidden = false
   approvalOnce.focus()
 }
 
 approvalDeny?.addEventListener('click', () => closeApproval(false))
-approvalOnce?.addEventListener('click', () => closeApproval(true, false))
-approvalAlways?.addEventListener('click', () => closeApproval(true, true))
+approvalOnce?.addEventListener('click', () => closeApproval(true, false, false))
+approvalAlways?.addEventListener('click', () => closeApproval(true, true, false))
+approvalGlobal?.addEventListener('click', () => closeApproval(true, false, true))
 approvalModal?.addEventListener('click', (event) => {
   if (event.target === approvalModal) closeApproval(false)
 })
@@ -525,6 +992,16 @@ document.addEventListener('keydown', (event) => {
   }
 }, true)
 window.workbench.onAgentApproval(showAgentApproval)
+window.workbench.onAgentApprovalCancel?.(({ id } = {}) => {
+  const index = approvalQueue.findIndex(item => item.id === id)
+  if (index >= 0) approvalQueue.splice(index, 1)
+  if (pendingApprovalId === id) {
+    pendingApprovalId = ''
+    clearApprovalTimer()
+    approvalModal.hidden = true
+    showNextApproval()
+  }
+})
 
 function scheduleNextText(value) {
   const date = new Date(Number(value) || 0)
@@ -572,11 +1049,24 @@ async function refreshSchedules() {
   } catch {}
 }
 
+function unscheduledWorkflows() {
+  const scheduled = new Set(workflowSchedules.filter(entry => entry.enabled).map(entry => entry.name))
+  return workflows.filter(item => !scheduled.has(item.name) && !runningWorkflows.has(item.name))
+}
+
+function updateWorkflowClearButton() {
+  if (!workflowClearUnscheduledBtn) return
+  const count = unscheduledWorkflows().length
+  workflowClearUnscheduledBtn.hidden = count === 0
+  workflowClearUnscheduledBtn.textContent = `清理未定时的妙招（${count}）`
+}
+
 function renderWorkflows(error = '') {
   if (!workflowsEl) return
   setText(workflowCount, String(workflows.length))
+  updateWorkflowClearButton()
   if (workflows.length === 0) {
-    workflowsEl.innerHTML = error ? `<div class="empty">${escapeHtml(error)}</div>` : '<div class="empty">暂无妙招</div>'
+    workflowsEl.innerHTML = error ? `<div class="empty">${escapeHtml(error)}</div>` : '<div class="empty">暂无妙招<button class="empty-action" data-empty-action="workflow-hint">把当前流程存为妙招</button></div>'
     return
   }
   workflowsEl.innerHTML = workflows.map(item => {
@@ -599,14 +1089,21 @@ function renderWorkflows(error = '') {
     button.addEventListener('click', async () => {
       const name = button.dataset.workflowRun
       button.disabled = true
+      runningWorkflows.add(name)
+      updateWorkflowClearButton()
       flashStatus(`正在运行妙招：${name}`)
-      const result = await window.workbench.runWorkflow(name)
-      button.disabled = false
-      if (!result?.ok) {
-        await showAlert(result?.error ?? '妙招运行失败', '妙招')
-        return
+      try {
+        const result = await window.workbench.runWorkflow(name)
+        if (!result?.ok) {
+          await showAlert(result?.error ?? '妙招运行失败', '妙招')
+          return
+        }
+        flashStatus(`妙招已完成：${result.steps ?? 0} 步`)
+      } finally {
+        runningWorkflows.delete(name)
+        updateWorkflowClearButton()
+        button.disabled = false
       }
-      flashStatus(`妙招已完成：${result.steps ?? 0} 步`)
     })
   }
   for (const button of workflowsEl.querySelectorAll('[data-workflow-delete]')) {
@@ -680,6 +1177,38 @@ async function refreshWorkflows(attempt = 0) {
   }
 }
 
+workflowClearUnscheduledBtn?.addEventListener('click', async () => {
+  const targets = unscheduledWorkflows()
+  if (targets.length === 0) return
+  const names = targets.slice(0, 12).map(item => item.name).join('\n') + (targets.length > 12 ? '\n…' : '')
+  if (!(await showConfirm(`删除 ${targets.length} 个未定时的妙招？\n${names}`, { title: '清理未定时的妙招', okText: '清理', danger: true }))) return
+  workflowClearUnscheduledBtn.disabled = true
+  let removed = 0
+  let failed = 0
+  for (const item of targets) {
+    const result = await window.workbench.deleteWorkflow(item.name)
+    if (result?.ok) removed += 1
+    else failed += 1
+  }
+  workflowClearUnscheduledBtn.disabled = false
+  await refreshWorkflows()
+  await refreshSchedules()
+  if (failed > 0) {
+    await showAlert(`已删除 ${removed} 个，${failed} 个删除失败。`, '清理未定时的妙招')
+    return
+  }
+  flashStatus(`已清理 ${removed} 个未定时妙招`)
+})
+
+workflowsEl?.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-empty-action="workflow-hint"]')
+  if (!button) return
+  button.disabled = true
+  const result = await window.workbench.workflowSaveHint()
+  button.disabled = false
+  if (!result?.ok) await showAlert(result?.error ?? '打开对话失败', '妙招')
+})
+
 refreshWorkflowsBtn?.addEventListener('click', () => {
   void refreshWorkflows()
   void refreshSchedules()
@@ -688,12 +1217,17 @@ refreshWorkflowsBtn?.addEventListener('click', () => {
 let agentAccess = { enabled: false, audit: [] }
 
 function renderAgentAccess() {
-  if (agentAccessStatus) agentAccessStatus.textContent = agentAccess.enabled ? '已开启' : '已暂停'
+  if (agentAccessStatus) {
+    const patchMissing = agentAccess.patchApplied === false
+    agentAccessStatus.textContent = patchMissing ? '补丁未生效' : agentAccess.enabled ? '已开启' : '已暂停'
+    agentAccessStatus.title = patchMissing ? '跨域 iframe 补丁未生效，请重新执行 npm install' : ''
+  }
   if (agentAccessToggle) agentAccessToggle.textContent = agentAccess.enabled ? '暂停接入' : '恢复接入'
   if (!agentAuditEl) return
   const entries = Array.isArray(agentAccess.audit) ? agentAccess.audit.slice(-12).reverse() : []
+  if (agentAuditClear) agentAuditClear.hidden = entries.length === 0
   if (entries.length === 0) {
-    agentAuditEl.innerHTML = '<div class="empty">暂无外部调用</div>'
+    agentAuditEl.innerHTML = '<div class="empty">暂无外部调用<button class="empty-action" data-empty-action="copy-mcp">复制 MCP 配置</button></div>'
     return
   }
   agentAuditEl.innerHTML = entries.map(entry => {
@@ -705,11 +1239,14 @@ function renderAgentAccess() {
           : entry.policy === 'ask' ? '需确认'
             : entry.policy === 'allow' ? '允许' : ''
     const risk = [categories.map(category => POLICY_CATEGORY_TEXT[category] ?? category).join('/'), policy].filter(Boolean).join(' · ')
+    const injection = Number(entry.injectionCount) > 0
+      ? `可疑指令 ${entry.injectionCount} 处${Array.isArray(entry.injectionCategories) && entry.injectionCategories.length ? `（${entry.injectionCategories.join('、')}）` : ''}`
+      : ''
     return `<div class="agent-audit-row">
       <span class="at">${escapeHtml(at)}</span>
       <span class="${entry.ok ? 'ok' : 'bad'}">${entry.ok ? '成功' : '失败'}</span>
       <span class="space">${escapeHtml(entry.space || 'default')}</span>
-      <span class="tool">${escapeHtml(entry.tool || '')}${risk ? ` · ${escapeHtml(risk)}` : ''}</span>
+      <span class="tool">${escapeHtml(entry.tool || '')}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}</span>
     </div>`
   }).join('')
 }
@@ -724,6 +1261,23 @@ async function refreshAgentAccess(attempt = 0) {
     if (attempt < 12) setTimeout(() => { void refreshAgentAccess(attempt + 1) }, 300)
   }
 }
+
+agentAuditEl.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-empty-action="copy-mcp"]')
+  if (button) agentCopyMcp?.click()
+})
+
+agentAuditClear?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空本次运行的外部调用记录？不会影响审批和策略。', { title: '清空调用记录', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearAgentAudit()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空调用记录失败', '清空调用记录')
+    return
+  }
+  agentAccess = { ...agentAccess, audit: [] }
+  renderAgentAccess()
+  flashStatus(`已清空 ${result.removed} 条调用记录`)
+})
 
 agentAccessToggle?.addEventListener('click', async () => {
   const result = await window.workbench.toggleAgentAccess()
@@ -782,7 +1336,7 @@ function renderPolicy() {
 async function loadPolicy(open = false) {
   const result = await window.workbench.agentPolicy()
   if (!result?.ok) {
-    if (open) await showAlert(result?.error ?? '读取策略失败', '操作策略')
+    if (open) await showAlert(result?.error ?? '读取策略失败', '站点权限')
     return
   }
   policyState = result
@@ -796,7 +1350,7 @@ async function loadPolicy(open = false) {
 async function savePolicy(site, category, level) {
   const result = await window.workbench.setAgentPolicy({ site, category, level })
   if (!result?.ok) {
-    await showAlert(result?.error ?? '保存策略失败', '操作策略')
+    await showAlert(result?.error ?? '保存策略失败', '站点权限')
     return
   }
   policyState = result
@@ -818,7 +1372,7 @@ policySitesEl.addEventListener('click', (event) => {
     void (async () => {
       const result = await window.workbench.removeAgentPolicy(remove.dataset.policyRemove)
       if (!result?.ok) {
-        await showAlert(result?.error ?? '移除失败', '操作策略')
+        await showAlert(result?.error ?? '移除失败', '站点权限')
         return
       }
       policyState = result
@@ -836,7 +1390,7 @@ policySitesEl.addEventListener('click', (event) => {
 policyAddBtn?.addEventListener('click', () => {
   const site = policySiteInput.value.trim()
   if (!site) {
-    void showAlert('请输入站点域名', '操作策略')
+    void showAlert('请输入站点域名', '站点权限')
     return
   }
   void (async () => {
@@ -849,7 +1403,7 @@ policyResetBtn?.addEventListener('click', () => {
     if (!(await showConfirm('恢复默认策略并清除所有站点覆盖？', { title: '恢复默认', okText: '恢复', danger: true }))) return
     const result = await window.workbench.resetAgentPolicy()
     if (!result?.ok) {
-      await showAlert(result?.error ?? '恢复失败', '操作策略')
+      await showAlert(result?.error ?? '恢复失败', '站点权限')
       return
     }
     policyState = result
@@ -939,7 +1493,11 @@ ${result.notes}` : ''
 是否下载并安装？`, { title: '检查更新', okText: '下载并安装' })
         if (!confirmed) return
         setUpdatingStatus('正在下载更新…')
-        const installed = await window.workbench.installUpdate({ url: result.url, version: result.latest, sha256: result.sha256 })
+        const installed = await window.workbench.installUpdate({ url: result.url, version: result.latest, sha256: result.sha256, nonce: result.nonce })
+        if (installed?.canceled) {
+          setUpdatingStatus(hostStatusText)
+          return
+        }
         if (!installed?.ok) {
           setUpdatingStatus(hostStatusText)
           await showAlert(installed?.error ?? '下载更新失败', '检查更新')
@@ -955,6 +1513,14 @@ ${result.notes}` : ''
   })
 }
 
+try {
+  if (localStorage.getItem('workbench.aiIntro.v1') !== 'done') aiIntro.hidden = false
+} catch {}
+aiIntroClose?.addEventListener('click', () => {
+  aiIntro.hidden = true
+  try { localStorage.setItem('workbench.aiIntro.v1', 'done') } catch {}
+})
+
 const searchInput = document.getElementById('rail-search-input')
 const searchClear = document.getElementById('rail-search-clear')
 const searchCount = document.getElementById('rail-search-count')
@@ -965,6 +1531,9 @@ let searchComposing = false
 const SEARCH_ITEM_SELECTOR = [
   '#tasks .task-row',
   '#login-profiles .login-row',
+  '#workspaces .workspace-row',
+  '#tabgroups .tabgroup',
+  '#bookmarks .bookmark-row',
   '#agent-access .agent-access-actions',
   '#agent-audit .agent-audit-row',
   '#workflows .workflow-row',
@@ -986,6 +1555,11 @@ function setText(element, value) {
 }
 
 function applySearch() {
+  const bookmarkQuery = searchQuery.trim() !== ''
+  if (bookmarkQuery !== bookmarkSearchMode) {
+    bookmarkSearchMode = bookmarkQuery
+    renderBookmarks()
+  }
   const query = searchQuery.trim().toLocaleLowerCase()
   const searching = query !== ''
   mainEl.classList.toggle('searching', searching)
@@ -1100,10 +1674,13 @@ for (const section of document.querySelectorAll('section[data-section]')) {
     section.classList.toggle('collapsed')
     sectionState[id] = !section.classList.contains('collapsed')
     try { localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(sectionState)) } catch {}
+    updateScrollHint()
+    requestAnimationFrame(updateScrollHint)
   })
 }
 
 function renderHumans() {
+  if (humanCancelAll) humanCancelAll.hidden = humans.size === 0
   if (humans.size === 0) {
     humanSection.hidden = true
     humansEl.innerHTML = ''
@@ -1120,12 +1697,13 @@ function renderHumans() {
     <div class="human-actions">
       <button data-action="takeover" data-task="${escapeHtml(request.taskKey ?? '')}">接管页面</button>
       <button class="primary" data-action="done" data-id="${escapeHtml(request.id)}">我已完成，继续</button>
+      <button data-action="cancel" data-id="${escapeHtml(request.id)}">忽略</button>
     </div>
   </div>`
   }).join('')
 }
 
-humansEl.addEventListener('click', (event) => {
+humansEl.addEventListener('click', async (event) => {
   const button = event.target.closest('button[data-action]')
   if (!button) return
   if (button.dataset.action === 'takeover') {
@@ -1136,7 +1714,38 @@ humansEl.addEventListener('click', (event) => {
     window.workbench.humanDone(button.dataset.id)
     humans.delete(button.dataset.id)
     renderHumans()
+    return
   }
+  if (button.dataset.action === 'cancel') {
+    button.disabled = true
+    const result = await window.workbench.humanCancel(button.dataset.id)
+    button.disabled = false
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '忽略失败', '人工介入')
+      humanSection.hidden = humans.size === 0
+      renderHumans()
+      return
+    }
+    humans.delete(button.dataset.id)
+    renderHumans()
+    flashStatus('已忽略该人工请求')
+  }
+})
+
+humanCancelAll?.addEventListener('click', async () => {
+  const requests = [...humans.values()]
+  if (requests.length === 0) return
+  if (!(await showConfirm(`忽略全部 ${requests.length} 个待处理人工请求？智能体会收到取消，而不是继续。`, { title: '全部忽略', okText: '全部忽略', danger: true }))) return
+  let canceled = 0
+  for (const request of requests) {
+    const result = await window.workbench.humanCancel(request.id)
+    if (result?.ok) {
+      humans.delete(request.id)
+      canceled += 1
+    }
+  }
+  renderHumans()
+  flashStatus(`已忽略 ${canceled} 个请求`)
 })
 
 function attachResultActions() {
@@ -1207,6 +1816,23 @@ function renderResult() {
   attachResultActions()
 }
 
+function renderCitationReport(report) {
+  if (!citationReportEl) return
+  if (!report?.headline) {
+    citationReportEl.hidden = true
+    citationReportEl.innerHTML = ''
+    return
+  }
+  const level = report.level === 'warning' ? 'warning' : report.level === 'notice' ? 'notice' : ''
+  citationReportEl.className = `citation-report${level ? ` ${level}` : ''}`
+  citationReportEl.innerHTML = `<div class="citation-headline">出处检查：${escapeHtml(report.headline)}</div>${report.detail ? `<div class="citation-detail">未标注示例：${escapeHtml(report.detail)}</div>` : ''}<div class="citation-actions"><button id="citation-open">查看完整报告</button></div>`
+  citationReportEl.hidden = false
+  document.getElementById('citation-open')?.addEventListener('click', async () => {
+    const result = await window.workbench.verifyCitations()
+    if (!result?.ok) await showAlert(result?.error ?? '出处校验失败', '出处校验')
+  })
+}
+
 function renderTrail() {
   trailCount.textContent = String(trailEntries.length)
   const clearTrail = document.getElementById('clear-trail')
@@ -1220,13 +1846,14 @@ function renderTrail() {
   trailEl.innerHTML = trailEntries.map((item, index) => {
     const entry = item.entry ?? {}
     const action = entry.action ?? '动作'
+    const step = Number(entry.step) || index + 1
     const ok = entry.ok === false ? '（失败）' : ''
     const params = entry.params && typeof entry.params === 'object'
       ? Object.entries(entry.params).slice(0, 2).map(([key, value]) => `${key}=${String(value)}`).join(' ')
       : ''
     const thumbnail = typeof entry.thumbnail === 'string' && entry.thumbnail.startsWith('data:image/') ? entry.thumbnail : ''
     return `<div class="trail-item${thumbnail ? ' has-shot' : ''}">
-      <div class="trail-text"><b>${escapeHtml(action)}</b>${escapeHtml(ok)} ${escapeHtml(params)}<span class="time">${escapeHtml(timeOf(entry.at))}</span></div>
+      <div class="trail-text"><b>#${step} ${escapeHtml(action)}</b>${escapeHtml(ok)} ${escapeHtml(params)}<span class="time">${escapeHtml(timeOf(entry.at))}</span></div>
       ${thumbnail ? `<img class="trail-shot" data-shot-index="${index}" src="${escapeHtml(thumbnail)}" alt="步骤截图">` : ''}
     </div>`
   }).join('')
@@ -1262,25 +1889,43 @@ function artifactSize(bytes) {
 function renderArtifacts() {
   if (!artifactsEl) return
   setText(artifactCount, String(artifactItems.length))
+  if (artifactClear) artifactClear.hidden = !artifactItems.some(item => item.kind === '产物')
   if (artifactItems.length === 0) {
-    artifactsEl.innerHTML = '<div class="empty">暂无产物</div>'
+    artifactsEl.innerHTML = '<div class="empty">暂无产物<button class="empty-action" data-empty-action="artifacts-dir">打开产物目录</button></div>'
     return
   }
   artifactsEl.innerHTML = artifactItems.slice(0, 60).map((item, index) => {
     const thumbnail = typeof item.thumbnail === 'string' && item.thumbnail.startsWith('data:image/') ? item.thumbnail : ''
     const ext = String(item.ext || 'file').toUpperCase().slice(0, 4)
+    const removable = item.kind === '产物'
     return `<div class="artifact-row" data-artifact-index="${index}">
       ${thumbnail ? `<img class="artifact-thumb" src="${escapeHtml(thumbnail)}" alt="">` : `<span class="artifact-icon">${escapeHtml(ext)}</span>`}
       <div class="artifact-main">
         <div class="artifact-name">${escapeHtml(item.name || '')}</div>
         <div class="artifact-meta">${escapeHtml([item.kind, artifactSize(item.bytes), timeOf(item.at)].filter(Boolean).join(' · '))}</div>
       </div>
+      ${removable ? `<button class="artifact-remove" data-artifact-remove="${index}" title="删除产物">×</button>` : ''}
     </div>`
   }).join('')
   for (const row of artifactsEl.querySelectorAll('[data-artifact-index]')) {
     row.addEventListener('click', () => {
       const item = artifactItems[Number(row.dataset.artifactIndex)]
       if (item?.path) void window.workbench.openArtifact(item.path)
+    })
+  }
+  for (const button of artifactsEl.querySelectorAll('[data-artifact-remove]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const item = artifactItems[Number(button.dataset.artifactRemove)]
+      if (!item) return
+      if (!(await showConfirm(`删除产物「${item.name}」？不可恢复。`, { title: '删除产物', okText: '删除', danger: true }))) return
+      const result = await window.workbench.removeArtifact(item.path)
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '删除产物失败', '删除产物')
+        return
+      }
+      await refreshArtifacts()
+      flashStatus('已删除产物')
     })
   }
 }
@@ -1300,6 +1945,24 @@ function scheduleArtifactRefresh() {
 }
 
 refreshArtifactsBtn?.addEventListener('click', () => { void refreshArtifacts() })
+artifactsEl?.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-empty-action="artifacts-dir"]')
+  if (!button) return
+  button.disabled = true
+  const result = await window.workbench.openArtifactsDir()
+  button.disabled = false
+  if (!result?.ok) await showAlert(result?.error ?? '打开产物目录失败', '产物')
+})
+artifactClear?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空全部下载产物？不会删除步骤截图，且不可恢复。', { title: '清空下载产物', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearArtifacts()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空下载产物失败', '清空下载产物')
+    return
+  }
+  await refreshArtifacts()
+  flashStatus(`已清空 ${result.removed} 个下载产物`)
+})
 
 let replayGroups = []
 let replayIndex = 0
@@ -1312,7 +1975,7 @@ function replayCurrentGroup() {
 function stopReplayPlayback() {
   if (replayTimer) clearInterval(replayTimer)
   replayTimer = null
-  if (replayPlayBtn) replayPlayBtn.textContent = '播放'
+  if (replayPlayBtn) replayPlayBtn.textContent = reducedMotion?.matches ? '已减少动态' : '播放'
 }
 
 function renderReplay() {
@@ -1366,6 +2029,13 @@ async function openReplay() {
   renderReplay()
   replayModal.hidden = false
   replayTaskSelect.focus()
+  if (replayPlayBtn) {
+    const reduced = reducedMotion?.matches === true
+    replayPlayBtn.disabled = reduced
+    replayPlayBtn.title = reduced ? '系统已开启减少动态效果，请使用上一步/下一步' : ''
+    if (reduced) replayPlayBtn.textContent = '已减少动态'
+    else replayPlayBtn.textContent = '播放'
+  }
 }
 
 document.getElementById('replay-trail')?.addEventListener('click', () => { void openReplay() })
@@ -1397,6 +2067,7 @@ replayNextBtn?.addEventListener('click', () => {
   }
 })
 replayPlayBtn?.addEventListener('click', () => {
+  if (reducedMotion?.matches) return
   if (replayTimer) {
     stopReplayPlayback()
     return
@@ -1420,6 +2091,15 @@ replayShot?.addEventListener('click', () => {
   const step = group?.steps?.[replayIndex]
   if (step?.screenshot) void window.workbench.openArtifact(step.screenshot)
 })
+reducedMotion?.addEventListener?.('change', (event) => {
+  if (!event.matches) return
+  stopReplayPlayback()
+  if (replayPlayBtn) {
+    replayPlayBtn.disabled = true
+    replayPlayBtn.title = '系统已开启减少动态效果，请使用上一步/下一步'
+    replayPlayBtn.textContent = '已减少动态'
+  }
+})
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && replayModal && !replayModal.hidden) {
     stopReplayPlayback()
@@ -1430,9 +2110,18 @@ document.addEventListener('keydown', (event) => {
 window.workbench.onTasks((tasks) => {
   renderTasks(tasks)
 })
+window.workbench.onDshSessions((state) => {
+  const id = String(state?.currentId || '')
+  if (id === modelSessionId) return
+  modelSessionId = id
+  void refreshModelOptions(1)
+})
 window.workbench.onResult((result) => {
   latestResult = result
   renderResult()
+})
+window.workbench.onCitationReport((report) => {
+  renderCitationReport(report)
 })
 window.workbench.onHuman((request) => {
   if (!request?.id) return
@@ -1445,9 +2134,17 @@ window.workbench.onHumanResolved(({ id }) => {
   humans.delete(id)
   renderHumans()
 })
-document.getElementById('clear-trail')?.addEventListener('click', () => {
+document.getElementById('clear-trail')?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空操作轨迹及其截图文件？重启后不会恢复。', { title: '清空操作轨迹', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearTrail()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空操作轨迹失败', '清空操作轨迹')
+    return
+  }
   trailEntries = []
   renderTrail()
+  void refreshArtifacts()
+  flashStatus(`已清空 ${result.entries} 条轨迹、${result.files} 个截图`)
 })
 window.workbench.onTrail((item) => {
   trailEntries.unshift(item)
@@ -1475,8 +2172,588 @@ renderTasks([])
 renderResult()
 renderHumans()
 renderTrail()
+void refreshModelOptions(8)
 updateScrollHint()
+function bookmarkHost(url) {
+  try { return new URL(String(url ?? '')).hostname } catch { return '' }
+}
+
+function renderBookmarks() {
+  if (!bookmarksEl) return
+  const query = String(typeof searchQuery === 'string' ? searchQuery : '').trim()
+  const visibleItems = query ? bookmarkItems : bookmarkItems.slice(0, bookmarkLimit)
+  bookmarkCount.textContent = String(bookmarkItems.length)
+  if (bookmarkClear) bookmarkClear.hidden = bookmarkItems.length === 0
+  if (bookmarkItems.length === 0) {
+    bookmarksEl.innerHTML = '<div class="empty">暂无书签，可点击“导入书签”从 Chrome / Edge / Firefox 读取。</div>'
+    if (bookmarkMoreBtn) bookmarkMoreBtn.hidden = true
+    return
+  }
+  bookmarksEl.innerHTML = visibleItems.map((item) => {
+    const folder = String(item.folder || '').trim()
+    const host = bookmarkHost(item.url)
+    const meta = [folder, host].filter(Boolean).join(' · ')
+    return `<div class="login-row bookmark-row">
+      <button class="bookmark-main" data-bookmark-open="${escapeHtml(item.id)}" title="${escapeHtml(item.url)}">
+        <span class="bookmark-title">${escapeHtml(item.title || item.url)}</span>
+        <span class="bookmark-meta">${escapeHtml(meta)}</span>
+      </button>
+      <div class="login-actions"><button data-bookmark-remove="${escapeHtml(item.id)}" title="移除书签">×</button></div>
+    </div>`
+  }).join('')
+  if (bookmarkMoreBtn) {
+    const remaining = Math.max(0, bookmarkItems.length - visibleItems.length)
+    bookmarkMoreBtn.hidden = Boolean(query) || remaining === 0
+    bookmarkMoreBtn.textContent = `显示更多（剩余 ${remaining}）`
+  }
+  for (const button of bookmarksEl.querySelectorAll('[data-bookmark-open]')) {
+    button.addEventListener('click', async () => {
+      const result = await window.workbench.openBookmark(button.dataset.bookmarkOpen)
+      if (!result?.ok) await showAlert(result?.error ?? '打开书签失败', '书签')
+    })
+  }
+  for (const button of bookmarksEl.querySelectorAll('[data-bookmark-remove]')) {
+    button.addEventListener('click', async () => {
+      if (!(await showConfirm('移除这个书签？', { title: '移除书签', okText: '移除' }))) return
+      const result = await window.workbench.removeBookmark(button.dataset.bookmarkRemove)
+      if (!result?.ok) await showAlert(result?.error ?? '移除书签失败', '书签')
+      await loadBookmarks()
+    })
+  }
+}
+
+bookmarkClear?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空全部书签？此操作不可恢复，导入按钮仍可继续使用。', { title: '清空书签', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearBookmarks()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空书签失败', '清空书签')
+    return
+  }
+  await loadBookmarks()
+  flashStatus(`已清空 ${result.removed} 个书签`)
+})
+
+async function loadBookmarks(attempt = 0) {
+  try {
+    const result = await window.workbench.listBookmarks()
+    if (!result?.ok) throw new Error(result?.error || '读取书签失败')
+    bookmarkItems = Array.isArray(result.bookmarks) ? result.bookmarks : []
+    renderBookmarks()
+  } catch {
+    if (attempt < 6) setTimeout(() => { void loadBookmarks(attempt + 1) }, 300)
+  }
+}
+
+bookmarkImportBtn?.addEventListener('click', async () => {
+  bookmarkImportBtn.disabled = true
+  try {
+    const result = await window.workbench.importBookmarks()
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '导入书签失败', '导入书签')
+      return
+    }
+    bookmarkLimit = 80
+    await loadBookmarks()
+    await showAlert(`已导入 ${result.imported} 个书签，跳过 ${result.skipped} 个。`, '导入书签')
+  } catch {
+    await showAlert('导入书签失败', '导入书签')
+  } finally {
+    bookmarkImportBtn.disabled = false
+  }
+})
+
+historyImportBtn?.addEventListener('click', async () => {
+  historyImportBtn.disabled = true
+  try {
+    const result = await window.workbench.importHistory()
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '导入历史失败', '导入历史')
+      return
+    }
+    await showAlert(`已导入 ${result.imported} 条浏览历史。`, '导入历史')
+  } catch {
+    await showAlert('导入历史失败', '导入历史')
+  } finally {
+    historyImportBtn.disabled = false
+  }
+})
+
+function renderWorkspaces() {
+  if (!workspacesEl) return
+  const items = Array.isArray(workspaceState.items) ? workspaceState.items : []
+  const activeWorkspace = items.find(item => item.id === workspaceState.activeId)
+  const isDefaultWorkspace = workspaceState.activeId === 'default'
+  if (workspaceCount) workspaceCount.textContent = activeWorkspace?.name || '默认'
+  if (workspaceRenameBtn) {
+    workspaceRenameBtn.disabled = isDefaultWorkspace
+    workspaceRenameBtn.title = isDefaultWorkspace ? '默认工作区不能重命名' : '重命名当前工作区'
+  }
+  if (workspaceRemoveBtn) {
+    workspaceRemoveBtn.disabled = isDefaultWorkspace
+    workspaceRemoveBtn.title = isDefaultWorkspace ? '默认工作区不能删除' : '删除当前工作区，标签会移入默认工作区'
+  }
+  const emptyCount = items.filter(item => item.id !== 'default' && (Number(item.count) || 0) === 0).length
+  if (workspaceClearEmptyBtn) {
+    workspaceClearEmptyBtn.hidden = emptyCount === 0
+    workspaceClearEmptyBtn.textContent = `清理空工作区（${emptyCount}）`
+  }
+  workspacesEl.innerHTML = items.map(item => `
+    <div class="workspace-row${item.id === workspaceState.activeId ? ' active' : ''}">
+      <button class="workspace-main" data-workspace-switch="${escapeHtml(item.id)}" title="切换到该工作区">
+        <span class="workspace-name">${escapeHtml(item.name)}</span>
+        <span class="workspace-tabs">${Number(item.count) || 0} 个标签</span>
+      </button>
+      ${item.id === 'default' ? '' : `<button class="workspace-remove" data-workspace-remove="${escapeHtml(item.id)}" title="删除工作区，标签会移入默认工作区" aria-label="删除工作区">×</button>`}
+    </div>`).join('')
+  if (workspaceAssign) {
+    workspaceAssign.innerHTML = '<option value="">把当前标签移入…</option>' + items
+      .filter(item => item.id !== workspaceState.activeId)
+      .map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('')
+    workspaceAssign.value = ''
+  }
+  for (const button of workspacesEl.querySelectorAll('[data-workspace-switch]')) {
+    button.addEventListener('click', async () => {
+      const result = await window.workbench.switchWorkspace(button.dataset.workspaceSwitch)
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '切换工作区失败', '工作区')
+        return
+      }
+      workspaceState = { activeId: result.activeId, items: result.items ?? [] }
+      renderWorkspaces()
+    })
+  }
+  for (const button of workspacesEl.querySelectorAll('[data-workspace-remove]')) {
+    button.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const id = button.dataset.workspaceRemove
+      const item = (workspaceState.items ?? []).find(entry => entry.id === id)
+      if (!item) return
+      if (!(await showConfirm(`删除工作区「${item.name}」？其中的标签会移到默认工作区。`, { title: '删除工作区', okText: '删除', danger: true }))) return
+      button.disabled = true
+      const result = await window.workbench.removeWorkspace(id)
+      if (!result?.ok) {
+        button.disabled = false
+        await showAlert(result?.error ?? '删除工作区失败', '删除工作区')
+        return
+      }
+      workspaceState = { activeId: result.activeId, items: result.items ?? [] }
+      renderWorkspaces()
+    })
+  }
+}
+
+async function clearEmptyWorkspaces() {
+  const items = Array.isArray(workspaceState.items) ? workspaceState.items : []
+  const empty = items.filter(item => item.id !== 'default' && (Number(item.count) || 0) === 0)
+  if (empty.length === 0) return
+  const names = empty.slice(0, 8).map(item => item.name).join('、') + (empty.length > 8 ? '…' : '')
+  if (!(await showConfirm(`删除 ${empty.length} 个空工作区？\n${names}`, { title: '清理空工作区', okText: '清理', danger: true }))) return
+  if (workspaceClearEmptyBtn) workspaceClearEmptyBtn.disabled = true
+  const result = await window.workbench.clearEmptyWorkspaces()
+  if (workspaceClearEmptyBtn) workspaceClearEmptyBtn.disabled = false
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清理空工作区失败', '清理空工作区')
+    return
+  }
+  workspaceState = { activeId: result.activeId, items: result.items ?? [] }
+  renderWorkspaces()
+  if (result.failed > 0) {
+    await showAlert(`已清理 ${result.removed} 个空工作区，${result.failed} 个失败。`, '清理空工作区')
+    return
+  }
+  flashStatus(`已清理 ${result.removed} 个空工作区`)
+}
+
+workspaceClearEmptyBtn?.addEventListener('click', () => { void clearEmptyWorkspaces() })
+
+async function loadWorkspaces(attempt = 0) {
+  try {
+    const result = await window.workbench.workspaces()
+    if (!result?.ok) throw new Error(result?.error || '读取工作区失败')
+    workspaceState = { activeId: result.activeId || 'default', items: result.items ?? [] }
+    renderWorkspaces()
+  } catch {
+    if (attempt < 6) setTimeout(() => { void loadWorkspaces(attempt + 1) }, 300)
+  }
+}
+
+function closeWorkspaceModal() {
+  if (!workspaceModal) return
+  workspaceModal.hidden = true
+  workspaceEditingId = ''
+  if (workspaceNameInput) workspaceNameInput.value = ''
+}
+
+function openWorkspaceModal(mode = 'create', item = undefined) {
+  if (!workspaceModal) return
+  workspaceEditingId = mode === 'rename' ? String(item?.id ?? '') : ''
+  if (workspaceModalTitle) workspaceModalTitle.textContent = mode === 'rename' ? '重命名工作区' : '新建工作区'
+  if (workspaceCreateBtn) workspaceCreateBtn.textContent = mode === 'rename' ? '保存' : '创建'
+  if (workspaceNameInput) workspaceNameInput.value = mode === 'rename' ? String(item?.name ?? '') : ''
+  workspaceModal.hidden = false
+  workspaceNameInput?.focus()
+  workspaceNameInput?.select?.()
+}
+
+workspaceAddBtn?.addEventListener('click', () => openWorkspaceModal('create'))
+workspaceRenameBtn?.addEventListener('click', () => {
+  const active = (workspaceState.items ?? []).find(item => item.id === workspaceState.activeId)
+  if (active) openWorkspaceModal('rename', active)
+})
+workspaceRemoveBtn?.addEventListener('click', async () => {
+  if (workspaceState.activeId === 'default') {
+    await showAlert('默认工作区不能删除', '删除工作区')
+    return
+  }
+  const active = (workspaceState.items ?? []).find(item => item.id === workspaceState.activeId)
+  if (!active) return
+  if (!(await showConfirm(`删除工作区「${active.name}」？其中的标签会移到默认工作区。`, { title: '删除工作区', okText: '删除', danger: true }))) return
+  workspaceRemoveBtn.disabled = true
+  try {
+    const result = await window.workbench.removeWorkspace(active.id)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '删除工作区失败', '删除工作区')
+      return
+    }
+    workspaceState = { activeId: result.activeId, items: result.items ?? [] }
+  } finally {
+    renderWorkspaces()
+  }
+})
+
+workspaceCancelBtn?.addEventListener('click', closeWorkspaceModal)
+workspaceModal?.addEventListener('click', (event) => {
+  if (event.target === workspaceModal) closeWorkspaceModal()
+})
+workspaceNameInput?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    workspaceCreateBtn?.click()
+  }
+})
+workspaceCreateBtn?.addEventListener('click', async () => {
+  const name = String(workspaceNameInput?.value ?? '').trim()
+  if (!name) {
+    await showAlert('工作区名称不能为空', '新建工作区')
+    return
+  }
+  workspaceCreateBtn.disabled = true
+  try {
+    const result = workspaceEditingId
+      ? await window.workbench.renameWorkspace(workspaceEditingId, name)
+      : await window.workbench.createWorkspace(name)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? (workspaceEditingId ? '重命名工作区失败' : '新建工作区失败'), '工作区')
+      return
+    }
+    workspaceState = { activeId: result.activeId, items: result.items ?? [] }
+    renderWorkspaces()
+    closeWorkspaceModal()
+  } finally {
+    workspaceCreateBtn.disabled = false
+  }
+})
+
+workspaceAssign?.addEventListener('change', async () => {
+  const id = workspaceAssign.value
+  if (!id) return
+  workspaceAssign.disabled = true
+  try {
+    const result = await window.workbench.assignWorkspace(id)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '移动标签失败', '工作区')
+      return
+    }
+    workspaceState = { activeId: result.activeId, items: result.items ?? [] }
+    renderWorkspaces()
+  } finally {
+    workspaceAssign.disabled = false
+  }
+})
+
+window.workbench.onWorkspaces?.((state) => {
+  workspaceState = { activeId: state?.activeId || 'default', items: state?.items ?? [] }
+  renderWorkspaces()
+})
+
+function tabGroupTabLabel(tab) {
+  if (tab?.url) return tabLabel(tab)
+  return String(tab?.label || '页面')
+}
+
+function renderTabGroups() {
+  if (!tabgroupsEl) return
+  const groups = Array.isArray(tabGroupState.groups) ? tabGroupState.groups : []
+  setText(tabgroupCount, String(groups.length))
+  const emptyCount = groups.filter(group => (Array.isArray(group.tabs) ? group.tabs.length : 0) === 0).length
+  if (tabgroupClearEmptyBtn) {
+    tabgroupClearEmptyBtn.hidden = emptyCount === 0
+    tabgroupClearEmptyBtn.textContent = `清理空分组（${emptyCount}）`
+  }
+  if (groups.length === 0) {
+    tabgroupsEl.innerHTML = '<div class="empty">暂无分组</div>'
+    return
+  }
+  tabgroupsEl.innerHTML = groups.map(group => {
+    const collapsed = collapsedTabGroups.has(group.id)
+    const tabs = Array.isArray(group.tabs) ? group.tabs : []
+    const tabsHtml = tabs.length > 0
+      ? tabs.map(tab => `<button class="task-tab${tab.active ? ' active' : ''}" data-tabgroup-tab="${escapeHtml(tab.key)}" title="${escapeHtml(tab.url || tab.label || '')}">${escapeHtml(tabGroupTabLabel(tab))}</button>`).join('')
+      : '<span class="tabgroup-empty">暂无标签，可在标签右键菜单移入</span>'
+    return `<div class="tabgroup${collapsed ? ' collapsed' : ''}" data-tabgroup-row="${escapeHtml(group.id)}">
+      <button class="tabgroup-row" data-tabgroup-toggle="${escapeHtml(group.id)}" title="${escapeHtml(group.name)}">
+        <i class="chevron"></i>
+        <span class="tabgroup-color" style="background:${escapeHtml(group.color)}"></span>
+        <span class="tabgroup-name">${escapeHtml(group.name)}</span>
+        <span class="tabgroup-count">${tabs.length}</span>
+      </button>
+      <div class="tabgroup-body">
+        <div class="tabgroup-tabs">${tabsHtml}</div>
+        <div class="tabgroup-actions">
+          <button data-tabgroup-assign="${escapeHtml(group.id)}" title="把当前标签移入该分组">移入当前标签</button>
+          <button data-tabgroup-rename="${escapeHtml(group.id)}" title="重命名分组">重命名</button>
+          <button data-tabgroup-remove="${escapeHtml(group.id)}" title="删除分组，组内标签回到未分组">删除</button>
+        </div>
+      </div>
+    </div>`
+  }).join('')
+  for (const button of tabgroupsEl.querySelectorAll('[data-tabgroup-toggle]')) {
+    button.addEventListener('click', () => {
+      const id = button.dataset.tabgroupToggle
+      if (collapsedTabGroups.has(id)) collapsedTabGroups.delete(id)
+      else collapsedTabGroups.add(id)
+      renderTabGroups()
+    })
+  }
+  for (const button of tabgroupsEl.querySelectorAll('[data-tabgroup-tab]')) {
+    button.addEventListener('click', () => window.workbench.switchTask(button.dataset.tabgroupTab))
+  }
+  for (const button of tabgroupsEl.querySelectorAll('[data-tabgroup-assign]')) {
+    button.addEventListener('click', async () => {
+      button.disabled = true
+      try {
+        const result = await window.workbench.assignTabGroup(button.dataset.tabgroupAssign)
+        if (!result?.ok) {
+          await showAlert(result?.error ?? '移入分组失败', '标签分组')
+          return
+        }
+        applyTabGroupsState(result)
+      } finally {
+        button.disabled = false
+      }
+    })
+  }
+  for (const button of tabgroupsEl.querySelectorAll('[data-tabgroup-rename]')) {
+    button.addEventListener('click', () => {
+      const group = (tabGroupState.groups ?? []).find(item => item.id === button.dataset.tabgroupRename)
+      if (group) openTabGroupModal(group)
+    })
+  }
+  for (const button of tabgroupsEl.querySelectorAll('[data-tabgroup-remove]')) {
+    button.addEventListener('click', async () => {
+      const group = (tabGroupState.groups ?? []).find(item => item.id === button.dataset.tabgroupRemove)
+      if (!group) return
+      if (!(await showConfirm(`删除分组「${group.name}」？组内标签会回到未分组。`, { title: '删除分组', okText: '删除', danger: true }))) return
+      button.disabled = true
+      try {
+        const result = await window.workbench.removeTabGroup(group.id)
+        if (!result?.ok) {
+          await showAlert(result?.error ?? '删除分组失败', '标签分组')
+          return
+        }
+        collapsedTabGroups.delete(group.id)
+        applyTabGroupsState(result)
+      } finally {
+        button.disabled = false
+      }
+    })
+  }
+}
+
+function applyTabGroupsState(next) {
+  if (!next || typeof next !== 'object') return
+  const nextState = {
+    workspaceId: String(next.workspaceId || 'default'),
+    groups: Array.isArray(next.groups) ? next.groups : [],
+  }
+  const key = JSON.stringify([nextState.workspaceId, nextState.groups])
+  if (key === tabGroupRenderKey) return
+  tabGroupRenderKey = key
+  tabGroupState = nextState
+  renderTabGroups()
+}
+
+async function loadTabGroups(attempt = 0) {
+  try {
+    const result = await window.workbench.tabGroups?.()
+    if (!result?.ok) throw new Error(result?.error || '读取分组失败')
+    applyTabGroupsState(result)
+  } catch {
+    if (attempt < 6) setTimeout(() => { void loadTabGroups(attempt + 1) }, 300)
+  }
+}
+
+function renderTabGroupColors() {
+  if (!tabgroupColorsEl) return
+  tabgroupColorsEl.innerHTML = TAB_GROUP_COLORS.map(color =>
+    `<button class="tabgroup-swatch${color === tabGroupSelectedColor ? ' selected' : ''}" data-tabgroup-color="${escapeHtml(color)}" style="background:${escapeHtml(color)}" title="${escapeHtml(color)}" aria-label="颜色 ${escapeHtml(color)}"></button>`
+  ).join('')
+  for (const button of tabgroupColorsEl.querySelectorAll('[data-tabgroup-color]')) {
+    button.addEventListener('click', () => {
+      tabGroupSelectedColor = button.dataset.tabgroupColor
+      renderTabGroupColors()
+    })
+  }
+}
+
+function openTabGroupModal(group = undefined) {
+  if (!tabgroupModal) return
+  tabGroupEditingId = group ? String(group.id) : ''
+  tabGroupSelectedColor = TAB_GROUP_COLORS.includes(group?.color)
+    ? group.color
+    : TAB_GROUP_COLORS[(tabGroupState.groups?.length ?? 0) % TAB_GROUP_COLORS.length]
+  if (tabgroupModalTitle) tabgroupModalTitle.textContent = group ? '重命名分组' : '新建分组'
+  if (tabgroupSaveBtn) tabgroupSaveBtn.textContent = group ? '保存' : '创建'
+  if (tabgroupNameInput) tabgroupNameInput.value = group?.name ?? ''
+  renderTabGroupColors()
+  tabgroupModal.hidden = false
+  tabgroupNameInput?.focus()
+  tabgroupNameInput?.select?.()
+}
+
+function closeTabGroupModal() {
+  if (!tabgroupModal) return
+  tabgroupModal.hidden = true
+  tabGroupEditingId = ''
+  if (tabgroupNameInput) tabgroupNameInput.value = ''
+}
+
+tabgroupAddBtn?.addEventListener('click', () => openTabGroupModal())
+tabgroupClearEmptyBtn?.addEventListener('click', async () => {
+  const groups = Array.isArray(tabGroupState.groups) ? tabGroupState.groups : []
+  const empty = groups.filter(group => (Array.isArray(group.tabs) ? group.tabs.length : 0) === 0)
+  if (empty.length === 0) return
+  const names = empty.slice(0, 8).map(group => group.name).join('、') + (empty.length > 8 ? '…' : '')
+  if (!(await showConfirm(`删除 ${empty.length} 个空分组？\n${names}`, { title: '清理空分组', okText: '清理', danger: true }))) return
+  tabgroupClearEmptyBtn.disabled = true
+  let removed = 0
+  let failed = 0
+  let lastState
+  for (const group of empty) {
+    const result = await window.workbench.removeTabGroup(group.id)
+    if (result?.ok) {
+      removed += 1
+      lastState = result
+      collapsedTabGroups.delete(group.id)
+    } else {
+      failed += 1
+    }
+  }
+  tabgroupClearEmptyBtn.disabled = false
+  if (lastState) applyTabGroupsState(lastState)
+  if (failed > 0) {
+    await showAlert(`已清理 ${removed} 个空分组，${failed} 个失败。`, '清理空分组')
+    return
+  }
+  flashStatus(`已清理 ${removed} 个空分组`)
+})
+tabgroupCancelBtn?.addEventListener('click', closeTabGroupModal)
+tabgroupModal?.addEventListener('click', (event) => {
+  if (event.target === tabgroupModal) closeTabGroupModal()
+})
+tabgroupNameInput?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault()
+    tabgroupSaveBtn?.click()
+  }
+})
+tabgroupSaveBtn?.addEventListener('click', async () => {
+  const name = String(tabgroupNameInput?.value ?? '').trim()
+  if (!name) {
+    await showAlert('分组名称不能为空', tabGroupEditingId ? '重命名分组' : '新建分组')
+    return
+  }
+  tabgroupSaveBtn.disabled = true
+  try {
+    const result = tabGroupEditingId
+      ? await window.workbench.renameTabGroup(tabGroupEditingId, name, tabGroupSelectedColor)
+      : await window.workbench.createTabGroup(name, tabGroupSelectedColor)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? (tabGroupEditingId ? '重命名分组失败' : '新建分组失败'), '标签分组')
+      return
+    }
+    applyTabGroupsState(result)
+    closeTabGroupModal()
+  } finally {
+    tabgroupSaveBtn.disabled = false
+  }
+})
+
+window.workbench.onTabGroups?.((state) => {
+  applyTabGroupsState(state)
+})
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && workspaceModal && !workspaceModal.hidden) {
+    event.stopPropagation()
+    closeWorkspaceModal()
+    return
+  }
+  if (event.key === 'Escape' && tabgroupModal && !tabgroupModal.hidden) {
+    event.stopPropagation()
+    closeTabGroupModal()
+  }
+}, true)
+
+function applyUiSettingsLabels() {
+  if (toggleSelectionBtn) toggleSelectionBtn.textContent = `划词问 AI：${uiSettingsState.selectionEntry === false ? '关' : '开'}`
+  if (toggleAiPanelBtn) toggleAiPanelBtn.textContent = `AI 面板：${uiSettingsState.aiPanel === false ? '隐藏' : '显示'}`
+}
+
+async function loadUiSettings(attempt = 0) {
+  try {
+    const result = await window.workbench.uiSettings()
+    if (!result?.ok) throw new Error(result?.error || '读取设置失败')
+    uiSettingsState = { ...uiSettingsState, ...(result.settings ?? {}) }
+    applyUiSettingsLabels()
+  } catch {
+    if (attempt < 6) setTimeout(() => { void loadUiSettings(attempt + 1) }, 300)
+  }
+}
+
+async function toggleUiSetting(key) {
+  const value = uiSettingsState[key] !== false ? false : true
+  try {
+    const result = await window.workbench.setUiSetting(key, value)
+    if (!result?.ok) {
+      await showAlert(result?.error ?? '设置失败', '设置')
+      return
+    }
+    uiSettingsState = { ...uiSettingsState, ...(result.settings ?? {}) }
+    applyUiSettingsLabels()
+  } catch {
+    await showAlert('设置失败', '设置')
+  }
+}
+
+toggleSelectionBtn?.addEventListener('click', () => { void toggleUiSetting('selectionEntry') })
+toggleAiPanelBtn?.addEventListener('click', () => { void toggleUiSetting('aiPanel') })
+window.workbench.onUiSettings?.((settings) => {
+  uiSettingsState = { ...uiSettingsState, ...(settings ?? {}) }
+  applyUiSettingsLabels()
+})
+
+bookmarkMoreBtn?.addEventListener('click', () => {
+  bookmarkLimit += 80
+  renderBookmarks()
+})
+
+void loadWorkspaces()
+void loadTabGroups()
+void loadUiSettings()
+void loadBookmarks()
 void refreshLoginProfiles()
+void refreshPasswords()
 void refreshAgentAccess()
 void refreshWorkflows()
 void refreshSchedules()

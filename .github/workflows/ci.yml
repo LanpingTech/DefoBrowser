@@ -13,7 +13,39 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
       - name: Syntax check
         run: node scripts/check-syntax.mjs
       - name: Unit tests
         run: npm test
+
+  package-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Verify dsh-browser-plus patch
+        run: node scripts/patch-dsh-browser-plus.mjs --verify
+      - name: Syntax check
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build Windows installer
+        run: npm run dist
+      - name: Verify installer package
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $file = "dist/Defo-Setup-$($pkg.version).exe"
+          if (-not (Test-Path $file)) { throw "installer missing: $file" }
+          $item = Get-Item $file
+          $version = $item.VersionInfo.FileVersion
+          if (-not $version.StartsWith($pkg.version)) { throw "installer version mismatch: $version" }
+          Write-Output "$file $($item.Length) bytes $version"

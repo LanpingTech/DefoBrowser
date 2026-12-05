@@ -1,12 +1,16 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { ElectronBrowserProvider } from 'dsh-browser-plus/browser-electron'
+import { hardConfirmAction } from './hard-confirm.js'
 import { POLICY_LABELS } from './agent-policy.js'
 import { SelectorCache } from './selector-cache.js'
 import { answerPageQuestion, evaluateStatement } from './page-query.js'
+import { KeyedSerialQueue } from './serial-queue.js'
+import { restrictFileToCurrentUser } from './secure-file.js'
+import { detectPromptInjection, summarizeInjectionReport } from './untrusted-content.js'
 
 const MAX_BODY = 1024 * 1024
 const TOOL_PREFIX = 'external:'
@@ -14,6 +18,49 @@ const MAX_SPACES = Math.max(1, Number(process.env.DEFO_AGENT_MAX_SPACES) || 8)
 const MAX_TABS_PER_SPACE = Math.max(1, Number(process.env.DEFO_AGENT_MAX_TABS) || 8)
 const SPACE_IDLE_TTL_MS = Math.max(60_000, Number(process.env.DEFO_AGENT_SPACE_TTL_MS) || 2 * 60 * 60 * 1000)
 const MAX_WORKFLOW_STEPS = 50
+
+function scanInjection(value) {
+  let text
+  if (typeof value === 'string') text = value
+  else {
+    try { text = JSON.stringify(value ?? '') } catch { text = String(value ?? '') }
+  }
+  const report = detectPromptInjection(text)
+  return report.detected ? report : undefined
+}
+
+function injectionView(report) {
+  return {
+    detected: true,
+    count: report.count,
+    categories: (report.categories ?? []).map(category => ({
+      id: category.id,
+      label: category.label,
+      count: category.count,
+    })),
+    summary: summarizeInjectionReport(report),
+  }
+}
+
+function attachInjection(value, report, meta) {
+  if (!report) return value
+  const view = injectionView(report)
+  if (meta) {
+    meta.injectionCount = view.count
+    meta.injectionCategories = view.categories.map(category => category.label)
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  return { ...value, injection: view }
+}
+
+function attachPageInjection(value, page, meta) {
+  if (!page?.injection) return value
+  if (meta) {
+    meta.injectionCount = page.injection.count
+    meta.injectionCategories = (page.injection.categories ?? []).map(category => category.label)
+  }
+  return { ...value, injection: page.injection }
+}
 const RECORDABLE_TOOLS = new Set([
   'browser_open',
   'browser_back',
@@ -219,6 +266,22 @@ function downloadFileName(url) {
     if (name !== 'file') return name
   } catch {}
   return `download-${Date.now()}.bin`
+}
+
+function reserveDownloadPath(dir, url) {
+  const preferred = join(dir, downloadFileName(url))
+  const ext = extname(preferred)
+  const base = ext ? preferred.slice(0, -ext.length) : preferred
+  for (let index = 0; index < 100; index += 1) {
+    const candidate = index === 0 ? preferred : `${base}-${index}${ext}`
+    try {
+      closeSync(openSync(candidate, 'wx'))
+      return candidate
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+    }
+  }
+  return join(dir, `download-${Date.now()}-${randomUUID().slice(0, 8)}${ext}`)
 }
 
 function siteOfUrl(url) {
@@ -590,9 +653,12 @@ const ACTION_CATEGORIES = {
   browser_list_tabs: 'read',
   browser_list_tasks: 'read',
   browser_assert: 'read',
+  browser_wait_for: 'read',
   browser_ai_query: 'read',
   browser_ai_assert: 'read',
   browser_memory: 'read',
+  browser_workflow: 'execute',
+  browser_handoff: 'interact',
   browser_open: 'navigate',
   browser_back: 'navigate',
   browser_forward: 'navigate',
@@ -623,22 +689,34 @@ export function actionCategory(tool) {
 
 function batchCategories(args) {
   const steps = Array.isArray(args?.steps) ? args.steps : []
-  const categories = steps.map(step => actionCategory(step?.tool)).filter(Boolean)
+  const categories = steps.flatMap(step => toolCategories(step?.tool, step?.args))
   return [...new Set(categories)]
 }
 
-function toolCategories(tool, args) {
+function usesScript(args) {
+  return Boolean(args) && (args.expression !== undefined || args.script !== undefined)
+}
+
+export function toolCategories(tool, args) {
   if (tool === 'browser_batch') return batchCategories(args)
+  if (tool === 'browser_assert') return usesScript(args) ? ['execute'] : ['read']
+  if (tool === 'browser_wait_for') {
+    const functionWait = String(args?.kind ?? '').toLowerCase() === 'function'
+    return functionWait || usesScript(args) ? ['execute'] : ['read']
+  }
   const category = actionCategory(tool)
   return category ? [category] : []
 }
 
 function needsApproval(tool, args) {
   const categories = toolCategories(tool, args)
-  return categories.includes('download') || categories.includes('upload')
+  return categories.some(category => category === 'execute' || category === 'download' || category === 'upload')
 }
 
 function approvalSummary(tool, args) {
+  if (tool === 'browser_execute') return `执行脚本：${String(args?.script ?? '').replace(/\s+/g, ' ').slice(0, 120)}`
+  if (tool === 'browser_assert' && typeof args?.expression === 'string') return `执行断言脚本：${args.expression.replace(/\s+/g, ' ').slice(0, 120)}`
+  if (tool === 'browser_wait_for' && typeof args?.expression === 'string') return `执行等待脚本：${args.expression.replace(/\s+/g, ' ').slice(0, 120)}`
   if (tool === 'browser_upload_file') return `上传文件：${basename(String(args?.filePath ?? 'file'))}`
   if (tool === 'browser_download') {
     try { return `下载文件：${new URL(String(args?.url ?? '')).hostname}` } catch { return '下载文件' }
@@ -647,7 +725,7 @@ function approvalSummary(tool, args) {
     const labels = toolCategories(tool, args).map(category => POLICY_LABELS[category] ?? category)
     return `批量操作：${labels.join('；') || '网页操作'}`
   }
-  const category = actionCategory(tool)
+  const category = toolCategories(tool, args)[0] ?? actionCategory(tool)
   return category ? `${POLICY_LABELS[category] ?? '网页操作'}：${tool}` : String(tool)
 }
 
@@ -662,6 +740,66 @@ async function approvalSite(state, tool, args) {
   } catch {
     return ''
   }
+}
+
+export async function authorizeToolCall(state, tool, input, meta) {
+  const categories = toolCategories(tool, input)
+  if (categories.length === 0) return { site: '', categories, decision: 'allow' }
+  const site = await approvalSite(state, tool, input)
+  const label = tool === 'browser_click_ref'
+    ? String(state.lastSnapshot?.elements?.find(item => Number(item.ref) === Number(input?.ref))?.label ?? '')
+    : ''
+  const hard = hardConfirmAction(tool, input, categories, label)
+  let decision = 'allow'
+  if (typeof state.onAuthorize === 'function') {
+    for (const category of categories) {
+      const next = await state.onAuthorize({
+        site,
+        category,
+        tool,
+        space: state.label,
+        summary: approvalSummary(tool, input),
+      })
+      if (next === 'block') {
+        if (meta) {
+          meta.site = site
+          meta.category = categories.join(',')
+          meta.policy = 'block'
+        }
+        throw new Error(`站点策略禁止：${POLICY_LABELS[category] ?? category}`)
+      }
+      if (next === 'ask') decision = 'ask'
+    }
+  } else if (needsApproval(tool, input)) {
+    decision = 'ask'
+  }
+  if (hard.required) decision = 'ask'
+  if (decision === 'ask') {
+    if (typeof state.onApproval !== 'function') throw new Error('需要人工确认，但审批通道不可用')
+    const allowed = await state.onApproval({
+      site,
+      tool,
+      space: state.label,
+      summary: hard.required ? `${hard.reason}：${approvalSummary(tool, input)}` : approvalSummary(tool, input),
+      category: categories[0],
+      categories,
+      hardConfirm: hard.required,
+      ...(hard.reason ? { reason: hard.reason } : {}),
+    })
+    if (allowed !== true) {
+      if (meta) meta.policy = 'ask-denied'
+      throw new Error('用户拒绝了该操作')
+    }
+    if (meta) meta.policy = 'ask-allowed'
+  } else if (meta) {
+    meta.policy = decision
+  }
+  if (meta) {
+    meta.site = site
+    meta.category = categories.join(',')
+    if (hard.required) meta.hardConfirm = true
+  }
+  return { site, categories, decision }
 }
 
 const ROLE_CANDIDATES = {
@@ -950,11 +1088,11 @@ async function pageQueryData(state) {
     }
   } catch {}
   const content = await state.provider.content(state.session, { format: 'txt', maxChars: 8000 })
-  return {
-    title,
-    url,
-    text: String(content?.content ?? ''),
-  }
+  const text = String(content?.content ?? '')
+  const page = { title, url, text }
+  const report = detectPromptInjection(`${title}\n${text}`)
+  if (report.detected) page.injection = injectionView(report)
+  return page
 }
 
 async function resolveFieldLocator(state, field) {
@@ -1013,52 +1151,10 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
 
   const meta = options.meta
   const categories = toolCategories(tool, input)
-  if (options.skipApproval !== true && categories.length > 0) {
-    const site = await approvalSite(state, tool, input)
-    let decision = 'allow'
-    if (typeof state.onAuthorize === 'function') {
-      for (const category of categories) {
-        const next = await state.onAuthorize({
-          site,
-          category,
-          tool,
-          space: state.label,
-          summary: approvalSummary(tool, input),
-        })
-        if (next === 'block') {
-          if (meta) {
-            meta.site = site
-            meta.category = categories.join(',')
-            meta.policy = 'block'
-          }
-          throw new Error(`站点策略禁止：${POLICY_LABELS[category] ?? category}`)
-        }
-        if (next === 'ask') decision = 'ask'
-      }
-    } else if (needsApproval(tool, input)) {
-      decision = 'ask'
-    }
-    if (decision === 'ask' && typeof state.onApproval === 'function') {
-      const allowed = await state.onApproval({
-        site,
-        tool,
-        space: state.label,
-        summary: approvalSummary(tool, input),
-        category: categories[0],
-        categories,
-      })
-      if (allowed !== true) {
-        if (meta) meta.policy = 'ask-denied'
-        throw new Error('用户拒绝了该操作')
-      }
-      if (meta) meta.policy = 'ask-allowed'
-    } else if (meta) {
-      meta.policy = decision
-    }
-    if (meta) {
-      meta.site = site
-      meta.category = categories.join(',')
-    }
+  if (tool === 'browser_batch') {
+    if (meta && categories.length > 0) meta.category = categories.join(',')
+  } else {
+    await authorizeToolCall(state, tool, input, meta)
   }
 
   switch (tool) {
@@ -1073,7 +1169,8 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       await provider.openUrl(session, { url, ...(input.newTab === true ? { newTab: true } : {}) })
       const snapshot = await provider.snapshot(session, { limit: input.limit ?? 60 })
       rememberSnapshot(state, snapshot)
-      return withSiteMemory(state, snapshot)
+      const value = withSiteMemory(state, snapshot)
+      return attachInjection(value, scanInjection(value), meta)
     }
     case 'browser_snapshot': {
       const snapshot = await provider.snapshot(session, {
@@ -1083,10 +1180,11 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       const previous = state.lastSnapshot
       rememberSnapshot(state, snapshot)
       if (input.diff !== true || !previous) {
-        return withSiteMemory(state, snapshot)
+        const value = withSiteMemory(state, snapshot)
+        return attachInjection(value, scanInjection(value), meta)
       }
       const diff = diffSnapshot(previous, snapshot)
-      return withSiteMemory(state, {
+      const value = withSiteMemory(state, {
         ...snapshot,
         elements: [...diff.added, ...diff.changed],
         diff: {
@@ -1095,6 +1193,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
           urlChanged: previous.url !== snapshot.url,
         },
       })
+      return attachInjection(value, scanInjection(value), meta)
     }
     case 'browser_click_ref': {
       const hasLocator = Boolean(input.locator || input.role || input.selector || input.text)
@@ -1133,12 +1232,14 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       })
     case 'browser_scroll':
       return await provider.scroll(session, input)
-    case 'browser_content':
-      return await provider.content(session, {
+    case 'browser_content': {
+      const value = await provider.content(session, {
         format: input.format ?? 'markdown',
         ...(typeof input.selector === 'string' ? { selector: input.selector } : {}),
         ...(typeof input.maxChars === 'number' ? { maxChars: input.maxChars } : {}),
       })
+      return attachInjection(value, scanInjection(value?.content ?? value), meta)
+    }
     case 'browser_execute':
       return await provider.execute(session, {
         script: String(input.script ?? ''),
@@ -1153,14 +1254,14 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       if (!question) throw new Error('browser_ai_query: question is required')
       const page = await pageQueryData(state)
       const answer = answerPageQuestion(question, page)
-      return {
+      return attachPageInjection({
         ...answer,
         title: page.title,
         url: page.url,
         ...(answer.needsModel
           ? { note: 'rule-based check could not answer; judge the excerpt with your own model' }
           : {}),
-      }
+      }, page, meta)
     }
     case 'browser_ai_assert': {
       const statement = String(input.statement ?? input.expectation ?? '').trim()
@@ -1170,7 +1271,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       let last = null
       do {
         const page = await pageQueryData(state)
-        last = { ...evaluateStatement(statement, page), title: page.title, url: page.url, statement }
+        last = attachPageInjection({ ...evaluateStatement(statement, page), title: page.title, url: page.url, statement }, page, meta)
         if (last.needsModel) break
         if (last.ok && last.passed) return last
         await sleep(300)
@@ -1222,7 +1323,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
     }
     case 'browser_download': {
       const url = assertHttpUrl(input.url)
-      const savePath = input.savePath ? String(input.savePath) : join(state.artifactDir, downloadFileName(url))
+      const savePath = input.savePath ? String(input.savePath) : reserveDownloadPath(state.artifactDir, url)
       const result = await provider.download(session, { url, savePath })
       try { result.bytes = statSync(result.path).size } catch {}
       return result
@@ -1392,7 +1493,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
             space,
             tool: step.tool,
             args: step.args,
-          }, { skipApproval: true })
+          })
           results.push({ ok: true, value })
         } catch (error) {
           results.push({ ok: false, ...toolError(error) })
@@ -1406,15 +1507,31 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   }
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, fileRoots, memoryDir, selectorCacheDir, checkpointDir }) {
+export async function executeWithReceipt(entry, execute) {
+  let result
+  try {
+    result = await execute()
+  } finally {
+    entry.done = true
+    entry.status = result?.status ?? 500
+    entry.body = result?.body ?? { ok: false, error: 'request failed' }
+    entry.at = Date.now()
+    entry.resolve(entry)
+  }
+  return result
+}
+
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
   const spaces = new Map()
+  const spaceQueue = new KeyedSerialQueue()
   const receipts = new Map()
   const selectorCache = selectorCacheDir ? new SelectorCache(selectorCacheDir) : null
   const RECEIPT_TTL_MS = 60 * 60 * 1000
   const MAX_RECEIPTS = 500
+  const actionLimit = Math.max(1, Number(maxActions) || Number(process.env.DEFO_MAX_AGENT_ACTIONS) || 120)
   const writeRoots = (Array.isArray(fileRoots?.write) ? fileRoots.write : []).filter(Boolean)
   const readRoots = (Array.isArray(fileRoots?.read) && fileRoots.read.length > 0 ? fileRoots.read : writeRoots).filter(Boolean)
   const fallbackWrite = join(tmpdir(), 'defo-agent')
@@ -1428,6 +1545,26 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
   const workflowDir = join(dirname(endpointFile), 'workflows')
   mkdirSync(workflowDir, { recursive: true })
   const roots = { read: [...new Set(readRoots)], write: [...new Set(writeRoots)] }
+  const checkpointTimers = new Set()
+
+  function clearCheckpointTimer(state) {
+    if (!state?.checkpointTimer) return
+    clearTimeout(state.checkpointTimer)
+    checkpointTimers.delete(state.checkpointTimer)
+    state.checkpointTimer = undefined
+  }
+
+  function scheduleCheckpoint(state, delayMs = 1200) {
+    clearCheckpointTimer(state)
+    const timer = setTimeout(() => {
+      checkpointTimers.delete(timer)
+      if (state.checkpointTimer === timer) state.checkpointTimer = undefined
+      if (state.closed) return
+      saveStateCheckpoint(state)
+    }, delayMs)
+    state.checkpointTimer = timer
+    checkpointTimers.add(timer)
+  }
 
   async function openSpace(spaceName) {
     const key = spaceKeyOf(spaceName)
@@ -1460,6 +1597,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       onApproval,
       onAuthorize,
       inFlight: 0,
+      actions: 0,
+      closed: false,
       lastUsedAt: Date.now(),
       lastSnapshot: undefined,
     }
@@ -1481,6 +1620,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       try { viewHost.dismissTask(key) } catch {}
       return { closed: false }
     }
+    state.closed = true
+    clearCheckpointTimer(state)
     try { viewHost.updateTask(key, { status: 'idle', control: 'agent' }) } catch {}
     for (const handle of [...state.host.handles.values()]) {
       try { state.host.destroyView(handle) } catch {}
@@ -1494,6 +1635,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
     const now = Date.now()
     for (const [key, state] of spaces) {
       if (state.inFlight > 0) continue
+      if (spaceQueue.has(key)) continue
       if (now - state.lastUsedAt < SPACE_IDLE_TTL_MS) continue
       const task = viewHost.getTask(key)
       if (task?.active) continue
@@ -1518,7 +1660,18 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
     }
   }
 
-  async function executeCall(body, requestId) {
+  async function executeCallNow(body, requestId) {
+    if (typeof beforeCall === 'function' && body.tool !== 'browser_close_space') {
+      try {
+        await beforeCall({
+          space: String(body.space ?? ''),
+          key: spaceKeyOf(body.space),
+          tool: String(body.tool ?? ''),
+        })
+      } catch (error) {
+        return { status: 409, body: { ok: false, code: 'TASK_PAUSED', error: String(error?.message || error) } }
+      }
+    }
     const meta = {}
     const audit = (ok, state) => {
       try {
@@ -1531,6 +1684,10 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
           ...(meta.site ? { site: meta.site } : {}),
           ...(meta.category ? { category: meta.category } : {}),
           ...(meta.policy ? { policy: meta.policy } : {}),
+          ...(Number(meta.injectionCount) > 0 ? { injectionCount: Number(meta.injectionCount) } : {}),
+          ...(Array.isArray(meta.injectionCategories) && meta.injectionCategories.length > 0
+            ? { injectionCategories: meta.injectionCategories }
+            : {}),
         })
       } catch {}
     }
@@ -1541,8 +1698,20 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
         return { status: 200, body: { ok: true, value } }
       }
       const state = await openSpace(body.space)
+      state.actions += 1
+      if (state.actions > actionLimit) {
+        return {
+          status: 429,
+          body: {
+            ok: false,
+            code: 'ACTION_LIMIT',
+            error: `动作次数已达上限（${actionLimit}），请检查进度后新建空间继续`,
+          },
+        }
+      }
       state.inFlight += 1
       state.lastUsedAt = Date.now()
+      clearCheckpointTimer(state)
       try {
         const value = await callTool(state, viewHost, body, { meta })
         recordWorkflowStep(state, { tool: body.tool, args: body.args })
@@ -1554,18 +1723,24 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       } finally {
         state.inFlight -= 1
         state.lastUsedAt = Date.now()
-        if (state.skipCheckpointOnce) {
+        if (state.closed) {
+          clearCheckpointTimer(state)
+        } else if (state.skipCheckpointOnce) {
           state.skipCheckpointOnce = false
         } else {
           saveStateCheckpoint(state)
-          clearTimeout(state.checkpointTimer)
-          state.checkpointTimer = setTimeout(() => saveStateCheckpoint(state), 1200)
+          scheduleCheckpoint(state)
         }
       }
     } catch (error) {
       log?.(`agent tool failed: ${String(error?.message || error)}`)
       return { status: 400, body: { ok: false, ...toolError(error) } }
     }
+  }
+
+  async function executeCall(body, requestId) {
+    const key = spaceKeyOf(body?.space)
+    return await spaceQueue.run(key, () => executeCallNow(body, requestId))
   }
 
   const server = createServer(async (req, res) => {
@@ -1592,6 +1767,12 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       }
       if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
       const body = await readJson(req)
+      if (url.pathname === '/task/todos') {
+        const key = String(body.key ?? '').trim() || spaceKeyOf(body.space)
+        if (!viewHost.getTask(key)) return send(res, 404, { error: 'task not found' })
+        viewHost.setTaskTodos(key, Array.isArray(body.todos) ? body.todos : [])
+        return send(res, 200, { ok: true, task: viewHost.getTask(key) })
+      }
       if (url.pathname !== '/call') return send(res, 404, { error: 'not found' })
       const requestId = typeof body.requestId === 'string' ? body.requestId.trim().slice(0, 120) : ''
       if (!requestId) {
@@ -1609,12 +1790,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       entry.promise = new Promise((resolve) => { entry.resolve = resolve })
       receipts.set(receiptKey, entry)
       pruneReceipts()
-      const result = await executeCall(body, requestId)
-      entry.done = true
-      entry.status = result.status
-      entry.body = result.body
-      entry.at = Date.now()
-      entry.resolve(entry)
+      const result = await executeWithReceipt(entry, () => executeCall(body, requestId))
       return send(res, result.status, result.body)
     } catch (error) {
       log?.(`agent server error: ${String(error)}`)
@@ -1634,14 +1810,23 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
     token,
     pid: process.pid,
     startedAt: new Date().toISOString(),
+    artifactDir,
   }
   mkdirSync(dirname(endpointFile), { recursive: true })
   writeFileSync(endpointFile, `${JSON.stringify(endpoint, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+  const acl = await restrictFileToCurrentUser(endpointFile)
+  if (!acl.ok) {
+    clearInterval(pruneTimer)
+    await new Promise((resolve) => server.close(() => resolve()))
+    try { unlinkSync(endpointFile) } catch {}
+    throw new Error(`凭据文件权限收紧失败：${acl.error}`)
+  }
   log?.(`agent bridge listening at ${endpoint.url}`)
 
   return {
     url: endpoint.url,
     endpointFile,
+    debugCheckpointTimers: () => checkpointTimers.size,
     listWorkflows: () => listWorkflows(workflowDir),
     deleteWorkflow: (name) => {
       const file = workflowPath(workflowDir, String(name ?? ''))
@@ -1650,33 +1835,40 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
     },
     runWorkflow: async (name, params = {}) => {
       const label = `妙招 · ${String(name ?? '').trim()}`.slice(0, 80)
-      const state = await openSpace(label)
-      state.inFlight += 1
-      state.lastUsedAt = Date.now()
-      let ok = false
-      try {
-        const value = await callTool(state, viewHost, {
-          space: label,
-          tool: 'browser_workflow',
-          args: { action: 'run', name, params },
-        })
-        ok = true
-        return { ...value, space: label }
-      } finally {
-        state.inFlight -= 1
+      return await spaceQueue.run(spaceKeyOf(label), async () => {
+        const state = await openSpace(label)
+        state.inFlight += 1
         state.lastUsedAt = Date.now()
+        clearCheckpointTimer(state)
+        let ok = false
         try {
-          onAudit?.({
-            at: new Date().toISOString(),
+          const value = await callTool(state, viewHost, {
             space: label,
-            tool: 'workflow_run',
-            ok,
+            tool: 'browser_workflow',
+            args: { action: 'run', name, params },
           })
-        } catch {}
-      }
+          ok = true
+          return { ...value, space: label }
+        } finally {
+          state.inFlight -= 1
+          state.lastUsedAt = Date.now()
+          try {
+            onAudit?.({
+              at: new Date().toISOString(),
+              space: label,
+              tool: 'workflow_run',
+              ok,
+            })
+          } catch {}
+        }
+      })
     },
     close: async () => {
       clearInterval(pruneTimer)
+      for (const state of spaces.values()) {
+        state.closed = true
+        clearCheckpointTimer(state)
+      }
       await Promise.all([...spaces.values()].map(state => closeSpace(state.label).catch(() => {})))
       await new Promise((resolve) => server.close(() => resolve()))
       try { unlinkSync(endpointFile) } catch {}

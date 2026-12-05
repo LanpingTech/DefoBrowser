@@ -4,6 +4,7 @@ import { createDecipheriv } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { cookieHostMatches } from './cookie-domain.mjs'
 
 function arg(name) {
   const index = process.argv.indexOf(`--${name}`)
@@ -98,7 +99,7 @@ try {
   for (const row of rows) {
     const host = String(row.host_key ?? '').replace(/^\./, '').toLowerCase()
     if (!host) continue
-    if (domains.length > 0 && !domains.some(domain => host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`))) continue
+    if (domains.length > 0 && !domains.some(domain => cookieHostMatches(host, domain))) continue
     const value = decryptValue(key, row.encrypted_value)
     if (value === undefined) { skipped += 1; continue }
     const expires = Number(row.expires_utc ?? 0)

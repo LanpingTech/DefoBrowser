@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="./design-tokens.css">
+  <title>添加到对话</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fa;
+      --panel: #ffffff;
+      --text: #1f2937;
+      --text-2: #4b5563;
+      --muted: #6b7280;
+      --line: #e3e8ef;
+      --row-line: #eef1f5;
+      --hover: #f9fbfe;
+      --accent: #2f6fdf;
+      --accent-weak: rgba(47, 111, 223, .1);
+      --danger: #a52a2a;
+      --placeholder: #6b7280;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --panel: #111827;
+        --text: #e5e7eb;
+        --text-2: #cbd5e1;
+        --muted: #a3adbd;
+        --line: #334155;
+        --row-line: #243147;
+        --hover: #1b2537;
+        --accent: #7aa7ff;
+        --accent-weak: rgba(122, 167, 255, .16);
+        --danger: #ffb4b4;
+        --placeholder: #9ca3af;
+      }
+      button.primary { color: #08101f; }
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: var(--fs-body);
+      line-height: 1.55;
+    }
+    header {
+      flex: none;
+      padding: 16px 20px 0;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+    }
+    h1 { margin: 0 0 4px; font-size: var(--fs-heading); font-weight: 650; }
+    .sub { color: var(--muted); font-size: var(--fs-body); margin-bottom: 12px; }
+    .tabs { display: flex; gap: 8px; }
+    .tab {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      padding: 8px 12px 9px;
+      cursor: pointer;
+    }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+    .tab:focus-visible { outline: 2px solid rgba(47, 111, 223, .35); outline-offset: 2px; }
+    main { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 20px 0; }
+    .pane[hidden] { display: none; }
+    .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .search {
+      width: 100%;
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0 11px;
+      font: inherit;
+      background: var(--panel);
+      color: var(--text);
+      outline: none;
+    }
+    .search:focus { border-color: rgba(47, 111, 223, .55); box-shadow: 0 0 0 3px rgba(47, 111, 223, .1); }
+    .search::placeholder { color: var(--placeholder); }
+    .hint { color: var(--muted); font-size: var(--fs-caption); margin-top: 6px; }
+    .list {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      margin-top: 10px;
+    }
+    .row {
+      display: flex;
+      gap: 9px;
+      align-items: flex-start;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--row-line);
+    }
+    .row:last-child { border-bottom: 0; }
+    .row:hover { background: var(--hover); }
+    .row input { margin-top: 3px; accent-color: var(--accent); }
+    .row-main { min-width: 0; flex: 1; }
+    .row-title { font-weight: 600; font-size: var(--fs-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-meta { color: var(--muted); font-size: var(--fs-caption); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .row-snippet { color: var(--text-2); font-size: var(--fs-body); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .row-snippet mark { background: var(--accent-weak); color: inherit; border-radius: 3px; padding: 0 1px; }
+    .row-action {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--muted);
+      border-radius: 6px;
+      height: 28px;
+      padding: 0 8px;
+      font-family: var(--font-ui); font-size: var(--fs-body); line-height: 1;
+      cursor: pointer;
+      flex: none;
+      margin-top: 2px;
+    }
+    .row-action:hover { color: var(--accent); border-color: rgba(47, 111, 223, .4); }
+    .empty { color: var(--muted); font-size: var(--fs-body); padding: 32px 16px; text-align: center; }
+    footer {
+      flex: none;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 20px 16px;
+    }
+    .select-all { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: var(--fs-body); cursor: pointer; }
+    .select-all input { accent-color: var(--accent); }
+    .count { color: var(--muted); font-size: var(--fs-body); }
+    .spacer { flex: 1; }
+    button.primary, button.secondary {
+      height: 32px;
+      border-radius: 8px;
+      padding: 0 14px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button.primary { border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+    button.primary:disabled { opacity: .45; cursor: default; }
+    button.secondary { border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+    button.secondary:hover { border-color: var(--muted); }
+    .error { flex: none; color: var(--danger); font-size: var(--fs-body); min-height: 18px; padding: 0 20px; }
+    .error:empty { display: none; }
+
+    @media (max-width: 420px) {
+      header { padding: 10px 12px 0; }
+      .sub { margin-bottom: 6px; }
+      .tab { padding: 6px 8px 7px; }
+      footer { padding: 8px 12px 10px; row-gap: 6px; }
+      .spacer { display: none; }
+      footer button.primary, footer button.secondary { flex: 1 1 auto; padding: 0 8px; }
+    }
+
+    @media (max-height: 320px) {
+      header { padding-top: 8px; }
+      .sub, .hint { display: none; }
+    }
+
+    button, input { font-family: var(--font-ui); }
+    h1 { font-size: var(--fs-heading); }
+    .sub, .count, .row-meta, .row-snippet, .hint, .error { font-size: var(--fs-caption); }
+    .row-title, .empty, .select-all { font-size: var(--fs-body); }
+    .tab { font-size: var(--fs-body); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>添加到对话</h1>
+    <div class="sub">只发送你在这里明确勾选的内容；回答由 AI 生成，请核对出处。</div>
+    <div class="tabs" role="tablist">
+      <button class="tab active" id="tab-pages" role="tab" aria-selected="true">打开的标签</button>
+      <button class="tab" id="tab-history" role="tab" aria-selected="false">历史找回</button>
+    </div>
+  </header>
+  <main>
+    <section class="pane" id="pane-pages" role="tabpanel">
+      <div class="list" id="pages-list"><div class="empty">正在读取标签页…</div></div>
+    </section>
+    <section class="pane" id="pane-history" role="tabpanel" hidden>
+      <input class="search" id="history-query" placeholder="例如：上周看过的考研调剂信息" autocomplete="off" spellcheck="false">
+      <div class="hint">本地增强匹配（中文分词 + 近义匹配），不联网、不上传历史内容。</div>
+      <div class="list" id="history-results"><div class="empty">输入自然语言或时间范围，例如“上周看过的调剂信息”。</div></div>
+    </section>
+  </main>
+  <footer>
+    <label class="select-all"><input type="checkbox" id="select-all">全选</label>
+    <span class="count" id="selection-count">已选 0 项</span>
+    <span class="spacer"></span>
+    <button class="secondary" id="cancel">取消</button>
+    <button class="primary" id="submit" disabled>添加到对话</button>
+  </footer>
+  <div class="error" id="error"></div>
+  <script src="./context-panel.js"></script>
+</body>
+</html>

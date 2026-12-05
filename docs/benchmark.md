@@ -2,7 +2,7 @@
 
 ## 一、桥接基准
 
-测量对象：`Defo智能浏览器` 开发版（0.0.4），外部 Agent loopback 桥接 `/call` 接口。
+测量对象：`Defo智能浏览器` 开发版（0.0.4 历史数据），外部 Agent loopback 桥接 `/call` 接口。0.0.5 的真实任务基准见第二节，界面延迟见第三节。
 
 ### 方法
 
@@ -11,7 +11,7 @@
 - 快照限制 `limit=200`，跨域框架元素合并后共 240 个元素；响应体积 25,489 B。
 - 设备：Windows 本机，开发版 Electron 44，单进程 dsh 运行时已就绪。
 
-### 结果（2026-12-04）
+### 结果（2026-12-04，0.0.4 历史数据）
 
 | 操作 | n | p50 (ms) | p95 (ms) | max (ms) | avg (ms) | 响应 (B) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,29 +36,51 @@
 
 ## 二、真实任务基准
 
-2026-12-04 对 0.0.4 候选版本执行 `npm run bench:real`，结果 `benchmarks/real-results.json`。
+2026-12-04 对 0.0.5 候选版本执行 `npm run bench:real`，结果 `benchmarks/real-results.json`（记录 `version: 0.0.5`、`live: true`）。
 
 夹具站点覆盖：表单筛选与异步等待、悬停/双击、下拉选择、角色定位、AI 查询/断言、断点读取、文件上传、下载、控制台错误、网络 500 和原生确认框；另有两项线上任务（example.com、Bing 搜索页）。脚本只在运行期间为 `127.0.0.1` 临时放行上传/下载策略，结束后按原字节恢复 `agent-approvals.json`。
 
 | 任务 | 结果 | 耗时 (ms) | 关键校验 |
 | --- | --- | ---: | --- |
-| 订单筛选与异步结果 | 通过 | 1,741 | 关键词、下拉、异步节点、文本与值断言 |
-| 悬停双击与下拉 | 通过 | 1,092 | hover、double-click 状态 |
-| 角色定位与自然语言断言 | 通过 | 963 | role click、页面标题问答、语句断言、断点 11 步 |
-| 上传校验 | 通过 | 939 | `#file` 文件名 |
-| 下载对账单 | 通过 | 1,532 | 文件内容 18 B |
-| 诊断与对话框 | 通过 | 1,001 | 2 条 console error、2 条 500 请求、confirm 对话框 |
-| 线上示例页 | 通过 | 1,024 | example.com 标题 |
-| 线上搜索页 | 通过 | 2,588 | Bing 结果容器 |
+| 订单筛选与异步结果 | 通过 | 1,879 | 关键词、下拉、异步节点、文本与值断言 |
+| 悬停双击与下拉 | 通过 | 1,229 | hover、double-click 状态 |
+| 角色定位与自然语言断言 | 通过 | 920 | role click、页面标题问答、语句断言、断点 11 步 |
+| 上传校验 | 通过 | 1,137 | `#file` 文件名 |
+| 下载对账单 | 通过 | 1,573 | 文件内容 18 B |
+| 诊断与对话框 | 通过 | 5,137 | 2 条 console error、2 条 500 请求、confirm 对话框 |
+| 线上示例页 | 通过 | 1,628 | example.com 标题 |
+| 线上搜索页 | 通过 | 1,605 | Bing 结果容器 |
 
 **8/8 通过。**
 
-## 三、复现
+
+## 三、界面延迟与可访问性（0.0.5，2026-12-05）
+
+测量对象：真实应用（`DEFO_QA_EVIDENCE=1`），本地演示页；结果由 `docs/qa/0.0.5/ui-evidence.json` 记录。0.0.4 未采集这三项，无法做同口径对比，下表作为 0.0.5 基线。
+
+| 操作 | n | p50 (ms) | p95 (ms) | max (ms) | 口径 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 标签切换 | 20 | 24.9 | 34.5 | 40.9 | 点击后到 `setVisibleTask` 完成并连续两帧渲染 |
+| 页面导航 | 12 | 32.4 | 45.1 | 45.1 | 地址栏导航到本机演示页 `loadURL` 完成 |
+| 打开添加到对话面板 | 10 | 233.9 | 263.7 | 263.7 | 调用到新窗口 `did-finish-load` |
+
+结论：标签切换与导航在本地基线下都是几十毫秒级；上下文面板打开约 0.22 s，主要成本是新建 `BrowserWindow` 与页面加载，未出现明显退化。
+
+### 可访问性证据
+
+- 300px 与 360px 左栏：被测批量按钮 `allFits: true`，`documentOverflowX: 0`，分区头按钮无重叠；逐按钮坐标见 `ui-evidence.json`，截图 `rail-300.png`、`rail-360.png`。
+- 深色模式：rail、topbar、context panel、confirm、model settings 均跟随 `prefers-color-scheme`；截图 `dark-mode.png`。
+- 左栏折叠后滚动提示按实际滚动量隐藏（`scrollHint.pass=true`）。
+- 机械闸门：`tests/ui-accessibility.test.mjs` 检查五套界面的深色模式、减少动态效果、状态色令牌、占位符对比度、左栏统一字号和 300/360px 布局关键样式。
+
+## 四、复现
 
 ```bash
 npm start   # 另开终端，开发版应用保持运行
 npm run bench        # 桥接基准，自建本地夹具并清理 bench-* 空间
 npm run bench:real   # 真实任务基准，写入 benchmarks/real-results.json
+# 界面延迟与截图证据（建议先用 DEFO_* 环境变量把用户数据指向临时目录）
+DEFO_QA_EVIDENCE=1 npm start
 ```
 
 桥接结果写入 `benchmarks/results.json`；真实任务结果写入 `benchmarks/real-results.json`。
