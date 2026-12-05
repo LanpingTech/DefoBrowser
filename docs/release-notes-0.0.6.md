@@ -1,7 +1,7 @@
 # Defo智能浏览器 0.0.6 更新说明
 
 日期：2026-12-05
-状态：构建完成，待发布（2026-12-05 最终包已重建；GitHub Release 与线上更新源随后更新）。
+状态：已发布（2026-12-05）。GitHub Release v0.0.6、线上更新源与官网 0.0.6 内容已上线。
 
 0.0.5 解决的是"外部 Agent 能不能在本机真实浏览器里安全跑"。0.0.6 解决的是"跑起来之后，怎么用得顺、看得清、删得掉"：
 浏览器扩展能带进来、标签自动分组、站点经验能一键重放、模型不用背 Base URL、本地模型能自动发现、每次提问发给了谁都留下记录。
@@ -105,6 +105,16 @@
 - 数据去向面板的 token 数是估算值（中日韩按字、其余按 4 字符 1 token），不是服务商返回的精确用量。
 - 站点工具包不跨站执行，跨站流程需要拆成多个工具包。
 - 不做自动付款、长链条代办或未经请求的 AI 建议。
+
+## 发布地址与线上校验（2026-12-05）
+
+- GitHub Release：https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.6
+- 官网：https://lanping.tech/defo/ （已换 0.0.6 介绍与截图，下载按钮读取 latest.json）
+- 线上更新源：https://lanping.tech/defo/latest.json 返回 `version: 0.0.6`，sha256 `c53d074d…`
+- 线上安装包：https://lanping.tech/defo/Defo-Setup-0.0.6.exe （HTTP 200，Content-Length 242,937,263）
+- 远端 `sha256sum`：`c53d074d8d9e34e4887089fc7a82c782c5615b0c73c8d20ad873367e3a69ccf9`，与本地及清单一致。
+- GitHub Release 资产 digest：exe `sha256:c53d074d…`，latest.json `sha256:490a9a03…`；Release 附件使用本地最终包，CI 仅做 tag 构建验证。
+- 官网文件校验：`index.html` sha256 `6301c594…`，`assets/screenshot.png` sha256 `32c4734e…`。
 
 ## 安装包
 
