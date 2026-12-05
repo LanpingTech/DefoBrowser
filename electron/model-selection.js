@@ -18,6 +18,15 @@ export function normalizeModelSelection(value) {
   return { provider, model }
 }
 
+// 本机模型：地址指向回环，或提供商名字里带 Ollama / LM Studio。
+export function isLocalModelURL(value) {
+  const raw = text(value).toLowerCase()
+  if (!raw) return false
+  if (raw.includes('localhost') || raw.includes('127.0.0.1') || raw.includes('::1')) return true
+  if (raw.includes('ollama') || raw.includes('lmstudio') || raw.includes('lm-studio')) return true
+  return false
+}
+
 export function normalizeModelCatalog(raw) {
   const groups = []
   const seenProviders = new Set()
@@ -34,7 +43,14 @@ export function normalizeModelCatalog(raw) {
     }
     if (models.length === 0) continue
     seenProviders.add(id)
-    groups.push({ id, name: text(group?.name) || id, models })
+    groups.push({
+      id,
+      name: text(group?.name) || id,
+      // baseURL 用来判断这次请求是发到本机还是外网。
+      baseURL: text(group?.baseURL),
+      local: isLocalModelURL(text(group?.baseURL) || text(group?.name) || id),
+      models,
+    })
   }
   const failures = (Array.isArray(raw?.failures) ? raw.failures : [])
     .map(failure => ({

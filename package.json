@@ -1,19 +1,19 @@
 {
   "name": "dsh-workbench",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "private": true,
   "type": "module",
   "description": "Single-window agent browser for real web tasks",
   "main": "electron/main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/patch-dev-icon.cjs && electron .",
     "setup": "node scripts/setup.mjs",
     "dist": "node scripts/build-win-installer.mjs",
     "check": "node scripts/check-syntax.mjs",
     "test": "node --test tests/*.test.mjs",
     "bench": "node benchmarks/bridge-bench.mjs",
     "bench:real": "node benchmarks/real-tasks.mjs",
-    "postinstall": "node scripts/patch-dsh-browser-plus.mjs"
+    "postinstall": "node scripts/patch-dsh-browser-plus.mjs && node scripts/patch-dev-icon.cjs"
   },
   "dependencies": {
     "@deepseek-ai/cordis-plugin-group": "^1.1.0",

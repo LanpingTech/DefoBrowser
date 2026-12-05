@@ -133,6 +133,26 @@
     }
     .rail-search-clear:hover { background: var(--hover); color: var(--text); }
     .rail-search-clear[hidden] { display: none; }
+    .unified-results {
+      flex: none; margin: 6px 10px 0; max-height: 42vh; overflow-y: auto;
+      border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
+      box-shadow: 0 8px 24px rgba(15,23,42,.10); padding: 4px;
+    }
+    .unified-results[hidden] { display: none; }
+    .unified-group-title {
+      color: var(--muted); font-size: var(--fs-caption); padding: 5px 8px 3px;
+      text-transform: uppercase; letter-spacing: .04em;
+    }
+    .unified-item {
+      width: 100%; display: flex; flex-direction: column; gap: 1px; text-align: left;
+      border: 0; border-radius: 6px; background: transparent; color: var(--text);
+      padding: 6px 8px; font: inherit; font-size: var(--fs-body); cursor: pointer;
+    }
+    .unified-item:hover { background: var(--panel-2); }
+    .unified-item.active { background: var(--panel-2); box-shadow: inset 2px 0 var(--accent); }
+    .unified-item mark { background: rgba(47,111,223,.16); color: inherit; border-radius: 2px; padding: 0 1px; }
+    .unified-item .meta { color: var(--muted); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .unified-empty { color: var(--muted); font-size: var(--fs-body); padding: 10px 8px; }
     .search-empty { margin-bottom: 12px; }
     .search-hidden { display: none !important; }
     main.searching section.has-match.collapsed .section-body { display: block; }
@@ -206,7 +226,7 @@
     }
     .section-head .mini:hover { background: var(--panel-2); }
     .section-head { cursor: pointer; user-select: none; }
-    .section-label { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .section-label { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
     .chevron {
       width: 0; height: 0; flex: none; display: inline-block;
       border-left: 4px solid transparent; border-right: 4px solid transparent;
@@ -282,13 +302,10 @@
     }
     .task-actions button:hover { background: var(--hover); color: var(--text); }
     .task-actions button:disabled { opacity: .5; cursor: default; }
+    /* 删除按钮的外观统一交给 .row-remove，这里只负责定位。 */
     .task-close {
       position: absolute; top: 7px; right: 7px;
-      width: 20px; height: 20px; padding: 0; line-height: 1;
-      border: 1px solid transparent; border-radius: 6px;
-      background: transparent; color: var(--muted); font-size: var(--fs-title); cursor: pointer;
     }
-    .task-close:hover { background: var(--hover); border-color: var(--line); color: var(--bad-text); }
     .model-picker { margin: 0 1px 8px; }
     .model-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .model-label { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-caption); }
@@ -372,12 +389,12 @@
     }
     .login-main:hover { color: var(--accent); }
     .login-actions { display: flex; flex: none; gap: 3px; }
-    .login-actions button {
+    /* 行内操作按钮（登录 / 编辑 / 清除）保持轻量文字样式；删除按钮走 .row-remove。 */
+    .login-actions button:not(.row-remove) {
       border: 0; background: transparent; color: var(--muted); border-radius: 5px;
       padding: 2px 4px; font-size: var(--fs-caption); cursor: pointer;
     }
-    .login-actions button:hover { background: var(--panel-2); color: var(--text); }
-    .login-actions button[data-login-remove]:hover { color: var(--bad-text); }
+    .login-actions button:not(.row-remove):hover { background: var(--panel-2); color: var(--text); }
     .login-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
     .login-form label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: var(--fs-caption); }
     .login-form input {
@@ -398,6 +415,20 @@
     .password-user { flex: 1; min-width: 0; color: var(--text); font-size: var(--fs-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .password-source { flex: 0 1 auto; max-width: 45%; color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #workspace-count { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .human-tab-list { display: grid; gap: 4px; margin-bottom: 8px; }
+    .human-tab-row { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+    .human-tab-row.active { border-color: rgba(47,111,223,.45); background: rgba(47,111,223,.06); }
+    .human-tab-main {
+      flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px;
+      border: 0; background: transparent; color: var(--text); font: inherit;
+      font-size: var(--fs-body); padding: 5px 7px; cursor: pointer; text-align: left;
+    }
+    .human-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .human-tab-url { color: var(--muted); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .human-tab-close {
+      flex: none; margin-right: 4px; position: relative;
+    }
+    .human-tab-close::after { content: ''; position: absolute; inset: -4px; }
     .workspace-list { display: grid; gap: 5px; margin-bottom: 9px; }
     .workspace-row { display: flex; align-items: center; gap: 7px; width: 100%; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 6px 8px; color: var(--text); font: inherit; font-size: var(--fs-body); cursor: pointer; text-align: left; }
     .workspace-row:hover { background: var(--panel-2); }
@@ -427,12 +458,11 @@
     .tabgroup-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
     .tabgroup-empty { color: var(--muted); font-size: var(--fs-caption); padding: 2px 0 6px; }
     .tabgroup-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-    .tabgroup-actions button {
+    .tabgroup-actions button:not(.row-remove) {
       border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
       color: var(--muted); padding: 2px 7px; font-size: var(--fs-body); line-height: 1.5; cursor: pointer;
     }
-    .tabgroup-actions button:hover { background: var(--hover); color: var(--text); }
-    .tabgroup-actions button[data-tabgroup-remove]:hover { color: var(--bad-text); }
+    .tabgroup-actions button:not(.row-remove):hover { background: var(--hover); color: var(--text); }
     .tabgroup-colors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
     .tabgroup-swatch {
       width: 22px; height: 22px; padding: 0; border-radius: 7px;
@@ -459,6 +489,25 @@
     }
     .agent-audit-row .tool { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .agent-audit-row .risk { flex: none; font-size: var(--fs-caption); opacity: .85; }
+    .data-flow-summary {
+      color: var(--muted); font-size: var(--fs-caption); line-height: 1.5; margin-bottom: 7px;
+    }
+    .data-flow-summary b { color: var(--text); }
+    .data-flow-list { display: grid; gap: 5px; }
+    .data-flow-row {
+      border: 1px solid var(--line); background: var(--panel); border-radius: 9px;
+      padding: 6px 8px; display: grid; gap: 3px;
+    }
+    .data-flow-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .data-flow-model { font-size: var(--fs-body); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .data-flow-tag {
+      flex: none; border: 1px solid var(--line); border-radius: 999px;
+      padding: 0 6px; font-size: var(--fs-micro); color: var(--muted);
+    }
+    .data-flow-tag.local { color: var(--ok-text); border-color: rgba(31,142,74,.35); }
+    .data-flow-meta { color: var(--muted); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .data-flow-sources { color: var(--text-2); font-size: var(--fs-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .data-flow-note { color: var(--muted); font-size: var(--fs-caption); line-height: 1.45; margin-top: 8px; }
     .policy-modal { max-width: 340px; }
     .policy-scroll {
       max-height: min(66vh, 520px); overflow: auto;
@@ -487,12 +536,12 @@
       font-size: var(--fs-body); font-weight: 600; min-width: 0;
     }
     .policy-site-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .policy-site-head button {
+    .policy-site-head button:not(.row-remove) {
       flex: none; height: 22px; padding: 0 7px;
       border: 1px solid var(--line); border-radius: 6px;
       background: var(--panel); color: var(--muted); font-size: var(--fs-caption); cursor: pointer;
     }
-    .policy-site-head button:hover { color: var(--bad-text); border-color: var(--bad-border); }
+    .policy-site-head button:not(.row-remove):hover { color: var(--bad-text); border-color: var(--bad-border); }
     .policy-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
     .policy-chip {
       border: 1px solid var(--line); border-radius: 999px;
@@ -526,13 +575,11 @@
     .workflow-title { font-size: var(--fs-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .workflow-meta { color: var(--muted); font-size: var(--fs-caption); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .workflow-actions { display: flex; flex: none; gap: 4px; }
-    .workflow-actions button {
+    .workflow-actions button:not(.row-remove) {
       border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2);
       color: var(--text); padding: 3px 7px; font-size: var(--fs-caption); cursor: pointer;
     }
-    .workflow-actions button:hover { background: var(--hover); }
-    .workflow-actions button[data-workflow-delete] { color: var(--muted); }
-    .workflow-actions button[data-workflow-delete]:hover { color: var(--bad-text); }
+    .workflow-actions button:not(.row-remove):hover { background: var(--hover); }
     .workflow-actions button:disabled { opacity: .55; cursor: default; }
     .schedule-row {
       display: flex; align-items: center; gap: 8px; margin-top: 10px;
@@ -551,16 +598,14 @@
     .workflow-schedule-note { color: var(--accent); }
     .artifact-row {
       display: flex; align-items: center; gap: 8px; min-width: 0;
-      padding: 6px 30px 6px 6px; margin-bottom: 6px; cursor: pointer;
+      padding: 6px 26px 6px 6px; margin-bottom: 6px; cursor: pointer;
       border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
       position: relative;
     }
+    /* 删除按钮与书签那一列保持同一种样式：透明底、灰字，悬停才浮出底色。 */
     .artifact-remove {
-      position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0;
-      border: 1px solid transparent; border-radius: 6px; background: var(--panel-2);
-      color: var(--muted); font-size: var(--fs-title); line-height: 1; cursor: pointer;
+      position: absolute; top: 50%; right: 5px; transform: translateY(-50%);
     }
-    .artifact-remove:hover { background: var(--panel); border-color: var(--line); color: var(--bad-text); }
     .artifact-row:hover { background: var(--panel-2); }
     .artifact-thumb, .artifact-icon {
       flex: none; width: 46px; height: 38px; border-radius: 6px;
@@ -615,12 +660,12 @@
     .task .meta, .task-tab, .task-tab-more, .workspace-tabs, .bookmark-meta, .artifact-meta, .login-site-name, .login-form label, .agent-audit-row, .agent-audit-row .risk, .human-url, .result-meta, .rail-search-count, .section-action, .policy-heading, .policy-chip, .schedule-row label, .schedule-unit, .replay-meta, .workflow-meta { font-size: var(--fs-caption); }
     .badge, .artifact-ext { font-size: var(--fs-micro); }
     .modal-title, .human-title, .result-title { font-size: var(--fs-title); }
-    .section-head .mini, .rail-search-clear, .task-close { font-size: var(--fs-icon); }
+    .section-head .mini, .rail-search-clear { font-size: var(--fs-icon); }
     table.result-table { font-size: var(--fs-caption); }
-    button:not(.mini):not(.task-tab):not(.task-close):not(.rail-search-clear):not(.policy-chip) { font-size: var(--fs-body); }
+    button:not(.mini):not(.task-tab):not(.task-close):not(.rail-search-clear):not(.policy-chip):not(.row-remove) { font-size: var(--fs-body); }
 
     /* Hit areas: keep 20px visual size but expand the pointer target to 28px. */
-    .mini, .task-close, .rail-search-clear, .artifact-remove, .workspace-remove { position: relative; }
+    .mini, .task-close, .rail-search-clear, .workspace-remove { position: relative; }
     .mini::after, .task-close::after, .rail-search-clear::after, .artifact-remove::after, .workspace-remove::after {
       content: ''; position: absolute; inset: -4px;
     }
@@ -654,11 +699,8 @@
       font-size: var(--fs-body); padding: 6px 8px; cursor: pointer; text-align: left;
     }
     .workspace-remove {
-      flex: none; width: 24px; height: 24px; margin-right: 4px;
-      border: 1px solid transparent; border-radius: 6px; background: transparent;
-      color: var(--muted); font-size: var(--fs-title); line-height: 1; cursor: pointer;
+      flex: none; margin-right: 4px;
     }
-    .workspace-remove:hover { background: var(--hover); border-color: var(--line); color: var(--bad-text); }
     .workspace-actions { flex-wrap: wrap; }
     .workspace-actions button.full { flex: 1 1 100%; }
     .artifact-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 9px; }
@@ -670,8 +712,8 @@
       .workspace-actions button { flex: 1 1 100%; height: auto; min-height: 26px; padding: 4px 6px; }
       .model-row { flex-wrap: wrap; }
       .model-row select { flex: 1 1 100%; }
-      .task-actions button, .tabgroup-actions button, .workflow-actions button { flex: 1 1 auto; }
-      .login-actions button { padding: 4px 6px; }
+      .task-actions button, .tabgroup-actions button, .workflow-actions button:not(.row-remove) { flex: 1 1 auto; }
+      .login-actions button:not(.row-remove) { padding: 4px 6px; }
       .human-actions button { flex: 1 1 100%; }
     }
 
@@ -751,6 +793,18 @@
     .badge {
       font-size: var(--fs-body);
     }
+
+    /* ── 统一的单项删除按钮 ─────────────────────────────────────────────
+       左栏所有「单项删除」按钮（书签、登录账号、已保存密码、妙招、站点工具包、
+       产物与步骤截图、智能体任务、垂直标签、工作区、标签分组、站点策略）
+       共用这一套样式，与书签那一列完全一致：透明底、灰字，悬停才浮出底色并转红。 */
+    .row-remove {
+      flex: none;
+      border: 0; background: transparent; color: var(--muted); border-radius: 5px;
+      padding: 2px 4px; font-size: var(--fs-body); line-height: 1; cursor: pointer;
+    }
+    .row-remove:hover { background: var(--panel-2); color: var(--bad-text); }
+    .row-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   </style>
 </head>
 <body>
@@ -760,6 +814,7 @@
     <span class="rail-search-count" id="rail-search-count" hidden></span>
     <button class="rail-search-clear" id="rail-search-clear" title="清除搜索" aria-label="清除搜索" hidden>×</button>
   </div>
+  <div class="unified-results" id="unified-results" hidden></div>
   <main>
     <div class="ai-intro" id="ai-intro" hidden>
       <b>右侧对话由 AI 生成</b>
@@ -767,6 +822,10 @@
       <button class="empty-action" id="ai-intro-close">知道了</button>
     </div>
     <div class="empty search-empty" id="search-empty" hidden>未找到相关内容</div>
+    <section id="vertical-tabs-section" data-section="vertical-tabs" hidden>
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>垂直标签</span><span class="count" id="human-tab-count">0</span></div>
+      <div class="section-body"><div class="human-tab-list" id="human-tabs"><div class="empty">暂无打开的标签</div></div></div>
+    </section>
     <section id="human-section" data-section="human" hidden>
       <div class="section-head"><span class="section-label"><i class="chevron"></i>人工介入</span><span class="section-meta"><span class="count">需要你</span><button class="section-action" id="human-cancel-all" hidden>全部忽略</button></span></div>
       <div class="section-body"><div id="humans"></div></div>
@@ -778,7 +837,7 @@
     </section>
     <section data-section="tabgroups">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>标签分组</span><span class="count" id="tabgroup-count">0</span></div>
-      <div class="section-body"><div class="tabgroup-list" id="tabgroups"><div class="empty">暂无分组</div></div><button class="login-import-all" id="tabgroup-add">新建分组</button><button class="login-import-all" id="tabgroup-clear-empty" hidden>清理空分组（0）</button></div>
+      <div class="section-body"><div class="tabgroup-list" id="tabgroups"><div class="empty">暂无分组</div></div><button class="login-import-all" id="tabgroup-auto">智能分组建议</button><button class="login-import-all" id="tabgroup-undo" hidden>撤销上次分组</button><button class="login-import-all" id="tabgroup-add">新建分组</button><button class="login-import-all" id="tabgroup-clear-empty" hidden>清理空分组（0）</button></div>
     </section>
     <section data-section="agent">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>智能体任务</span><span class="section-meta"><span class="count" id="task-count">0</span><button class="section-action" id="task-clear-finished" hidden>清理已完成</button></span></div>
@@ -794,9 +853,17 @@
         <div id="tasks"><div class="empty">暂无任务</div></div>
       </div>
     </section>
+    <section data-section="data-flow">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>数据去向</span><span class="section-meta"><span class="count" id="data-flow-count">0</span><button class="section-action" id="data-flow-export" title="导出数据去向记录">导出</button><button class="section-action" id="data-flow-clear" title="清空数据去向记录">清空</button></span></div>
+      <div class="section-body">
+        <div class="data-flow-summary" id="data-flow-summary">还没有发起过对话</div>
+        <div class="data-flow-list" id="data-flow-list"><div class="empty">暂无记录</div></div>
+        <div class="data-flow-note">只记录模型、来源标题与网址、token 估算；不记录提示词原文，不上传任何数据。</div>
+      </div>
+    </section>
     <section data-section="login">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>登录态</span><button class="mini" id="new-login" title="添加登录账号">＋</button></div>
-      <div class="section-body"><button class="login-import-all" id="login-import-all">从 Chrome 导入登录态</button><div id="login-profiles"><div class="empty">暂无登录账号</div></div></div>
+      <div class="section-body"><button class="login-import-all" id="login-import-all">从 Chrome 导入登录态</button><button class="login-import-all" id="extension-preview">扫描并加载浏览器扩展</button><div id="login-profiles"><div class="empty">暂无登录账号</div></div></div>
     </section>
     <section data-section="passwords">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>已保存密码</span><span class="section-meta"><span class="count" id="password-count">0</span><button class="section-action" id="password-clear" hidden>清空</button></span></div>
@@ -829,13 +896,17 @@
       <div class="section-head"><span class="section-label"><i class="chevron"></i>妙招</span><span class="section-meta"><span class="count" id="workflow-count">0</span><button class="mini" id="refresh-workflows" title="刷新妙招">↻</button></span></div>
       <div class="section-body"><div class="section-note">妙招是保存下来的自动流程，可一键运行或定时。</div><button class="login-import-all" id="workflow-clear-unscheduled" hidden>清理未定时的妙招（0）</button><div id="workflows"><div class="empty">暂无妙招</div></div></div>
     </section>
+    <section data-section="site-toolkits">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>站点工具包</span><span class="section-meta"><span class="count" id="site-toolkit-count">0</span><button class="mini" id="refresh-site-toolkits" title="刷新站点工具包">↻</button></span></div>
+      <div class="section-body"><div class="section-note">从妙招沉淀的站点步骤，启用后可供 Agent 复用。</div><div id="site-toolkits"><div class="empty">暂无站点工具包</div></div></div>
+    </section>
     <section data-section="results">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>结果</span><span class="count" id="result-count">0</span></div>
       <div class="section-body"><div id="result"><div class="empty">暂无结果</div></div></div>
     </section>
     <section data-section="artifacts">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>产物</span><span class="count" id="artifact-count">0</span></div>
-      <div class="section-body"><div class="artifact-actions"><button class="login-import-all" id="refresh-artifacts">刷新产物</button><button class="login-import-all" id="artifact-clear" hidden>清空下载</button></div><div id="artifacts"><div class="empty">暂无产物</div></div></div>
+      <div class="section-body"><div class="artifact-actions"><button class="login-import-all" id="refresh-artifacts">刷新产物</button><button class="login-import-all" id="artifact-clear" hidden title="清空本分区里的全部文件（下载产物与步骤截图）">清空产物</button></div><div id="artifacts"><div class="empty">暂无产物</div></div></div>
     </section>
     <section data-section="trail">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>操作轨迹</span><span class="section-meta"><span class="count" id="trail-count">0</span><button class="section-action" id="replay-trail">回放</button><button class="section-action" id="export-trail" hidden>导出</button><button class="section-action" id="clear-trail" hidden>清空</button></span></div>
@@ -984,6 +1055,7 @@
         <button data-dsh-menu="自动化任务">自动化</button>
         <button id="toggle-selection">划词问 AI：开</button>
         <button id="toggle-ai-panel">AI 面板：显示</button>
+        <button id="toggle-vertical-tabs">垂直标签：关</button>
         <button data-more-action="devtools">开发者工具</button>
         <div class="sep"></div>
         <button data-more-action="models">模型设置</button>

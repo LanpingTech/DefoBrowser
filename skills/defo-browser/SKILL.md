@@ -13,7 +13,7 @@ For MCP hosts, run `defo-mcp.mjs` over stdio. It exposes `defo_open`, `defo_snap
 `defo_click_ref`, `defo_click`, `defo_fill`, `defo_content`, `defo_tabs`, `defo_tasks`,
 `defo_close`, `defo_screenshot`, `defo_console`, `defo_network`, `defo_pointer`,
 `defo_select`, `defo_wait`, `defo_assert`, `defo_files`, `defo_dialog`, `defo_memory`, `defo_workflow`,
-`defo_checkpoint`, `defo_ai_query`, `defo_ai_assert`, and `defo_nav`.
+`defo_toolkit`, `defo_checkpoint`, `defo_ai_query`, `defo_ai_assert`, and `defo_nav`.
 
 ## Space rules
 
@@ -91,6 +91,22 @@ node skills/defo-browser/scripts/defo-agent.mjs workflow save "导出订单" --s
 node skills/defo-browser/scripts/defo-agent.mjs workflow run "导出订单" --space "采购比价" --params "{\"keyword\":\"咖啡杯\"}"
 ```
 
+A site toolkit is the site-scoped version of that: it belongs to one domain, can be
+switched off by the user, and only runs on that site (or opens the site itself first).
+Use it when the same site flow comes up again:
+
+```bash
+node skills/defo-browser/scripts/defo-agent.mjs toolkit save "导出订单" --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs toolkit list --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs toolkit list --site "*" --space "采购比价"
+node skills/defo-browser/scripts/defo-agent.mjs toolkit run "导出订单" --space "采购比价" --params "{\"keyword\":\"咖啡杯\"}"
+```
+
+`toolkit list` defaults to the site of the current page; `--site "*"` lists every site.
+Toolkits are listed in the Defo sidebar under 站点工具包; a disabled toolkit is refused
+before any step runs, and a toolkit from another site is refused too. Every step inside
+a toolkit still goes through the same site policy and approval as a manual action.
+
 Long tasks are checkpointed automatically: the latest 50 steps and the last opened URL are saved per
 space. Reopening the same space resumes that URL, and `checkpoint get|clear` reads or resets the
 checkpoint:
@@ -134,6 +150,7 @@ calling agent should judge that excerpt with its own model instead of guessing.
 - `download <url> [--save path]`
 - `memory [get|add|clear] [text] [--site host]`
 - `workflow list|get|save|run|delete|reset [name] [--steps json] [--params json]`
+- `toolkit list|get|run|save|enable|disable|delete [name] [--id id] [--site host] [--steps json] [--params json]`
 - `checkpoint [get|clear]`
 - `ai-query <question>`
 - `ai-assert <statement> [--timeout ms]`

@@ -111,6 +111,33 @@
   .delete:hover { background: var(--bad-bg); border-color: var(--bad-border); }
   .delete.confirming { background: var(--bad); border-color: var(--bad); color: var(--on-danger); }
 
+  .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 9px; }
+  .presets .empty { grid-column: 1 / -1; }
+  .preset {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+    padding: 10px 11px; display: flex; flex-direction: column; gap: 5px; min-width: 0;
+  }
+  .preset .head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .preset .title { font-weight: 600; font-size: var(--fs-title); }
+  .preset .desc { color: var(--muted); font-size: var(--fs-caption); line-height: 1.45; }
+  .preset .url { color: var(--text-2); font-family: var(--font-mono); font-size: var(--fs-caption); word-break: break-all; }
+  .preset .foot { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 7px; }
+  .preset .use {
+    height: 28px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 7px;
+    background: var(--accent); color: var(--on-primary); font-size: var(--fs-body); cursor: pointer;
+  }
+  .preset .use:hover { background: #275fbf; }
+  .preset .use:disabled { opacity: .5; cursor: default; }
+  .preset .state { font-size: var(--fs-caption); color: var(--muted); }
+  .preset .state.on { color: var(--ok-text); }
+  .preset .state.off { color: var(--warn-text); }
+  .badge.local { color: var(--ok-text); background: var(--ok-bg); border-color: var(--ok-border); }
+  .badge.cloud { color: var(--muted); background: var(--panel); border-color: var(--line); }
+  .preset-tools { display: flex; align-items: center; gap: 10px; margin-top: 9px; flex-wrap: wrap; }
+  .link-btn { border: none; background: transparent; color: var(--accent); font-size: var(--fs-caption); cursor: pointer; padding: 0; }
+  .link-btn:hover { text-decoration: underline; }
+  .link-btn:disabled { opacity: .5; cursor: default; text-decoration: none; }
+
   .form { border: 1px solid var(--line); border-radius: 10px; padding: 14px; background: var(--panel); }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px 12px; }
   .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -154,6 +181,12 @@
   }
   .save:hover { background: #275fbf; }
   .save:disabled { opacity: .55; cursor: default; }
+  .test {
+    height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--surface); color: var(--text); font-size: var(--fs-body); cursor: pointer;
+  }
+  .test:hover { background: var(--hover); }
+  .test:disabled { opacity: .55; cursor: default; }
   .status { flex: 1; min-width: 0; font-size: var(--fs-body); color: var(--muted); word-break: break-word; }
   .status.ok { color: var(--ok-text); }
   .status.error { color: var(--bad-text); }
@@ -182,6 +215,17 @@
     <h2>已添加的提供商</h2>
     <div class="provider-list" id="providers">
       <div class="empty">正在读取…</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>模型预设</h2>
+    <div class="presets" id="presets">
+      <div class="empty">正在读取…</div>
+    </div>
+    <div class="preset-tools">
+      <button type="button" class="link-btn" id="rescan">重新检测本地模型</button>
+      <span class="hint" id="presetsHint"></span>
     </div>
   </section>
 
@@ -221,6 +265,7 @@
       </div>
       <div class="actions">
         <button type="submit" class="save" id="save">保存提供商</button>
+        <button type="button" class="test" id="test">测试连接</button>
         <div class="status" id="status"></div>
       </div>
     </form>
@@ -238,6 +283,9 @@
   }
   const els = {
     providers: document.getElementById('providers'),
+    presets: document.getElementById('presets'),
+    presetsHint: document.getElementById('presetsHint'),
+    rescan: document.getElementById('rescan'),
     form: document.getElementById('form'),
     displayName: document.getElementById('displayName'),
     route: document.getElementById('route'),
@@ -249,6 +297,7 @@
     models: document.getElementById('models'),
     addModel: document.getElementById('addModel'),
     save: document.getElementById('save'),
+    test: document.getElementById('test'),
     status: document.getElementById('status'),
     close: document.getElementById('close'),
   }
@@ -391,6 +440,130 @@
     }
   }
 
+  // 预设卡片：本地/云端标记、探测状态、一键套用。
+  const presetStateText = (preset) => {
+    if (!preset.local) return ''
+    if (preset.available === false) return '未检测到本地服务'
+    const count = Array.isArray(preset.models) ? preset.models.length : 0
+    return count > 0 ? `已检测到 ${count} 个本地模型` : '本地服务在跑，但还没加载模型'
+  }
+
+  const fillFormFromProvider = (provider) => {
+    els.displayName.value = provider.displayName || ''
+    els.route.value = provider.route || ''
+    els.baseURL.value = provider.baseURL || ''
+    els.apiKey.value = ''
+    if (provider.api) {
+      const known = [...els.protocol.options].some(option => option.value === provider.api)
+      if (!known) {
+        const option = document.createElement('option')
+        option.value = provider.api
+        option.textContent = protocolLabel(provider.api)
+        els.protocol.append(option)
+      }
+      els.protocol.value = provider.api
+    }
+    els.models.textContent = ''
+    const models = Array.isArray(provider.models) ? provider.models : []
+    if (models.length === 0) addModelRow()
+    for (const model of models) addModelRow({ id: model.id, name: model.name })
+  }
+
+  const renderPresets = (presets) => {
+    els.presets.textContent = ''
+    if (!Array.isArray(presets) || presets.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'empty'
+      empty.textContent = '暂无可用预设'
+      els.presets.append(empty)
+      return
+    }
+    for (const preset of presets) {
+      const card = document.createElement('div')
+      card.className = 'preset'
+
+      const head = document.createElement('div')
+      head.className = 'head'
+      const title = document.createElement('span')
+      title.className = 'title'
+      title.textContent = preset.label
+      head.append(title)
+      const badge = document.createElement('span')
+      badge.className = `badge ${preset.local ? 'local' : 'cloud'}`
+      badge.textContent = preset.local ? '本地' : '云端'
+      head.append(badge)
+
+      const desc = document.createElement('div')
+      desc.className = 'desc'
+      desc.textContent = preset.note || ''
+
+      const url = document.createElement('div')
+      url.className = 'url'
+      url.textContent = preset.baseURL
+
+      const foot = document.createElement('div')
+      foot.className = 'foot'
+      const use = document.createElement('button')
+      use.type = 'button'
+      use.className = 'use'
+      use.textContent = '使用'
+      use.addEventListener('click', async () => {
+        if (busy) return
+        busy = true
+        use.disabled = true
+        setStatus(`正在套用 ${preset.label}…`)
+        const result = await api.applyPreset({ preset: preset.id })
+        busy = false
+        use.disabled = false
+        if (!result?.ok) {
+          setStatus(result?.error || '套用预设失败', 'error')
+          return
+        }
+        fillFormFromProvider(result.provider)
+        els.route.dispatchEvent(new Event('input'))
+        setStatus(`已填入 ${preset.label}，确认无误后点保存`, 'ok')
+      })
+      foot.append(use)
+
+      const stateText = presetStateText(preset)
+      if (stateText) {
+        const stateEl = document.createElement('span')
+        stateEl.className = `state ${preset.available ? 'on' : 'off'}`
+        stateEl.textContent = stateText
+        foot.append(stateEl)
+      }
+
+      card.append(head, desc, url, foot)
+      els.presets.append(card)
+    }
+  }
+
+  const refreshPresets = async ({ force = false } = {}) => {
+    els.presets.textContent = ''
+    const loading = document.createElement('div')
+    loading.className = 'empty'
+    loading.textContent = force ? '正在检测本地模型…' : '正在读取…'
+    els.presets.append(loading)
+    els.rescan.disabled = true
+    const result = await api.presets({ force })
+    els.rescan.disabled = false
+    if (!result?.ok) {
+      els.presets.textContent = ''
+      const error = document.createElement('div')
+      error.className = 'empty'
+      error.textContent = cleanText(result?.error || '读取模型预设失败')
+      els.presets.append(error)
+      els.presetsHint.textContent = ''
+      return
+    }
+    renderPresets(result.presets)
+    const local = result.local || { targets: [], anyAvailable: false }
+    const found = (local.targets || []).filter(item => item.available)
+    els.presetsHint.textContent = local.anyAvailable
+      ? `已检测到本地服务：${found.map(item => item.label).join('、')}`
+      : '未检测到本地模型服务，可手动填写 Base URL 接入'
+  }
+
   const applyState = (next) => {
     state = {
       providers: Array.isArray(next.providers) ? next.providers : [],
@@ -429,6 +602,30 @@
     }
     if (!state.writable) setStatus('当前配置为只读，无法保存', 'error')
   }
+
+  els.rescan.addEventListener('click', () => { void refreshPresets({ force: true }) })
+
+  els.test.addEventListener('click', async () => {
+    if (busy) return
+    const baseURL = els.baseURL.value.trim()
+    if (!baseURL) return setStatus('请先填写 Base URL 再测试连接', 'error')
+    busy = true
+    els.test.disabled = true
+    setStatus('正在测试连接…')
+    const result = await api.testConnection({
+      api: els.protocol.value,
+      baseURL,
+      apiKey: els.apiKey.value.trim(),
+    })
+    busy = false
+    els.test.disabled = false
+    if (result?.ok) {
+      const models = Array.isArray(result.models) ? result.models : []
+      setStatus(models.length > 0 ? `连接正常，发现 ${models.length} 个模型` : '连接正常', 'ok')
+      return
+    }
+    setStatus(result?.message || result?.error || '连接测试失败', 'error')
+  })
 
   els.addModel.addEventListener('click', () => addModelRow({}, true))
 
@@ -501,7 +698,7 @@
   })
 
   addModelRow()
-  load()
+  load().then(() => refreshPresets())
   window.scrollTo(0, 0)
 })()
 </script>

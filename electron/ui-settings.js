@@ -5,6 +5,7 @@ const DEFAULTS = {
   selectionEntry: true,
   aiPanel: true,
   railVisible: true,
+  verticalTabs: false,
 }
 
 export class UiSettingsStore {

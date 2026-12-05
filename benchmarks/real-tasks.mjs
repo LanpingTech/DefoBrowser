@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { REAL_TASK_MIN, buildRealBenchTasks } from './real-tasks-catalog.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..')
@@ -16,6 +17,17 @@ const arg = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
 }
 const live = !args.includes('--no-live')
+
+// `--list` 只打印任务名，不加载 endpoint、不启动 fixture server、不执行任务。
+if (args.includes('--list')) {
+  const listed = buildRealBenchTasks({
+    fixture: 'http://127.0.0.1/',
+    uploadPath: join(tmpdir(), 'defo-real-bench-upload.txt'),
+    live,
+  })
+  console.log(JSON.stringify(listed.map(task => task.name), null, 2))
+  process.exit(0)
+}
 
 function endpointCandidates() {
   const explicit = arg('--endpoint', process.env.DEFO_AGENT_ENDPOINT)
@@ -92,102 +104,30 @@ if (policyFile) {
     policyPatched = true
   } catch {}
 }
-const space = `real-bench-${Date.now()}`
-const call = async (tool, args = {}) => {
+const runId = Date.now()
+// 单次调用的超时上限：线上站点打不通时快速失败，而不是让整轮基准挂死。
+const REQUEST_TIMEOUT_MS = Math.max(5000, Number(process.env.DEFO_BENCH_TIMEOUT_MS) || 45_000)
+// 每个任务用一个独立空间：某个线上站点卡死时，不会把后面的任务一起堵住。
+const call = async (space, tool, args = {}) => {
   const res = await fetch(`${endpoint.url}/call`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${endpoint.token}` },
     body: JSON.stringify({ space, tool, args }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   const body = await res.json()
   if (!body.ok) throw new Error(`${tool}: ${body.error || 'failed'}`)
   return body.value
 }
 
-const tasks = [
-  {
-    name: '订单筛选与异步结果',
-    steps: [
-      { tool: 'browser_open', args: { url: fixture } },
-      { tool: 'browser_fill', args: { fields: [{ selector: '#keyword', value: '咖啡杯' }] } },
-      { tool: 'browser_select_option', args: { selector: '#status', value: 'paid' } },
-      { tool: 'browser_click', args: { selector: '#filter' } },
-      { tool: 'browser_click', args: { selector: '#later' } },
-      { tool: 'browser_wait_for', args: { selector: '#later-ok', timeoutMs: 5000 } },
-      { tool: 'browser_assert', args: { selector: '#later-ok', text: '结果已加载', timeoutMs: 3000 } },
-      { tool: 'browser_assert', args: { selector: '#status', value: 'paid', timeoutMs: 2000 } },
-    ],
-  },
-  {
-    name: '悬停双击与下拉',
-    steps: [
-      { tool: 'browser_open', args: { url: fixture } },
-      { tool: 'browser_hover', args: { selector: '#hover' } },
-      { tool: 'browser_assert', args: { selector: '#hover-out', text: '已悬停' } },
-      { tool: 'browser_double_click', args: { selector: '#dbl' } },
-      { tool: 'browser_assert', args: { selector: '#dbl-out', text: '已双击' } },
-    ],
-  },
-  {
-    name: '角色定位与自然语言断言',
-    steps: [
-      { tool: 'browser_open', args: { url: fixture } },
-      { tool: 'browser_click', args: { role: 'button', name: '筛选' } },
-      { tool: 'browser_ai_query', args: { question: '标题是什么' }, check: 'aiTitle' },
-      { tool: 'browser_ai_assert', args: { statement: '页面包含 订单工作台', timeoutMs: 1500 }, check: 'aiAssert' },
-      { tool: 'browser_checkpoint', args: { action: 'get' }, check: 'checkpoint' },
-    ],
-  },
-  {
-    name: '上传校验',
-    steps: [
-      { tool: 'browser_open', args: { url: fixture } },
-      { tool: 'browser_upload_file', args: { selector: '#file', filePath: join(tmpdir(), 'defo-real-bench-upload.txt') } },
-      { tool: 'browser_assert', args: { selector: '#file', expression: undefined, timeoutMs: 2000 }, custom: 'upload' },
-    ],
-  },
-  {
-    name: '下载对账单',
-    steps: [
-      { tool: 'browser_open', args: { url: fixture } },
-      { tool: 'browser_download', args: { url: `${fixture}file.txt` }, check: 'download' },
-    ],
-  },
-  {
-    name: '诊断与对话框',
-    steps: [
-      { tool: 'browser_open', args: { url: fixture } },
-      { tool: 'browser_console', args: {} , check: 'console' },
-      { tool: 'browser_network', args: { urlContains: '/missing', limit: 20 }, check: 'network' },
-      { tool: 'browser_click', args: { selector: '#dialog' } },
-      { tool: 'browser_dialog', args: { action: 'inspect' }, check: 'dialog' },
-    ],
-  },
-]
-
-if (live) {
-  tasks.push(
-    {
-      name: '线上示例页',
-      steps: [
-        { tool: 'browser_open', args: { url: 'https://example.com/' } },
-        { tool: 'browser_assert', args: { expression: `document.title.toLowerCase().includes('example')`, timeoutMs: 8000 } },
-      ],
-    },
-    {
-      name: '线上搜索页',
-      steps: [
-        { tool: 'browser_open', args: { url: 'https://www.bing.com/search?q=Defo%E6%99%BA%E8%83%BD%E6%B5%8F%E8%A7%88%E5%99%A8' } },
-        { tool: 'browser_assert', args: { selector: '#b_results, main', state: 'exists', timeoutMs: 8000 } },
-      ],
-    },
-  )
-}
-
 writeFileSync(join(tmpdir(), 'defo-real-bench-upload.txt'), 'upload fixture\n')
 
+const tasks = buildRealBenchTasks({ fixture, uploadPath: join(tmpdir(), 'defo-real-bench-upload.txt'), live })
+if (tasks.length < REAL_TASK_MIN) throw new Error('real benchmark needs at least 30 tasks')
+
 const results = []
-for (const task of tasks) {
+for (const [index, task] of tasks.entries()) {
+  const space = `real-bench-${runId}-${index}`
   const started = performance.now()
   let ok = true
   let error = ''
@@ -195,12 +135,12 @@ for (const task of tasks) {
   try {
     for (const step of task.steps) {
       if (step.custom === 'upload') {
-        const result = await call('browser_execute', { script: `return document.querySelector('#file').files[0]?.name || ''` })
+        const result = await call(space, 'browser_execute', { script: `return document.querySelector('#file').files[0]?.name || ''` })
         checkValues.upload = result?.value
         if (result?.value !== 'defo-real-bench-upload.txt') throw new Error(`upload mismatch: ${result?.value}`)
         continue
       }
-      const value = await call(step.tool, step.args ?? {})
+      const value = await call(space, step.tool, step.args ?? {})
       if (step.check === 'download') {
         const text = readFileSync(value.path, 'utf8')
         checkValues.download = { path: value.path, bytes: value.bytes }
@@ -249,6 +189,7 @@ for (const task of tasks) {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${endpoint.token}` },
     body: JSON.stringify({ space, tool: 'browser_close_space', args: {} }),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   }).catch(() => {})
 }
 
@@ -267,7 +208,28 @@ for (const item of results) {
 const passed = results.filter(item => item.ok).length
 console.log(`\n${passed}/${results.length} 通过`)
 
-const report = { version: VERSION, at: new Date().toISOString(), fixture, live, passed, total: results.length, results }
+// 延迟分位：成功任务的耗时分布，用于跟 docs/benchmark.md 的口径对齐。
+const timings = results.filter(item => item.ok).map(item => item.ms).sort((a, b) => a - b)
+const percentile = ratio => (timings.length === 0 ? 0 : timings[Math.min(timings.length - 1, Math.ceil(timings.length * ratio) - 1)])
+const latency = {
+  n: timings.length,
+  p50: percentile(0.5),
+  p95: percentile(0.95),
+  max: timings.length > 0 ? timings[timings.length - 1] : 0,
+}
+console.log(`成功任务延迟：p50 ${latency.p50} ms · p95 ${latency.p95} ms · max ${latency.max} ms`)
+
+const report = {
+  version: VERSION,
+  at: new Date().toISOString(),
+  fixture,
+  live,
+  passed,
+  total: results.length,
+  latency,
+  timeoutMs: REQUEST_TIMEOUT_MS,
+  results,
+}
 mkdirSync(join(REPO, 'benchmarks'), { recursive: true })
 const out = join(REPO, 'benchmarks', 'real-results.json')
 writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`)

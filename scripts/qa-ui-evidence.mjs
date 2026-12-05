@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
-const DEMO_HTML = `<!doctype html>
+const DEMO_HTML = (version) => `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -34,7 +34,7 @@ const DEMO_HTML = `<!doctype html>
   <div class="hero">
     <div>
       <h1>示例商城 · 订单工作台</h1>
-      <p>这是一个本地演示页面，用于展示 Defo 智能浏览器 0.0.5 的三栏界面。</p>
+      <p>这是一个本地演示页面，用于展示 Defo 智能浏览器 ${version} 的三栏界面。</p>
     </div>
     <span class="pill">本地演示数据</span>
   </div>
@@ -197,6 +197,31 @@ async function captureContents(contents, file, rect) {
   return { width: size.width, height: size.height }
 }
 
+// 只截「模型预设」这一节：上面是用户自己的提供商列表，不能进证据。
+async function capturePresetSection(settings, file) {
+  await settings.executeJavaScript(`(() => {
+    const section = document.getElementById('presets')?.closest('section')
+    section?.scrollIntoView({ block: 'start' })
+    return true
+  })()`, true).catch(() => {})
+  await delay(300)
+  const rect = await settings.executeJavaScript(`(() => {
+    const section = document.getElementById('presets')?.closest('section')
+    if (!section) return null
+    const r = section.getBoundingClientRect()
+    const pageY = r.top + window.scrollY
+    const top = Math.max(0, Math.floor(r.top) - 2)
+    return {
+      x: Math.max(0, Math.floor(r.left) - 2),
+      y: Math.max(0, Math.floor(pageY) - 2),
+      width: Math.min(window.innerWidth, Math.ceil(r.width) + 4),
+      height: Math.max(40, Math.min(window.innerHeight - top, Math.ceil(r.height) + 4)),
+    }
+  })()`, true).catch(() => null)
+  if (!rect) throw new Error('preset section rect not found')
+  return captureContents(settings, file, rect)
+}
+
 async function waitForWebContents(match, timeoutMs = 8000) {
   let found
   await waitUntil(() => {
@@ -209,8 +234,26 @@ async function waitForWebContents(match, timeoutMs = 8000) {
   return found
 }
 
+// 模型设置窗口要等右侧 Agent 面板就绪才会打开（否则报"服务尚未就绪"），
+// 所以这里重试到它真的开出来为止，并把最后一次的错误原因记下来。
+async function openModelSettingsWindow(ctx, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs
+  let lastError = ''
+  while (Date.now() < deadline) {
+    const result = await ctx.railView.webContents
+      .executeJavaScript('window.workbench.openModelSettings()', true)
+      .catch(error => ({ ok: false, error: String(error?.message || error) }))
+    if (result?.ok) return { ok: true, result }
+    lastError = String(result?.error || 'unknown')
+    await delay(400)
+  }
+  return { ok: false, error: lastError }
+}
+
 export async function runUiEvidence(ctx) {
-  const outDir = join(ctx.root, 'docs', 'qa', '0.0.5')
+  // 证据目录跟版本号走：升版后自动写到新目录，不会覆盖旧版本的证据。
+  const version = String(ctx.version || '').trim() || '0.0.5'
+  const outDir = join(ctx.root, 'docs', 'qa', version)
   mkdirSync(outDir, { recursive: true })
   const report = {
     generatedAt: new Date().toISOString(),
@@ -219,7 +262,7 @@ export async function runUiEvidence(ctx) {
       '由 DEFO_QA_EVIDENCE=1 启动的真实应用生成。',
       '300/360px 按钮测量会临时把隐藏按钮设为可见并填入定长文案，用于验证排版，不代表真实业务状态。',
       '截图使用本地演示页面，未包含用户书签、密码或历史内容。',
-      '模型设置深色截图只截取通用表单区域，刻意避开用户已配置的提供商列表。',
+      '模型设置截图只截取「模型预设」一节，刻意避开用户已配置的提供商列表。',
     ],
     layout: {},
     perf: {},
@@ -239,16 +282,16 @@ export async function runUiEvidence(ctx) {
 
     server = createServer((request, response) => {
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
-      response.end(DEMO_HTML)
+      response.end(DEMO_HTML(version))
     })
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
     const port = server.address().port
     const demoUrl = `http://127.0.0.1:${port}/`
 
-    const workspace = ctx.createWorkspace('0.0.5 界面验收')
+    const workspace = ctx.createWorkspace(`${version} 界面验收`)
     qaWorkspaceId = workspace.id
     ctx.switchWorkspace(qaWorkspaceId)
-    const key1 = ctx.createDemoTab(demoUrl, 'Defo 0.0.5 示例')
+    const key1 = ctx.createDemoTab(demoUrl, `Defo ${version} 示例`)
     await delay(700)
     const key2 = ctx.createDemoTab(`${demoUrl}?tab=2`, '订单筛选示例')
     await delay(700)
@@ -304,6 +347,86 @@ export async function runUiEvidence(ctx) {
     }
     ctx.setRailWidth(360)
 
+    try {
+      const beforeVertical = await railEval(ctx.railView, `window.workbench.uiSettings().then(result => result?.settings?.verticalTabs === true)`)
+      ctx.setRailWidth(300)
+      await railEval(ctx.railView, `window.workbench.setUiSetting('verticalTabs', true)`)
+      await delay(300)
+      report.layout['300-vertical'] = await railEval(ctx.railView, layoutProbeScript())
+      report.screenshots['rail-300-vertical'] = await captureContents(ctx.railView.webContents, join(outDir, 'rail-300-vertical.png'))
+      await railEval(ctx.railView, `window.workbench.setUiSetting('verticalTabs', ${beforeVertical === true})`)
+      await delay(200)
+    } catch (error) {
+      report.verticalTabs = { error: String(error?.message || error) }
+    }
+    ctx.setRailWidth(360)
+
+    // 站点工具包分区单独取证：滚动到该分区再截图，并复测这一屏的排版。
+    try {
+      const scrolled = await railEval(ctx.railView, `(() => {
+        const section = document.querySelector('section[data-section="site-toolkits"]')
+        if (!section) return false
+        section.classList.remove('collapsed')
+        const main = document.querySelector('main')
+        if (!main) return false
+        main.scrollTop = section.getBoundingClientRect().top + main.scrollTop - 8
+        return true
+      })()`)
+      if (scrolled) {
+        await delay(350)
+        report.layout['site-toolkits'] = await railEval(ctx.railView, layoutProbeScript())
+        report.screenshots['rail-site-toolkits'] = await captureContents(ctx.railView.webContents, join(outDir, 'rail-site-toolkits.png'))
+      }
+      await railEval(ctx.railView, `(() => { const main = document.querySelector('main'); if (main) main.scrollTop = 0; return true })()`)
+      await delay(150)
+    } catch (error) {
+      report.siteToolkits = { error: String(error?.message || error) }
+    }
+
+    // 模型设置窗口：预设卡片 + 本地探测状态 + 测试连接按钮（浅色）。
+    try {
+      const opened = await openModelSettingsWindow(ctx)
+      if (!opened.ok) throw new Error(`model settings did not open: ${opened.error}`)
+      const settings = await waitForWebContents(contents => contents.getURL().includes('model-settings.html') && !contents.isLoading())
+      if (!settings) throw new Error('model settings window not found')
+      const ready = await waitUntil(async () => {
+        return await settings.executeJavaScript('document.querySelectorAll(".preset").length > 0', true).catch(() => false)
+      }, 15000)
+      if (!ready) throw new Error('preset cards did not render')
+      await delay(400)
+      report.modelSettings = await settings.executeJavaScript(`(() => {
+        const cards = [...document.querySelectorAll('.preset')]
+        const page = document.querySelector('.page')
+        return {
+          viewport: { width: innerWidth, height: innerHeight },
+          overflowX: document.documentElement.scrollWidth - innerWidth,
+          presetCount: cards.length,
+          hint: document.getElementById('presetsHint')?.textContent || '',
+          hasTestButton: Boolean(document.getElementById('test')),
+          pageOverflowX: page ? page.scrollWidth - page.clientWidth : null,
+          cards: cards.map(card => ({
+            title: card.querySelector('.title')?.textContent || '',
+            badge: card.querySelector('.badge')?.textContent || '',
+            state: card.querySelector('.state')?.textContent || '',
+            url: card.querySelector('.url')?.textContent || '',
+            hasUseButton: Boolean(card.querySelector('.use')),
+            fits: card.scrollWidth <= card.clientWidth + 1,
+          })),
+          allFits: cards.every(card => card.scrollWidth <= card.clientWidth + 1),
+        }
+      })()`, true)
+      // 只截预设区，避免把用户已配置的提供商列表带进证据。
+      try {
+        report.screenshots.modelSettingsPresets = await capturePresetSection(settings, join(outDir, 'model-settings-presets.png'))
+      } catch (error) {
+        report.screenshots.modelSettingsPresets = { error: String(error?.message || error) }
+      }
+      await settings.executeJavaScript('window.modelSettings.close()', true).catch(() => {})
+      await delay(250)
+    } catch (error) {
+      report.modelSettings = { error: String(error?.message || error) }
+    }
+
     const tabSwitch = []
     if (demoKeys.length >= 2) {
       for (let index = 0; index < 20; index += 1) {
@@ -358,8 +481,8 @@ export async function runUiEvidence(ctx) {
     ctx.setRailWidth(360)
     await delay(500)
     try {
-      const shot = await captureWindow({ win: ctx.win, file: join(outDir, 'defo-0.0.5.png') })
-      copyFileSync(join(outDir, 'defo-0.0.5.png'), join(ctx.root, 'docs', 'screenshot.png'))
+      const shot = await captureWindow({ win: ctx.win, file: join(outDir, `defo-${version}.png`) })
+      copyFileSync(join(outDir, `defo-${version}.png`), join(ctx.root, 'docs', 'screenshot.png'))
       report.screenshots.window = shot
     } catch (error) {
       report.screenshots.window = { error: String(error?.message || error) }
@@ -387,12 +510,17 @@ export async function runUiEvidence(ctx) {
       }
 
       try {
-        void ctx.railView.webContents.executeJavaScript('window.workbench.openModelSettings()', true).catch(() => {})
+        const opened = await openModelSettingsWindow(ctx)
+        if (!opened.ok) throw new Error(`model settings did not open: ${opened.error}`)
         const settings = await waitForWebContents(contents => contents.getURL().includes('model-settings.html') && !contents.isLoading())
-        if (!settings) throw new Error('model settings did not open')
-        await delay(350)
-        report.screenshots.modelSettingsDark = await captureContents(settings, join(outDir, 'model-settings-dark.png'), { x: 0, y: 290, width: 700, height: 330 })
-        report.screenshots.modelSettingsDark.note = 'cropped to the generic form area; provider list excluded'
+        if (!settings) throw new Error('model settings window not found')
+        const ready = await waitUntil(async () => {
+          return await settings.executeJavaScript('document.querySelectorAll(".preset").length > 0', true).catch(() => false)
+        }, 15000)
+        if (!ready) throw new Error('preset cards did not render')
+        await delay(400)
+        report.screenshots.modelSettingsDark = await capturePresetSection(settings, join(outDir, 'model-settings-dark.png'))
+        report.screenshots.modelSettingsDark.note = 'cropped to the preset section; provider list excluded'
         await settings.executeJavaScript('window.modelSettings.close()', true).catch(() => {})
         await delay(250)
       } catch (error) {

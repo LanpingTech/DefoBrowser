@@ -11,6 +11,17 @@ import { answerPageQuestion, evaluateStatement } from './page-query.js'
 import { KeyedSerialQueue } from './serial-queue.js'
 import { restrictFileToCurrentUser } from './secure-file.js'
 import { detectPromptInjection, summarizeInjectionReport } from './untrusted-content.js'
+import {
+  TOOLKIT_ACTIONS,
+  buildToolkitSteps,
+  checkToolkitRunnable,
+  findToolkit,
+  inferToolkitSite,
+  normalizeToolkitAction,
+  normalizeToolkitSite,
+  summarizeToolkit,
+  toolkitActionCategory,
+} from './toolkit-runner.js'
 
 const MAX_BODY = 1024 * 1024
 const TOOL_PREFIX = 'external:'
@@ -285,7 +296,20 @@ function reserveDownloadPath(dir, url) {
 }
 
 function siteOfUrl(url) {
-  try { return new URL(String(url ?? '')).hostname.toLowerCase() } catch { return '' }
+  const text = String(url ?? '')
+  // 只认 http/https：新建空间时的错误页（chrome-error://…）不能当成站点。
+  if (!/^https?:\/\//i.test(text)) return ''
+  try { return new URL(text).hostname.toLowerCase() } catch { return '' }
+}
+
+// 读标签失败不应该让工具包整体不可用，退化成“当前站点未知”。
+async function listSessionTabs(provider, session) {
+  try {
+    const tabs = await provider.listTabs(session)
+    return Array.isArray(tabs) ? tabs : []
+  } catch {
+    return []
+  }
 }
 
 function memoryFile(dir, site) {
@@ -698,6 +722,7 @@ function usesScript(args) {
 }
 
 export function toolCategories(tool, args) {
+  if (tool === 'browser_toolkit') return [toolkitActionCategory(args?.action)]
   if (tool === 'browser_batch') return batchCategories(args)
   if (tool === 'browser_assert') return usesScript(args) ? ['execute'] : ['read']
   if (tool === 'browser_wait_for') {
@@ -725,6 +750,12 @@ function approvalSummary(tool, args) {
     const labels = toolCategories(tool, args).map(category => POLICY_LABELS[category] ?? category)
     return `批量操作：${labels.join('；') || '网页操作'}`
   }
+  if (tool === 'browser_toolkit') {
+    const action = normalizeToolkitAction(args?.action)
+    const label = POLICY_LABELS[toolkitActionCategory(action)] ?? '站点工具包'
+    const name = String(args?.name ?? args?.id ?? '').trim()
+    return name ? `${label}：${name}` : `${label}（${action || '未知动作'}）`
+  }
   const category = toolCategories(tool, args)[0] ?? actionCategory(tool)
   return category ? `${POLICY_LABELS[category] ?? '网页操作'}：${tool}` : String(tool)
 }
@@ -736,7 +767,7 @@ async function approvalSite(state, tool, args) {
   try {
     const tabs = await state.provider.listTabs(state.session)
     const active = tabs.find(tab => tab.active) ?? tabs[0]
-    return new URL(String(active?.url ?? '')).hostname
+    return siteOfUrl(active?.url)
   } catch {
     return ''
   }
@@ -1153,6 +1184,9 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
   const categories = toolCategories(tool, input)
   if (tool === 'browser_batch') {
     if (meta && categories.length > 0) meta.category = categories.join(',')
+  } else if (tool === 'browser_toolkit') {
+    // 工具包的每一步都会各自走站点策略与人工审批，这里不重复拦截，避免同一次操作弹两次确认。
+    if (meta) meta.category = categories.join(',')
   } else {
     await authorizeToolCall(state, tool, input, meta)
   }
@@ -1444,6 +1478,95 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       }
       throw new Error('browser_workflow: action must be list, get, save, run, delete or reset')
     }
+    case 'browser_toolkit': {
+      const store = state.toolkitStore
+      if (!store || typeof store.list !== 'function') {
+        throw new Error('browser_toolkit: 站点工具包功能不可用')
+      }
+      const action = normalizeToolkitAction(input.action ?? 'list')
+      if (!action) {
+        throw new Error(`browser_toolkit: action must be one of ${TOOLKIT_ACTIONS.join(', ')}`)
+      }
+      const tabs = await listSessionTabs(provider, session)
+      const active = tabs.find(tab => tab.active) ?? tabs[0]
+      const activeSite = normalizeToolkitSite(siteOfUrl(active?.url))
+      // 新开的 Agent 空间会继承人类当前页面的地址，所以这里拿到的就是"当前站点"。
+      const rawSite = String(input.site ?? '').trim()
+      const listAll = rawSite === '*'
+      const wantedSite = listAll ? '' : (normalizeToolkitSite(rawSite) || activeSite)
+
+      if (action === 'list') {
+        const all = store.list()
+        const items = listAll
+          ? all
+          : (wantedSite ? all.filter(item => normalizeToolkitSite(item.site) === wantedSite) : all)
+        return {
+          site: wantedSite,
+          currentSite: activeSite,
+          toolkits: items.map(summarizeToolkit),
+        }
+      }
+      if (action === 'get') {
+        const item = findToolkit(store.list(), { id: input.id, name: input.name, site: wantedSite })
+        if (!item) throw new Error(`browser_toolkit: 未找到工具包 "${String(input.name ?? input.id ?? '').trim()}"`)
+        return {
+          toolkit: {
+            ...summarizeToolkit(item),
+            tools: item.steps.map(step => step.tool),
+          },
+        }
+      }
+      if (action === 'save') {
+        const name = String(input.name ?? '').trim().slice(0, 40)
+        if (!name) throw new Error('browser_toolkit: name is required')
+        const supplied = Array.isArray(input.steps) ? input.steps : state.history
+        const steps = buildToolkitSteps(supplied)
+        if (steps.length === 0) {
+          throw new Error('browser_toolkit: 没有可保存的步骤；先执行一次任务，或直接传入 steps')
+        }
+        const site = inferToolkitSite(steps, wantedSite)
+        if (!site) throw new Error('browser_toolkit: 无法确定站点，请显式传入 site')
+        const saved = store.save({ site, name, steps })
+        return { toolkit: summarizeToolkit(saved) }
+      }
+      if (action === 'enable' || action === 'disable') {
+        const item = findToolkit(store.list(), { id: input.id, name: input.name, site: wantedSite })
+        if (!item) throw new Error(`browser_toolkit: 未找到工具包 "${String(input.name ?? input.id ?? '').trim()}"`)
+        const updated = store.setEnabled(item.id, action === 'enable')
+        return { toolkit: summarizeToolkit(updated) }
+      }
+      if (action === 'delete') {
+        const item = findToolkit(store.list(), { id: input.id, name: input.name, site: wantedSite })
+        if (!item) throw new Error(`browser_toolkit: 未找到工具包 "${String(input.name ?? input.id ?? '').trim()}"`)
+        store.remove(item.id)
+        return { deleted: true, id: item.id, name: item.name }
+      }
+      // action === 'run'
+      const item = findToolkit(store.list(), { id: input.id, name: input.name, site: wantedSite })
+      if (!item) throw new Error(`browser_toolkit: 未找到工具包 "${String(input.name ?? input.id ?? '').trim()}"`)
+      const check = checkToolkitRunnable(item, { activeSite })
+      if (!check.ok) throw new Error(`browser_toolkit: ${check.reason}`)
+      const stepCategories = [...new Set(item.steps.flatMap(step => toolCategories(step.tool, step.args)))]
+      if (meta) meta.category = (stepCategories.length > 0 ? stepCategories : categories).join(',')
+      if (meta) meta.site = item.site
+      const params = input.params && typeof input.params === 'object' ? input.params : {}
+      const results = []
+      for (let index = 0; index < item.steps.length; index += 1) {
+        const step = item.steps[index]
+        if (!step || typeof step.tool !== 'string') {
+          throw new Error(`browser_toolkit: 第 ${index + 1} 步无效`)
+        }
+        const args = applyWorkflowParams(step.args ?? {}, params)
+        try {
+          await callTool(state, viewHost, { space: state.label, tool: step.tool, args })
+          results.push({ step: index + 1, tool: step.tool, ok: true })
+          recordWorkflowStep(state, { tool: step.tool, args })
+        } catch (error) {
+          throw new Error(`browser_toolkit: 第 ${index + 1} 步 (${step.tool}) 失败：${String(error?.message || error)}`)
+        }
+      }
+      return { site: item.site, name: item.name, steps: results.length, results }
+    }
     case 'browser_checkpoint': {
       const action = String(input.action ?? 'get').toLowerCase()
       if (action === 'clear') {
@@ -1521,7 +1644,7 @@ export async function executeWithReceipt(entry, execute) {
   return result
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir, toolkitStore }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -1592,6 +1715,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       memoryDir: siteMemoryDir,
       workflowDir,
       selectorCache,
+      toolkitStore: toolkitStore ?? null,
       checkpointDir: checkpointDir ? String(checkpointDir) : '',
       history: [],
       onApproval,
@@ -1857,6 +1981,38 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
               at: new Date().toISOString(),
               space: label,
               tool: 'workflow_run',
+              ok,
+            })
+          } catch {}
+        }
+      })
+    },
+    runToolkit: async (target, params = {}) => {
+      const id = String(target?.id ?? '').trim()
+      const name = String(target?.name ?? (typeof target === 'string' ? target : '')).trim()
+      const label = `工具包 · ${name || id}`.slice(0, 80)
+      return await spaceQueue.run(spaceKeyOf(label), async () => {
+        const state = await openSpace(label)
+        state.inFlight += 1
+        state.lastUsedAt = Date.now()
+        clearCheckpointTimer(state)
+        let ok = false
+        try {
+          const value = await callTool(state, viewHost, {
+            space: label,
+            tool: 'browser_toolkit',
+            args: { action: 'run', ...(id ? { id } : { name }), params },
+          })
+          ok = true
+          return { ...value, space: label }
+        } finally {
+          state.inFlight -= 1
+          state.lastUsedAt = Date.now()
+          try {
+            onAudit?.({
+              at: new Date().toISOString(),
+              space: label,
+              tool: 'toolkit_run',
               ok,
             })
           } catch {}

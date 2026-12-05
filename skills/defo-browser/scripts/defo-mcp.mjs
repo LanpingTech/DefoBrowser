@@ -317,6 +317,23 @@ const TOOLS = [
     },
   },
   {
+    name: 'defo_toolkit',
+    description: 'List, inspect, run, save, enable, disable or delete site toolkits — reusable per-site step sequences learned from past runs. Running one checks that it is enabled and belongs to the current site. Listing defaults to the current site; pass site="*" for every site.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        space: { type: 'string' },
+        action: { type: 'string', enum: ['list', 'get', 'run', 'save', 'enable', 'disable', 'delete'] },
+        name: { type: 'string' },
+        site: { type: 'string', description: 'Host name to scope to, or "*" for all sites.' },
+        id: { type: 'string' },
+        steps: { type: 'array', items: { type: 'object' } },
+        params: { type: 'object' },
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'defo_ai_query',
     description: 'Answer a natural-language question about the current page (title, URL, contains, count). Open-ended questions return an excerpt plus needsModel for the caller to judge.',
     inputSchema: {
@@ -385,6 +402,7 @@ const CALL_MAP = {
   defo_dialog: 'browser_dialog',
   defo_memory: 'browser_memory',
   defo_workflow: 'browser_workflow',
+  defo_toolkit: 'browser_toolkit',
   defo_checkpoint: 'browser_checkpoint',
   defo_ai_query: 'browser_ai_query',
   defo_ai_assert: 'browser_ai_assert',

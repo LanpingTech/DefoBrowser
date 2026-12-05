@@ -39,7 +39,7 @@ jobs:
             version = $pkg.version
             url = "https://lanping.tech/defo/Defo-Setup-$($pkg.version).exe"
             sha256 = $hash
-            notes = "Defo智能浏览器 $($pkg.version) · 注入检测 · 密码迁移 · 模型切换 · 步骤可见 · 自动出处校验"
+            notes = "Defo智能浏览器 $($pkg.version) · 浏览器扩展 · 标签自动分组 · 站点工具包 · 模型预设与本地模型 · 数据去向可见"
           }
           $json = $manifest | ConvertTo-Json
           [System.IO.File]::WriteAllText((Join-Path (Get-Location) "dist/latest.json"), $json, (New-Object System.Text.UTF8Encoding($false)))

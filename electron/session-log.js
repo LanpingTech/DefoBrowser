@@ -77,3 +77,21 @@ export function extractLastAssistantText(events) {
   }
   return ''
 }
+
+// 取最后一条用户提问，用来估算这次发出去的提示词大小。
+export function extractLastUserText(events) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event?.type !== 'user/message') continue
+    const content = event?.data?.message?.content
+    if (typeof content === 'string' && content.trim()) return content.trim()
+    if (!Array.isArray(content)) continue
+    const text = content
+      .filter(block => block?.type === 'text' && typeof block.text === 'string')
+      .map(block => block.text.trim())
+      .filter(Boolean)
+      .join('\n\n')
+    if (text) return text
+  }
+  return ''
+}

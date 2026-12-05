@@ -1,0 +1,828 @@
+{
+  "generatedAt": "2026-12-05T08:59:46.080Z",
+  "version": "0.0.6",
+  "notes": [
+    "由 DEFO_QA_EVIDENCE=1 启动的真实应用生成。",
+    "300/360px 按钮测量会临时把隐藏按钮设为可见并填入定长文案，用于验证排版，不代表真实业务状态。",
+    "截图使用本地演示页面，未包含用户书签、密码或历史内容。",
+    "模型设置截图只截取「模型预设」一节，刻意避开用户已配置的提供商列表。"
+  ],
+  "layout": {
+    "300": {
+      "viewport": {
+        "width": 300,
+        "height": 893
+      },
+      "documentOverflowX": 0,
+      "mainOverflowX": 0,
+      "headOverlaps": [],
+      "buttons": {
+        "task-clear-finished": {
+          "label": "清理已完成",
+          "forcedVisible": true,
+          "width": 75,
+          "height": 21.3,
+          "scrollWidth": 75,
+          "clientWidth": 75,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-clear-empty": {
+          "label": "清理空工作区（12）",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 26,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-rename": {
+          "label": "重命名当前工作区",
+          "forcedVisible": true,
+          "width": 136,
+          "height": 26,
+          "scrollWidth": 135,
+          "clientWidth": 135,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-remove": {
+          "label": "删除当前工作区",
+          "forcedVisible": true,
+          "width": 136,
+          "height": 26,
+          "scrollWidth": 135,
+          "clientWidth": 135,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "tabgroup-clear-empty": {
+          "label": "清理空分组（12）",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workflow-clear-unscheduled": {
+          "label": "清理未定时的妙招（12）",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "password-clear": {
+          "label": "清空",
+          "forcedVisible": true,
+          "width": 36,
+          "height": 21.3,
+          "scrollWidth": 36,
+          "clientWidth": 36,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "artifact-clear": {
+          "label": "清空下载",
+          "forcedVisible": true,
+          "width": 136,
+          "height": 28,
+          "scrollWidth": 135,
+          "clientWidth": 135,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-audit-clear": {
+          "label": "清空调用记录",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "human-cancel-all": {
+          "label": "全部忽略",
+          "forcedVisible": true,
+          "width": 62,
+          "height": 21.3,
+          "scrollWidth": 62,
+          "clientWidth": 62,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "refresh-artifacts": {
+          "label": "刷新产物",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-policy": {
+          "label": "站点权限",
+          "forcedVisible": true,
+          "width": 71.3,
+          "height": 28,
+          "scrollWidth": 70,
+          "clientWidth": 70,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-clear-approvals": {
+          "label": "清除站点授权",
+          "forcedVisible": true,
+          "width": 97.3,
+          "height": 28,
+          "scrollWidth": 96,
+          "clientWidth": 96,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        }
+      },
+      "allFits": true
+    },
+    "360": {
+      "viewport": {
+        "width": 360,
+        "height": 893
+      },
+      "documentOverflowX": 0,
+      "mainOverflowX": 0,
+      "headOverlaps": [],
+      "buttons": {
+        "task-clear-finished": {
+          "label": "清理已完成",
+          "forcedVisible": true,
+          "width": 75,
+          "height": 21.3,
+          "scrollWidth": 75,
+          "clientWidth": 75,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-clear-empty": {
+          "label": "清理空工作区（12）",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 26,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-rename": {
+          "label": "重命名当前工作区",
+          "forcedVisible": true,
+          "width": 166,
+          "height": 26,
+          "scrollWidth": 165,
+          "clientWidth": 165,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-remove": {
+          "label": "删除当前工作区",
+          "forcedVisible": true,
+          "width": 166,
+          "height": 26,
+          "scrollWidth": 165,
+          "clientWidth": 165,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "tabgroup-clear-empty": {
+          "label": "清理空分组（12）",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workflow-clear-unscheduled": {
+          "label": "清理未定时的妙招（12）",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "password-clear": {
+          "label": "清空",
+          "forcedVisible": true,
+          "width": 36,
+          "height": 21.3,
+          "scrollWidth": 36,
+          "clientWidth": 36,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "artifact-clear": {
+          "label": "清空下载",
+          "forcedVisible": true,
+          "width": 166,
+          "height": 28,
+          "scrollWidth": 165,
+          "clientWidth": 165,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-audit-clear": {
+          "label": "清空调用记录",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "human-cancel-all": {
+          "label": "全部忽略",
+          "forcedVisible": true,
+          "width": 62,
+          "height": 21.3,
+          "scrollWidth": 62,
+          "clientWidth": 62,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "refresh-artifacts": {
+          "label": "刷新产物",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-policy": {
+          "label": "站点权限",
+          "forcedVisible": true,
+          "width": 71.3,
+          "height": 28,
+          "scrollWidth": 70,
+          "clientWidth": 70,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-clear-approvals": {
+          "label": "清除站点授权",
+          "forcedVisible": true,
+          "width": 97.3,
+          "height": 28,
+          "scrollWidth": 96,
+          "clientWidth": 96,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        }
+      },
+      "allFits": true
+    },
+    "300-vertical": {
+      "viewport": {
+        "width": 300,
+        "height": 893
+      },
+      "documentOverflowX": 0,
+      "mainOverflowX": 0,
+      "headOverlaps": [],
+      "buttons": {
+        "task-clear-finished": {
+          "label": "清理已完成",
+          "forcedVisible": true,
+          "width": 75,
+          "height": 21.3,
+          "scrollWidth": 75,
+          "clientWidth": 75,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-clear-empty": {
+          "label": "清理空工作区（12）",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 26,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-rename": {
+          "label": "重命名当前工作区",
+          "forcedVisible": true,
+          "width": 136,
+          "height": 26,
+          "scrollWidth": 135,
+          "clientWidth": 135,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-remove": {
+          "label": "删除当前工作区",
+          "forcedVisible": true,
+          "width": 136,
+          "height": 26,
+          "scrollWidth": 135,
+          "clientWidth": 135,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "tabgroup-clear-empty": {
+          "label": "清理空分组（12）",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workflow-clear-unscheduled": {
+          "label": "清理未定时的妙招（12）",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "password-clear": {
+          "label": "清空",
+          "forcedVisible": true,
+          "width": 36,
+          "height": 21.3,
+          "scrollWidth": 36,
+          "clientWidth": 36,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "artifact-clear": {
+          "label": "清空下载",
+          "forcedVisible": true,
+          "width": 136,
+          "height": 28,
+          "scrollWidth": 135,
+          "clientWidth": 135,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-audit-clear": {
+          "label": "清空调用记录",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "human-cancel-all": {
+          "label": "全部忽略",
+          "forcedVisible": true,
+          "width": 62,
+          "height": 21.3,
+          "scrollWidth": 62,
+          "clientWidth": 62,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "refresh-artifacts": {
+          "label": "刷新产物",
+          "forcedVisible": true,
+          "width": 280,
+          "height": 28,
+          "scrollWidth": 279,
+          "clientWidth": 279,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-policy": {
+          "label": "站点权限",
+          "forcedVisible": true,
+          "width": 71.3,
+          "height": 28,
+          "scrollWidth": 70,
+          "clientWidth": 70,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-clear-approvals": {
+          "label": "清除站点授权",
+          "forcedVisible": true,
+          "width": 97.3,
+          "height": 28,
+          "scrollWidth": 96,
+          "clientWidth": 96,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        }
+      },
+      "allFits": true
+    },
+    "site-toolkits": {
+      "viewport": {
+        "width": 360,
+        "height": 893
+      },
+      "documentOverflowX": 0,
+      "mainOverflowX": 0,
+      "headOverlaps": [],
+      "buttons": {
+        "task-clear-finished": {
+          "label": "清理已完成",
+          "forcedVisible": true,
+          "width": 75,
+          "height": 21.3,
+          "scrollWidth": 75,
+          "clientWidth": 75,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-clear-empty": {
+          "label": "清理空工作区（12）",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 26,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-rename": {
+          "label": "重命名当前工作区",
+          "forcedVisible": true,
+          "width": 166,
+          "height": 26,
+          "scrollWidth": 165,
+          "clientWidth": 165,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workspace-remove": {
+          "label": "删除当前工作区",
+          "forcedVisible": true,
+          "width": 166,
+          "height": 26,
+          "scrollWidth": 165,
+          "clientWidth": 165,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "tabgroup-clear-empty": {
+          "label": "清理空分组（12）",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "workflow-clear-unscheduled": {
+          "label": "清理未定时的妙招（12）",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "password-clear": {
+          "label": "清空",
+          "forcedVisible": true,
+          "width": 36,
+          "height": 21.3,
+          "scrollWidth": 36,
+          "clientWidth": 36,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "artifact-clear": {
+          "label": "清空下载",
+          "forcedVisible": true,
+          "width": 166,
+          "height": 28,
+          "scrollWidth": 165,
+          "clientWidth": 165,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-audit-clear": {
+          "label": "清空调用记录",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "human-cancel-all": {
+          "label": "全部忽略",
+          "forcedVisible": true,
+          "width": 62,
+          "height": 21.3,
+          "scrollWidth": 62,
+          "clientWidth": 62,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "refresh-artifacts": {
+          "label": "刷新产物",
+          "forcedVisible": true,
+          "width": 340,
+          "height": 28,
+          "scrollWidth": 339,
+          "clientWidth": 339,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-policy": {
+          "label": "站点权限",
+          "forcedVisible": true,
+          "width": 71.3,
+          "height": 28,
+          "scrollWidth": 70,
+          "clientWidth": 70,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        },
+        "agent-clear-approvals": {
+          "label": "清除站点授权",
+          "forcedVisible": true,
+          "width": 97.3,
+          "height": 28,
+          "scrollWidth": 96,
+          "clientWidth": 96,
+          "whiteSpace": "normal",
+          "singleLine": true,
+          "fits": true,
+          "inViewport": true
+        }
+      },
+      "allFits": true
+    }
+  },
+  "perf": {
+    "tabSwitch": {
+      "n": 20,
+      "p50": 24.8,
+      "p95": 35.5,
+      "max": 36.3,
+      "avg": 21.2
+    },
+    "navigate": {
+      "n": 12,
+      "p50": 36.3,
+      "p95": 47.2,
+      "max": 47.2,
+      "avg": 37.3
+    },
+    "contextPanel": {
+      "n": 10,
+      "p50": 218.4,
+      "p95": 233.7,
+      "max": 233.7,
+      "avg": 217.8
+    }
+  },
+  "screenshots": {
+    "rail-300": {
+      "width": 450,
+      "height": 1340
+    },
+    "rail-360": {
+      "width": 540,
+      "height": 1340
+    },
+    "rail-300-vertical": {
+      "width": 450,
+      "height": 1340
+    },
+    "rail-site-toolkits": {
+      "width": 540,
+      "height": 1340
+    },
+    "modelSettingsPresets": {
+      "width": 1007,
+      "height": 628
+    },
+    "window": {
+      "width": 3466,
+      "height": 1866,
+      "name": "Defo智能浏览器"
+    },
+    "dark": {
+      "width": 3466,
+      "height": 1866,
+      "name": "Defo智能浏览器"
+    },
+    "contextPanelDark": {
+      "width": 1124,
+      "height": 909
+    },
+    "modelSettingsDark": {
+      "width": 1007,
+      "height": 628,
+      "note": "cropped to the preset section; provider list excluded"
+    },
+    "confirmDark": {
+      "width": 690,
+      "height": 1280
+    }
+  },
+  "cleanup": {
+    "ok": true
+  },
+  "scrollHint": {
+    "before": {
+      "hidden": false,
+      "scrollHeight": 2113,
+      "clientHeight": 817
+    },
+    "after": {
+      "hidden": true
+    },
+    "pass": true
+  },
+  "modelSettings": {
+    "viewport": {
+      "width": 722,
+      "height": 622
+    },
+    "overflowX": -15,
+    "presetCount": 6,
+    "hint": "未检测到本地模型服务，可手动填写 Base URL 接入",
+    "hasTestButton": true,
+    "pageOverflowX": 0,
+    "cards": [
+      {
+        "title": "DeepSeek",
+        "badge": "云端",
+        "state": "",
+        "url": "https://api.deepseek.com/v1",
+        "hasUseButton": true,
+        "fits": true
+      },
+      {
+        "title": "OpenAI",
+        "badge": "云端",
+        "state": "",
+        "url": "https://api.openai.com/v1",
+        "hasUseButton": true,
+        "fits": true
+      },
+      {
+        "title": "Anthropic",
+        "badge": "云端",
+        "state": "",
+        "url": "https://api.anthropic.com",
+        "hasUseButton": true,
+        "fits": true
+      },
+      {
+        "title": "Google Gemini",
+        "badge": "云端",
+        "state": "",
+        "url": "https://generativelanguage.googleapis.com",
+        "hasUseButton": true,
+        "fits": true
+      },
+      {
+        "title": "Ollama（本地）",
+        "badge": "本地",
+        "state": "未检测到本地服务",
+        "url": "http://127.0.0.1:11434/v1",
+        "hasUseButton": true,
+        "fits": true
+      },
+      {
+        "title": "LM Studio（本地）",
+        "badge": "本地",
+        "state": "未检测到本地服务",
+        "url": "http://127.0.0.1:1234/v1",
+        "hasUseButton": true,
+        "fits": true
+      }
+    ],
+    "allFits": true
+  }
+}

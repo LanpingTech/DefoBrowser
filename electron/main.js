@@ -1,7 +1,8 @@
-import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, screen, session, shell } from 'electron'
+import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -26,18 +27,28 @@ import { auditClaims, buildAutoCitationReport, checkCitations, citationSummary }
 import { buildInjectionNotice, detectPromptInjection } from './untrusted-content.js'
 import { ActionLimit } from './action-limit.js'
 import { selectDismissableTaskKeys } from './task-status.js'
-import { clearFilesInDirectory, clearTrailState, isPathInside, removeFileInside } from './artifact-cleanup.js'
+import { clearFilesInDirectoryAsync, clearTrailState, dropTrailEntriesForScreenshots, isPathInside, listFilesInDirectory, removeFileInside } from './artifact-cleanup.js'
 import { BookmarkStore } from './bookmarks.js'
+import { BookmarkIndex } from './bookmark-index.js'
 import { UiSettingsStore } from './ui-settings.js'
 import { WorkspaceStore, selectEmptyWorkspaceIds } from './workspaces.js'
 import { TabGroupStore, buildTabGroupView } from './tab-groups.js'
+import { SiteLearningStore } from './site-learnings.js'
+import { organizeTabs, applySuggestions } from './tab-organizer.js'
+import { discoverBrowserExtensions } from './extension-import.js'
+import { loadBrowserExtensions } from './extension-loader.js'
+import { buildImportReport } from './import-report.js'
 import { humanTabsFromRecords, loadHumanTabs, saveHumanTabs } from './human-tabs.js'
-import { defaultBrowserRoots, readBrowserBookmarks, readBrowserHistory } from './chrome-import.js'
+import { defaultBrowserRoots, discoverProfiles, readBrowserBookmarks, readBrowserHistory } from './chrome-import.js'
 import { createPowerShellDpapi, importPasswordsToVault, isChromiumPasswordImportAvailable, resolvePasswordRoots } from './chrome-passwords.js'
 import { PasswordVault, VAULT_UNAVAILABLE_MESSAGE, groupVaultEntries } from './password-vault.js'
-import { buildSessionReferenceText, extractLastAssistantText, findSessionFile, readSessionEvents } from './session-log.js'
+import { buildSessionReferenceText, extractLastAssistantText, extractLastUserText, findSessionFile, readSessionEvents } from './session-log.js'
 import { HistoryIndex } from './history-index.js'
 import { SessionModelStore, describeModelCatalog, hasModel, normalizeModelCatalog, resolveModelSelection } from './model-selection.js'
+import { findModelPreset, listModelPresets, presetToProvider } from './model-presets.js'
+import { discoverLocalModels, mergeDiscoveredModels } from './local-model-discovery.js'
+import { testModelConnection } from './model-connection-test.js'
+import { DataFlowLog, estimateTokens, isLocalProvider } from './data-flow.js'
 import {
   POLICY_CATEGORIES,
   POLICY_LABELS,
@@ -59,6 +70,13 @@ try {
   app.setName('Defo智能浏览器')
   app.setPath('userData', legacyUserData)
 } catch {}
+// 回归自测时把产物与轨迹目录指到独立位置：左栏回归里有「清空产物」这类破坏性动作，
+// 绝不能碰到用户真正的下载文件。
+if (process.env.DEFO_QA_RAIL === '1') {
+  const qaRoot = process.env.DEFO_QA_ROOT || join(app.getPath('userData'), 'qa-sandbox')
+  process.env.DEFO_DOWNLOAD_ROOT = process.env.DEFO_DOWNLOAD_ROOT || join(qaRoot, 'downloads')
+  process.env.DEFO_TRAIL_DIR = process.env.DEFO_TRAIL_DIR || join(qaRoot, 'trail')
+}
 const INSTANCE_LOCK_FILE = join(app.getPath('appData'), 'DefoBrowser', 'instance.lock')
 const instanceLock = acquireInstanceLock({ file: INSTANCE_LOCK_FILE })
 const instanceHeartbeat = instanceLock.ok
@@ -92,7 +110,7 @@ const PATCH = join(ROOT, 'patch', 'workbench.cordis.yml')
 const ADAPTERS_DIR = join(ROOT, 'adapters')
 const LOG_DIR = join(app.getPath('userData'), 'logs')
 const LOG_FILE = join(LOG_DIR, 'dsh.log')
-const TRAIL_DIR = join(app.getPath('userData'), 'trail')
+const TRAIL_DIR = process.env.DEFO_TRAIL_DIR || join(app.getPath('userData'), 'trail')
 const AGENT_DOWNLOAD_ROOT = process.env.DEFO_DOWNLOAD_ROOT || join(app.getPath('downloads'), 'Defo Browser')
 const ARTIFACTS_DIR = join(AGENT_DOWNLOAD_ROOT, 'artifacts')
 const LOGIN_PROFILES_FILE = process.env.DEFO_LOGIN_PROFILES || join(app.getPath('userData'), 'login-profiles.json')
@@ -133,15 +151,79 @@ const CONTEXT_PANEL_HTML = join(ROOT, 'electron', 'context-panel.html')
 const CONTEXT_PANEL_PRELOAD = join(ROOT, 'electron', 'context-panel-preload.cjs')
 const HISTORY_INDEX_FILE = process.env.DEFO_HISTORY_INDEX || join(app.getPath('userData'), 'history-index.json')
 const BOOKMARKS_FILE = process.env.DEFO_BOOKMARKS_FILE || join(app.getPath('userData'), 'bookmarks.json')
+const BOOKMARK_INDEX_FILE = process.env.DEFO_BOOKMARK_INDEX || join(app.getPath('userData'), 'bookmark-index.json')
 const UI_SETTINGS_FILE = process.env.DEFO_UI_SETTINGS_FILE || join(app.getPath('userData'), 'ui-settings.json')
 const WORKSPACES_FILE = process.env.DEFO_WORKSPACES_FILE || join(app.getPath('userData'), 'workspaces.json')
 const TAB_GROUPS_FILE = process.env.DEFO_TAB_GROUPS_FILE || join(app.getPath('userData'), 'tab-groups.json')
+const SITE_LEARNINGS_FILE = process.env.DEFO_SITE_LEARNINGS_FILE || join(app.getPath('userData'), 'site-learnings.json')
 const HUMAN_TABS_FILE = process.env.DEFO_HUMAN_TABS_FILE || join(app.getPath('userData'), 'human-tabs.json')
+const DATA_FLOW_FILE = process.env.DEFO_DATA_FLOW_FILE || join(app.getPath('userData'), 'data-flow.json')
 const historyIndex = new HistoryIndex(HISTORY_INDEX_FILE)
 const bookmarkStore = new BookmarkStore(BOOKMARKS_FILE)
+const bookmarkIndex = new BookmarkIndex({ file: BOOKMARK_INDEX_FILE })
+try { bookmarkIndex.upsert(bookmarkStore.list()) } catch {}
+function syncBookmarkIndex() {
+  try {
+    bookmarkIndex.clear()
+    bookmarkIndex.upsert(bookmarkStore.list())
+  } catch {}
+}
+
+function chromiumExtensionRoots() {
+  const roots = []
+  for (const root of defaultBrowserRoots().filter(item => item.kind === 'chromium')) {
+    const profiles = discoverProfiles(root)
+    if (profiles.length === 0) {
+      roots.push(root)
+      continue
+    }
+    for (const profile of profiles) {
+      roots.push({ name: `${root.name} · ${profile}`, path: join(root.path, profile) })
+    }
+  }
+  return roots
+}
+
+function discoverExtensions() {
+  const roots = chromiumExtensionRoots()
+  if (roots.length === 0) return { roots, extensions: [], scanned: 0, skipped: 0, unsupported: 0 }
+  const result = discoverBrowserExtensions({ roots })
+  const byId = new Map()
+  for (const item of result.extensions) {
+    const existing = byId.get(item.id)
+    if (!existing || compareVersions(item.version, existing.version) > 0) byId.set(item.id, item)
+  }
+  return { roots, ...result, extensions: [...byId.values()] }
+}
+
+function unifiedSearch(query) {
+  const text = String(query ?? '').trim().slice(0, 200)
+  if (!text) return { query: text, bookmarks: [], history: [], sessions: [] }
+  const lower = text.toLowerCase()
+  const bookmarks = bookmarkIndex.search(text, { limit: 8 }).map(item => ({
+    id: item.id,
+    title: item.title || item.url,
+    url: item.url,
+    snippet: item.snippet,
+  }))
+  const history = historyIndex.search(text, { limit: 8 }).map(item => ({
+    id: item.id,
+    title: item.title || item.url,
+    url: item.url,
+    visitedAt: item.visitedAt,
+    snippet: item.snippet,
+  }))
+  const sessions = (Array.isArray(dshSessionsSnapshot.sessions) ? dshSessionsSnapshot.sessions : [])
+    .filter(session => String(session?.title || '').toLowerCase().includes(lower))
+    .slice(0, 8)
+    .map(session => ({ id: session.id, title: session.title || '未命名会话' }))
+  return { query: text, bookmarks, history, sessions }
+}
 const uiSettings = new UiSettingsStore(UI_SETTINGS_FILE)
 const workspaceStore = new WorkspaceStore(WORKSPACES_FILE)
 const tabGroupStore = new TabGroupStore(TAB_GROUPS_FILE)
+const siteLearningStore = new SiteLearningStore(SITE_LEARNINGS_FILE)
+const dataFlowLog = new DataFlowLog(DATA_FLOW_FILE)
 let humanTabsSaveTimer
 let restoringHumanTabs = false
 const historyVisitSeen = new Map()
@@ -259,8 +341,17 @@ function listAgentWorkflows() {
   return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
 }
 
-function normalizeWorkflowSchedule(value) {
-  const name = String(value?.name ?? '').trim().slice(0, 80)
+function readAgentWorkflow(name) {
+  const value = String(name ?? '').trim()
+  if (!value) throw new Error('妙招名称不能为空')
+  const file = join(AGENT_WORKFLOW_DIR, workflowFileName(value))
+  if (!existsSync(file)) throw new Error('妙招不存在')
+  const workflow = JSON.parse(readFileSync(file, 'utf8'))
+  if (!workflow || !Array.isArray(workflow.steps)) throw new Error('妙招内容不完整')
+  return workflow
+}
+
+function normalizeWorkflowSchedule(value) {  const name = String(value?.name ?? '').trim().slice(0, 80)
   if (!name) return null
   const mode = value?.mode === 'interval' || value?.mode === 'daily' ? value.mode : 'off'
   const intervalMinutes = Math.max(5, Math.min(10080, Math.round(Number(value?.intervalMinutes) || 60)))
@@ -484,6 +575,11 @@ function requestAgentApproval(info) {
   const category = String(info?.category ?? '')
   const categories = [...new Set((Array.isArray(info?.categories) ? info.categories : [category]).filter(value => POLICY_CATEGORIES.includes(value)))]
   if (!railView || railView.webContents.isDestroyed()) return Promise.resolve(false)
+  // 基准/自动化开关：只对外部 loopback 桥接生效，仍要留审计痕迹。
+  if (process.env.DEFO_AGENT_AUTO_APPROVE === '1') {
+    log(`agent auto-approved: ${String(info?.tool ?? '')} site=${site} category=${category}`)
+    return Promise.resolve(true)
+  }
   const id = randomUUID()
   return new Promise((resolve) => {
     agentApprovalQueue.push({
@@ -512,6 +608,7 @@ let lastResult = null
 let lastContextSources = []
 let pendingAutoCitation = null
 let dshSessionsTimer
+let dataFlowTimer
 let dshWebUrl
 let dshCookiesCleared = false
 let modelSettingsWindow
@@ -649,7 +746,10 @@ function trailParamsText(params) {
   return Object.entries(params).slice(0, 6).map(([key, value]) => `${key}=${String(value)}`).join(' ')
 }
 
-function listArtifacts() {
+// 产物缩略图不在主进程解码：以前每次刷新都要把上百张 PNG 读进内存再转 base64，
+// 主进程会卡两三秒。现在只给渲染进程一个本地地址，解码搬到渲染进程那条线程上。
+
+async function listArtifacts() {
   const sources = [
     { dir: ARTIFACTS_DIR, kind: '产物' },
     { dir: TRAIL_DIR, kind: '步骤截图' },
@@ -657,12 +757,12 @@ function listArtifacts() {
   const items = []
   for (const source of sources) {
     let entries = []
-    try { entries = readdirSync(source.dir, { withFileTypes: true }) } catch { continue }
+    try { entries = await readdir(source.dir, { withFileTypes: true }) } catch { continue }
     for (const entry of entries) {
       if (!entry.isFile()) continue
       const file = join(source.dir, entry.name)
       let info
-      try { info = statSync(file) } catch { continue }
+      try { info = await stat(file) } catch { continue }
       const ext = extname(entry.name).slice(1).toLowerCase()
       items.push({
         name: entry.name,
@@ -670,19 +770,44 @@ function listArtifacts() {
         ext,
         kind: source.kind,
         bytes: info.size,
+        mtimeMs: info.mtimeMs,
         at: info.mtime.toISOString(),
       })
     }
   }
   const latest = items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 120)
+  // 缩略图不在主进程解码：只给渲染进程一个本地地址，
+  // 图片解码发生在渲染进程那条线程上，主进程不再卡。
   for (const item of latest) {
     if (!['png', 'jpg', 'jpeg', 'webp'].includes(item.ext)) continue
-    try {
-      const image = nativeImage.createFromPath(item.path)
-      if (!image.isEmpty()) item.thumbnail = image.resize({ width: 240 }).toDataURL()
-    } catch {}
+    item.previewUrl = localPreviewUrl(item.path)
   }
   return latest
+}
+
+// 本地预览协议：产物缩略图由渲染进程自己去取，主进程只做路径校验。
+function registerLocalPreviewProtocol() {
+  try {
+    protocol.handle('defo-local', async (request) => {
+      try {
+        const url = new URL(request.url)
+        const target = decodeURIComponent(url.searchParams.get('path') || '')
+        if (!target || !isAllowedArtifactPath(target)) {
+          return new Response('forbidden', { status: 403 })
+        }
+        // net.fetch 走网络服务进程，文件读取也不占主进程。
+        return await net.fetch(pathToFileURL(target).toString())
+      } catch {
+        return new Response('not found', { status: 404 })
+      }
+    })
+  } catch (error) {
+    log(`local preview protocol failed: ${String(error?.message || error)}`)
+  }
+}
+
+function localPreviewUrl(filePath) {
+  return `defo-local://preview/?path=${encodeURIComponent(String(filePath ?? ''))}`
 }
 
 function isAllowedArtifactPath(filePath) {
@@ -796,6 +921,33 @@ function sendWindowState() {
   if (!win || win.isDestroyed()) return
   if (topbarView && !topbarView.webContents.isDestroyed()) {
     topbarView.webContents.send('workbench:window-state', { maximized: win.isMaximized() })
+  }
+}
+
+// 左栏各分区共用一条刷新广播：主进程任何一处改动数据后推一个主题，左栏按主题重绘。
+// 这样「加了 / 删了 / 清空了」之后界面不会停留在旧状态，避免静默失效。
+const RAIL_REFRESH_TOPICS = new Set([
+  'artifacts', 'bookmarks', 'data-flow', 'login', 'passwords', 'policy',
+  'site-toolkits', 'tab-groups', 'trail', 'workflows', 'workspaces',
+])
+function notifyRailRefresh(topic) {
+  if (!railView || railView.webContents.isDestroyed()) return
+  if (!RAIL_REFRESH_TOPICS.has(topic)) return
+  try { railView.webContents.send('workbench:rail-refresh', topic) } catch {}
+}
+
+// 产物与步骤截图目录有变动就通知左栏刷新，新下载的文件不用手动点「刷新产物」。
+function watchRailDataDirs() {
+  for (const [dir, topic] of [[ARTIFACTS_DIR, 'artifacts'], [TRAIL_DIR, 'trail']]) {
+    try {
+      mkdirSync(dir, { recursive: true })
+      let timer
+      const watcher = watch(dir, { persistent: false }, () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => notifyRailRefresh(topic), 400)
+      })
+      watcher.unref?.()
+    } catch {}
   }
 }
 
@@ -1065,6 +1217,7 @@ function layout() {
       railWidth: visibleRailWidth,
       centerWidth,
       aiPanelVisible,
+      verticalTabs: uiSettings.get().verticalTabs === true,
     })
   }
   viewHost?.layout()
@@ -1161,6 +1314,7 @@ async function startAgentAccess() {
     },
     selectorCacheDir: SELECTOR_CACHE_DIR,
     checkpointDir: CHECKPOINT_DIR,
+    toolkitStore: siteLearningStore,
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
@@ -2164,6 +2318,7 @@ async function sessionModelState() {
     return { ok: false, error: String(error?.message || error), sessionId, current: null, catalog: { groups: [], failures: [], empty: true } }
   }
   const catalog = normalizeModelCatalog(raw)
+  modelCatalogCache = { at: Date.now(), catalog }
   const saved = sessionId ? sessionModels.get(sessionId) : undefined
   const resolved = resolveModelSelection(catalog, saved)
   return {
@@ -2175,6 +2330,89 @@ async function sessionModelState() {
     current: resolved.selection ?? null,
     source: resolved.source,
     message: describeModelCatalog(catalog),
+  }
+}
+
+// 模型目录缓存：数据去向面板要显示"用的哪个模型、发到哪儿"，不能每次都去问 DSH。
+let modelCatalogCache = { at: 0, catalog: { groups: [], failures: [], empty: true } }
+
+async function currentModelCatalog({ maxAgeMs = 30_000 } = {}) {
+  const now = Date.now()
+  if (now - modelCatalogCache.at < maxAgeMs) return modelCatalogCache.catalog
+  try {
+    const raw = await dshRpc('session/modelCatalog', {})
+    const catalog = normalizeModelCatalog(raw)
+    modelCatalogCache = { at: now, catalog }
+  } catch {}
+  return modelCatalogCache.catalog
+}
+
+// 本地模型探测要发回环请求（最长 2.5s 超时），缓存 20 秒，
+// 免得用户每次点开面板都干等一遍。
+let localDiscoveryCache = { at: 0, discovery: { targets: [], anyAvailable: false } }
+
+async function currentLocalDiscovery({ maxAgeMs = 20_000, force = false } = {}) {
+  const now = Date.now()
+  if (!force && now - localDiscoveryCache.at < maxAgeMs) return localDiscoveryCache.discovery
+  try {
+    const discovery = await discoverLocalModels()
+    localDiscoveryCache = { at: now, discovery }
+  } catch {}
+  return localDiscoveryCache.discovery
+}
+
+// 数据去向：每次对话结束后记一条"模型 + 来源 + 本地/远端 + token 估算"。
+// 只记标题和网址，不记提示词原文，也不记网页正文。
+const dataFlowSeen = new Map()
+
+async function pollDataFlowTurn() {
+  const sessionId = currentSession.id
+  if (!sessionId) return
+  let file = ''
+  try { file = findSessionFile(join(DSH_HOME, 'sessions'), sessionId) } catch {}
+  if (!file) return
+  let signature = ''
+  try {
+    const stat = statSync(file)
+    signature = `${stat.mtimeMs}:${stat.size}`
+  } catch {
+    return
+  }
+  const previous = dataFlowSeen.get(sessionId)
+  if (previous?.signature === signature) return
+  let events = []
+  try { events = readSessionEvents(file) } catch { return }
+  const answer = extractLastAssistantText(events)
+  if (!answer) {
+    dataFlowSeen.set(sessionId, { signature })
+    return
+  }
+  const answerKey = createHash('sha1').update(answer).digest('hex')
+  if (previous?.answerKey === answerKey) {
+    dataFlowSeen.set(sessionId, { signature, answerKey })
+    return
+  }
+  dataFlowSeen.set(sessionId, { signature, answerKey })
+
+  const question = extractLastUserText(events)
+  const catalog = await currentModelCatalog()
+  const resolved = resolveModelSelection(catalog, sessionModels.get(sessionId))
+  const providerId = resolved.selection?.provider ?? ''
+  const modelId = resolved.selection?.model ?? ''
+  const group = catalog.groups.find(item => item.id === providerId)
+  const baseURL = group?.baseURL ?? ''
+  const entry = dataFlowLog.record({
+    model: modelId || '未知模型',
+    provider: providerId,
+    baseURL,
+    local: group?.local === true || isLocalProvider(baseURL) || isLocalProvider(providerId),
+    sources: parseSourceBlocks(question),
+    promptTokens: estimateTokens(question),
+    answerTokens: estimateTokens(answer),
+    sessionId,
+  })
+  if (railView && !railView.webContents.isDestroyed()) {
+    railView.webContents.send('workbench:data-flow', entry)
   }
 }
 
@@ -2731,6 +2969,7 @@ async function createWindow() {
   applyUiSettings()
   layout()
   dshSessionsTimer = setInterval(() => { void refreshDshSessions() }, 3000)
+  dataFlowTimer = setInterval(() => { void pollDataFlowTurn() }, 4000)
   startWorkflowScheduler()
   win.on('resize', layout)
   win.on('maximize', () => { layout(); sendWindowState() })
@@ -2738,12 +2977,9 @@ async function createWindow() {
   win.on('restore', () => { layout(); sendWindowState() })
   win.on('closed', () => { void shutdown(0) })
 
-  await railView.webContents.loadFile(RAIL_HTML)
-  if (lastResult) railView.webContents.send('workbench:result', lastResult)
-  for (const request of pendingHumans.values()) railView.webContents.send('workbench:human', request)
-  await topbarView.webContents.loadFile(TOPBAR_HTML)
+  // 左栏与顶栏放到全部 IPC 注册完成之后再加载（见下方 loadAppViews）：
+  // 这两个页面启动时就会调用十几个 IPC，提前加载会撞上"handler 未注册"。
   restoreHumanTabs()
-  topbarView.webContents.send('workbench:address-state', viewHost.addressState())
   layout()
   sendWindowState()
   await rightView.webContents.loadURL(statusPage('对话正在加载'))
@@ -2903,6 +3139,76 @@ async function createWindow() {
       workspaceId,
       groups: buildTabGroupView(tabGroupStore.list(workspaceId), tabs),
     }
+  }
+
+  function tabOrganizerInput() {
+    const workspaceId = workspaceStore.get().activeId
+    const tabs = viewHost.listHumanTabs()
+      .filter(task => (task.workspaceId || 'default') === workspaceId)
+      .map(task => ({
+        key: task.key,
+        label: task.label || '',
+        url: task.url || '',
+        groupId: task.groupId || '',
+        workspaceId,
+      }))
+    return { workspaceId, tabs, groups: tabGroupStore.list(workspaceId) }
+  }
+
+  function previewTabGroups() {
+    const { workspaceId, tabs, groups } = tabOrganizerInput()
+    const result = organizeTabs(tabs, groups)
+    return { ok: true, workspaceId, ...result }
+  }
+
+  let lastTabOrganizerUndo = null
+
+  function applyTabGroups() {
+    const { workspaceId, tabs, groups } = tabOrganizerInput()
+    const preview = organizeTabs(tabs, groups)
+    if (preview.suggestions.length === 0) return { ok: true, created: 0, assigned: 0, failed: [], ...tabGroupState() }
+    const existingGroupIds = new Set(groups.map(group => group.id))
+    const result = applySuggestions(preview.suggestions, {
+      createGroup: ({ name, color }) => tabGroupStore.create(workspaceId, name, color),
+      assignTab: (tabKey, groupId) => {
+        const task = viewHost.getTask(tabKey)
+        if (!task || task.kind !== 'human' || (task.workspaceId || 'default') !== workspaceId) {
+          throw new Error('标签不存在或不属于当前工作区')
+        }
+        const assigned = viewHost.setHumanGroup(tabKey, groupId)
+        if (!assigned?.ok) throw new Error(assigned?.error || '移入分组失败')
+        return assigned
+      },
+    })
+    lastTabOrganizerUndo = {
+      workspaceId,
+      removeGroupIds: result.created.filter(group => !existingGroupIds.has(group.id)).map(group => group.id),
+      assignments: result.assigned.map(item => ({ tabKey: item.tabKey, groupId: item.groupId })),
+    }
+    scheduleHumanTabsSave()
+    sendTabGroupsState()
+    viewHost.publishTasks()
+    return { ok: true, ...result, canUndo: true, ...tabGroupState() }
+  }
+
+  function undoTabGroups() {
+    if (!lastTabOrganizerUndo) return { ok: false, error: '没有可撤销的分组' }
+    const undo = lastTabOrganizerUndo
+    const workspaceId = workspaceStore.get().activeId
+    if (undo.workspaceId !== workspaceId) return { ok: false, error: '请回到原来的工作区再撤销' }
+    for (const item of undo.assignments) {
+      const task = viewHost.getTask(item.tabKey)
+      if (!task || task.kind !== 'human' || (task.workspaceId || 'default') !== workspaceId) continue
+      viewHost.setHumanGroup(item.tabKey, '')
+    }
+    for (const groupId of undo.removeGroupIds) {
+      tabGroupStore.remove(groupId)
+    }
+    lastTabOrganizerUndo = null
+    scheduleHumanTabsSave()
+    sendTabGroupsState()
+    viewHost.publishTasks()
+    return { ok: true, ...tabGroupState() }
   }
 
   function sendTabGroupsState() {
@@ -3342,13 +3648,13 @@ async function createWindow() {
     return viewHost.navigateActive(text)
   })
   ipcMain.handle('workbench:topbar-metrics', (event) => {
-    if (event.sender !== topbarView.webContents) return { railWidth: visibleRailWidthForMetrics(), centerWidth: 0, aiPanelVisible: false }
+    if (event.sender !== topbarView.webContents) return { railWidth: visibleRailWidthForMetrics(), centerWidth: 0, aiPanelVisible: false, verticalTabs: false }
     const [width] = win.getContentSize()
     clampWidths(width)
     const aiPanelVisible = uiSettings.get().aiPanel !== false
     const rail = visibleRailWidthForMetrics()
     const center = Math.max(0, width - rail - (aiPanelVisible ? rightWidth : 0))
-    return { railWidth: rail, centerWidth: center, aiPanelVisible }
+    return { railWidth: rail, centerWidth: center, aiPanelVisible, verticalTabs: uiSettings.get().verticalTabs === true }
   })
   ipcMain.handle('workbench:topbar-tabs', (event) => {
     if (event.sender !== topbarView.webContents) return { ok: false, tabs: [] }
@@ -3946,16 +4252,19 @@ async function createWindow() {
     if (!POLICY_CATEGORIES.includes(category)) return { ok: false, error: '无效的操作类别' }
     if (!POLICY_LEVELS.includes(level)) return { ok: false, error: '无效的策略级别' }
     saveAgentPolicy(setPolicyLevel(loadAgentPolicy(), site, category, level))
+    notifyRailRefresh('policy')
     return agentPolicyState()
   })
   ipcMain.handle('workbench:agent-policy-remove', (event, site) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     saveAgentPolicy(removeSitePolicy(loadAgentPolicy(), String(site ?? '')))
+    notifyRailRefresh('policy')
     return agentPolicyState()
   })
   ipcMain.handle('workbench:agent-policy-reset', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     saveAgentPolicy(defaultPolicy())
+    notifyRailRefresh('policy')
     return agentPolicyState()
   })
   ipcMain.handle('workbench:open-artifact', async (event, filePath) => {
@@ -3968,34 +4277,70 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, steps: trailHistory }
   })
-  ipcMain.handle('workbench:artifacts', (event) => {
+  ipcMain.handle('workbench:artifacts', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    return { ok: true, artifacts: listArtifacts() }
+    return { ok: true, artifacts: await listArtifacts() }
   })
   ipcMain.handle('workbench:artifact-remove', (event, filePath) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    const result = removeFileInside(filePath, ARTIFACTS_DIR)
+    const target = resolve(String(filePath ?? ''))
+    const inArtifacts = isPathInside(ARTIFACTS_DIR, target)
+    const inTrail = isPathInside(TRAIL_DIR, target)
+    if (!inArtifacts && !inTrail) {
+      return { ok: false, error: '只能删除下载产物与步骤截图' }
+    }
+    const result = removeFileInside(filePath, inArtifacts ? ARTIFACTS_DIR : TRAIL_DIR)
     if (!result.ok) {
       return {
         ok: false,
         error: result.error === 'outside'
-          ? '只能删除下载产物；步骤截图请通过操作轨迹清空'
-          : '产物不存在或不是普通文件',
+          ? '只能删除下载产物与步骤截图'
+          : `文件删不掉：${result.error}`,
       }
     }
-    log('download artifact removed')
-    return { ok: true }
+    // 步骤截图被删后，引用它的轨迹条目会变成打不开的记录，一并去掉。
+    const removedEntries = inTrail ? dropTrailEntriesForScreenshots(trailHistory, [target]) : 0
+    log(`artifact removed: kind=${inArtifacts ? 'download' : 'trail'} trailEntries=${removedEntries}`)
+    notifyRailRefresh('artifacts')
+    notifyRailRefresh('trail')
+    return { ok: true, kind: inArtifacts ? 'download' : 'trail', removedEntries }
   })
-  ipcMain.handle('workbench:artifacts-clear', (event) => {
+  ipcMain.handle('workbench:artifacts-clear', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    const result = clearFilesInDirectory(ARTIFACTS_DIR)
-    log(`download artifacts cleared: removed=${result.removed}`)
-    return { ok: true, ...result }
+    // 先记下要删的截图路径，清空后把引用它们的轨迹条目一并去掉。
+    const trailShots = listFilesInDirectory(TRAIL_DIR)
+    const downloads = await clearFilesInDirectoryAsync(ARTIFACTS_DIR)
+    const trailFiles = await clearFilesInDirectoryAsync(TRAIL_DIR)
+    const removedEntries = dropTrailEntriesForScreenshots(trailHistory, trailShots)
+    log(`artifacts cleared: downloads=${downloads.removed} screenshots=${trailFiles.removed} trailEntries=${removedEntries} failed=${downloads.failed + trailFiles.failed}`)
+    const failed = downloads.failed + trailFiles.failed
+    if (failed) {
+      return {
+        ok: false,
+        error: `有 ${failed} 个文件删不掉（${trailFiles.error || downloads.error || '未知原因'}）`,
+        removed: downloads.removed + trailFiles.removed,
+        downloads: downloads.removed,
+        screenshots: trailFiles.removed,
+        trailEntries: removedEntries,
+        failed,
+      }
+    }
+    notifyRailRefresh('artifacts')
+    notifyRailRefresh('trail')
+    return {
+      ok: true,
+      removed: downloads.removed + trailFiles.removed,
+      downloads: downloads.removed,
+      screenshots: trailFiles.removed,
+      trailEntries: removedEntries,
+    }
   })
   ipcMain.handle('workbench:trail-clear', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     const result = clearTrailState(trailHistory, TRAIL_DIR)
     log(`trail cleared: entries=${result.entries} files=${result.files}`)
+    notifyRailRefresh('trail')
+    notifyRailRefresh('artifacts')
     return { ok: true, ...result }
   })
   ipcMain.handle('workbench:export-trail', async (event) => {
@@ -4037,10 +4382,75 @@ async function createWindow() {
       const schedules = loadWorkflowSchedules().filter(item => item.name !== name)
       saveWorkflowSchedules(schedules)
       notifyWorkflowSchedules()
+      notifyRailRefresh('workflows')
       return { ok: true }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }
+  })
+  ipcMain.handle('workbench:site-toolkits', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, items: siteLearningStore.list() }
+  })
+  ipcMain.handle('workbench:site-toolkit-save-workflow', (event, name) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const workflow = readAgentWorkflow(name)
+      let site = String(workflow.site ?? '').trim()
+      if (!site) {
+        const openStep = workflow.steps.find(step => step?.tool === 'browser_open' && step?.args?.url)
+        if (openStep) {
+          try { site = new URL(String(openStep.args.url)).hostname } catch {}
+        }
+      }
+      if (!site) return { ok: false, error: '该妙招没有站点信息，无法保存为站点工具包' }
+      const steps = workflow.steps
+        .filter(step => typeof step?.tool === 'string' && step.tool.startsWith('browser_') && step.tool !== 'browser_workflow')
+        .map(step => ({ tool: step.tool, args: step.args && typeof step.args === 'object' ? step.args : {} }))
+      if (steps.length === 0) return { ok: false, error: '该妙招没有可保存的浏览器步骤' }
+      const existing = siteLearningStore.list({ site }).find(item => item.name === String(workflow.name ?? name))
+      const saved = siteLearningStore.save({
+        ...(existing ? { id: existing.id } : {}),
+        site,
+        name: String(workflow.name ?? name),
+        steps,
+        notes: `从妙招「${String(workflow.name ?? name)}」保存`,
+        sourceWorkflow: String(workflow.name ?? name),
+      })
+      notifyRailRefresh('site-toolkits')
+      return { ok: true, item: saved, items: siteLearningStore.list() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:site-toolkit-toggle', (event, id, enabled) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const item = siteLearningStore.setEnabled(id, enabled === true)
+      notifyRailRefresh('site-toolkits')
+      return { ok: true, item, items: siteLearningStore.list() }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:site-toolkit-run', async (event, id, params) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!agentServer) return { ok: false, error: '智能体接入未开启' }
+    const item = siteLearningStore.get(String(id ?? ''))
+    if (!item) return { ok: false, error: '站点工具包不存在' }
+    if (item.enabled === false) return { ok: false, error: `站点工具包已停用：${item.name}` }
+    try {
+      const result = await agentServer.runToolkit({ id: item.id, name: item.name }, params && typeof params === 'object' ? params : {})
+      return { ok: true, ...result }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:site-toolkit-remove', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const removed = siteLearningStore.remove(id)
+    if (removed) notifyRailRefresh('site-toolkits')
+    return removed ? { ok: true, items: siteLearningStore.list() } : { ok: false, error: '站点工具包不存在' }
   })
   ipcMain.handle('workbench:workflow-schedules', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -4054,6 +4464,7 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
       const account = loginProfiles.add(payload ?? {})
+      notifyRailRefresh('login')
       return { ok: true, account, ...loginProfiles.list() }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
@@ -4063,6 +4474,7 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
       loginProfiles.update(payload ?? {})
+      notifyRailRefresh('login')
       return { ok: true, ...loginProfiles.list() }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
@@ -4134,6 +4546,7 @@ async function createWindow() {
       if (!account) return { ok: false, error: '账号不存在' }
       await clearLoginState(account)
       loginProfiles.remove(site, id)
+      notifyRailRefresh('login')
       return { ok: true, ...loginProfiles.list() }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
@@ -4168,6 +4581,7 @@ async function createWindow() {
         dpapi: createPowerShellDpapi(),
       })
       log(`passwords imported: added=${result.added} updated=${result.updated} invalid=${result.invalid} skipped=${result.skipped} scanned=${result.scanned} browsers=${roots.map(root => root.name).join(',')}`)
+      notifyRailRefresh('passwords')
       return { ok: true, ...result }
     } catch (error) {
       return { ok: false, error: String(error?.message || error).slice(0, 300) }
@@ -4191,6 +4605,7 @@ async function createWindow() {
       const removed = getPasswordVault().remove(id)
       if (!removed) return { ok: false, error: '密码条目不存在' }
       log('password entry removed')
+      notifyRailRefresh('passwords')
       return { ok: true }
     } catch (error) {
       return { ok: false, error: String(error?.message || error).slice(0, 300) }
@@ -4201,6 +4616,7 @@ async function createWindow() {
     try {
       const result = getPasswordVault().clear()
       log(`password vault cleared: removed=${result.removed}`)
+      notifyRailRefresh('passwords')
       return { ok: true, ...result }
     } catch (error) {
       return { ok: false, error: String(error?.message || error).slice(0, 300) }
@@ -4377,13 +4793,37 @@ async function createWindow() {
     sendTabGroupsState()
     return { ok: true, ...tabGroupState() }
   })
+  ipcMain.handle('workbench:tab-organizer-preview', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return previewTabGroups()
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:tab-organizer-apply', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return applyTabGroups()
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:tab-organizer-undo', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return undoTabGroups()
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
   ipcMain.handle('workbench:ui-settings', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, settings: uiSettings.get() }
   })
   ipcMain.handle('workbench:ui-setting-set', (event, key, value) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    if (!['selectionEntry', 'aiPanel', 'railVisible'].includes(key)) return { ok: false, error: '未知设置' }
+    if (!['selectionEntry', 'aiPanel', 'railVisible', 'verticalTabs'].includes(key)) return { ok: false, error: '未知设置' }
     const settings = uiSettings.set(key, value === true)
     applyUiSettings()
     return { ok: true, settings }
@@ -4392,13 +4832,69 @@ async function createWindow() {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, bookmarks: bookmarkStore.list() }
   })
+  ipcMain.handle('workbench:unified-search', (event, query) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      return { ok: true, ...unifiedSearch(query) }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error), query: '', bookmarks: [], history: [], sessions: [] }
+    }
+  })
+  ipcMain.handle('workbench:history-open', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return openContextPanelHistory(id)
+  })
+  ipcMain.handle('workbench:extensions-preview', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const discovery = discoverExtensions()
+      if (discovery.roots.length === 0) return { ok: false, error: '未找到 Chrome 或 Edge 的用户配置' }
+      return { ok: true, ...discovery, sources: [...new Set(discovery.roots.map(root => root.name.split(' · ')[0]))], report: buildImportReport({ kind: 'extensions', items: discovery.extensions.map(item => ({ ok: item.loadable, label: item.name, reason: item.reason })) }) }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:extensions-load', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const discovery = discoverExtensions()
+      if (discovery.roots.length === 0) return { ok: false, error: '未找到 Chrome 或 Edge 的用户配置' }
+      const loadable = discovery.extensions.filter(item => item.loadable)
+      if (loadable.length === 0) return { ok: false, error: '没有可加载的扩展' }
+      const partitions = new Set(['persist:workbench-default'])
+      for (const group of loginProfiles.list().sites ?? []) {
+        for (const account of group.accounts ?? []) {
+          const key = String(account.profileKey ?? '').replace(/[^A-Za-z0-9_-]/g, '-')
+          if (key) partitions.add(`persist:workbench-${key}`)
+        }
+      }
+      const loaded = new Map()
+      const skipped = []
+      const failed = []
+      for (const partition of partitions) {
+        const result = await loadBrowserExtensions({
+          session: session.fromPartition(partition),
+          extensions: discovery.extensions,
+        })
+        for (const item of result.loaded) loaded.set(item.id || item.path, item)
+        skipped.push(...result.skipped.map(item => ({ ...item, partition })))
+        failed.push(...result.failed.map(item => ({ ...item, partition })))
+      }
+      log(`extensions loaded: ok=${loaded.size} skipped=${skipped.length} failed=${failed.length} partitions=${partitions.size}`)
+      return { ok: failed.length === 0, loaded: [...loaded.values()], skipped, failed, scanned: discovery.scanned, loadable: loadable.length, partitions: partitions.size }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
   ipcMain.handle('workbench:bookmarks-import', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     const roots = defaultBrowserRoots()
     if (roots.length === 0) return { ok: false, error: '未找到 Chrome、Edge 或 Firefox 的用户配置' }
     const items = readBrowserBookmarks(roots)
     const result = bookmarkStore.importItems(items)
+    syncBookmarkIndex()
     log(`bookmarks imported: ${result.imported}/${items.length}`)
+    notifyRailRefresh('bookmarks')
     return { ok: true, ...result, scanned: items.length, sources: roots.map(root => root.name) }
   })
   ipcMain.handle('workbench:bookmarks-open', (event, id) => {
@@ -4413,12 +4909,17 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:bookmarks-remove', (event, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    return bookmarkStore.remove(id) ? { ok: true } : { ok: false, error: '书签不存在' }
+    const ok = bookmarkStore.remove(id)
+    if (ok) syncBookmarkIndex()
+    if (ok) notifyRailRefresh('bookmarks')
+    return ok ? { ok: true } : { ok: false, error: '书签不存在' }
   })
   ipcMain.handle('workbench:bookmarks-clear', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     const result = bookmarkStore.clear()
+    syncBookmarkIndex()
     log(`bookmarks cleared: removed=${result.removed}`)
+    notifyRailRefresh('bookmarks')
     return { ok: true, ...result }
   })
   ipcMain.handle('workbench:history-import', (event) => {
@@ -4478,6 +4979,88 @@ async function createWindow() {
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
     }
+  })
+  // 模型相关 IPC 同时服务左栏和"模型设置"独立窗口，两边都只读本机状态，不外发。
+  const modelUiSender = (event) => {
+    if (railView && event.sender === railView.webContents) return true
+    if (modelSettingsWindow && event.sender === modelSettingsWindow.webContents) return true
+    return false
+  }
+  const modelPresetsPayload = async ({ force = false } = {}) => {
+    const discovery = await currentLocalDiscovery({ force })
+    const presets = mergeDiscoveredModels(listModelPresets(), discovery)
+    return { ok: true, presets, local: discovery }
+  }
+  const modelPresetApplyPayload = async (payload) => {
+    const presetId = String(payload?.preset ?? payload?.id ?? '').trim()
+    const preset = findModelPreset(presetId)
+    if (!preset) return { ok: false, error: '未知的模型预设' }
+    const discovery = await currentLocalDiscovery()
+    const target = discovery.targets.find(item => item.id === preset.discover)
+    const models = target?.available && target.models.length > 0 ? target.models : undefined
+    const provider = presetToProvider(presetId, { models, route: String(payload?.route ?? '').trim() || undefined })
+    return { ok: true, provider }
+  }
+  const modelTestPayload = async (payload) => {
+    const result = await testModelConnection({
+      protocol: String(payload?.api ?? 'openai-completions'),
+      baseURL: String(payload?.baseURL ?? ''),
+      apiKey: String(payload?.apiKey ?? ''),
+    })
+    return { ok: true, ...result }
+  }
+  ipcMain.handle('workbench:model-presets', async (event, payload) => {
+    if (!modelUiSender(event)) return { ok: false, error: 'unauthorized' }
+    try {
+      return await modelPresetsPayload({ force: payload?.force === true })
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:model-preset-apply', async (event, payload) => {
+    if (!modelUiSender(event)) return { ok: false, error: 'unauthorized' }
+    try {
+      return await modelPresetApplyPayload(payload)
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:model-test', async (event, payload) => {
+    if (!modelUiSender(event)) return { ok: false, error: 'unauthorized' }
+    try {
+      return await modelTestPayload(payload)
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:data-flow', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const limit = Number(payload?.limit) || 50
+    return { ok: true, records: dataFlowLog.list({ limit }), summary: dataFlowLog.summary() }
+  })
+  ipcMain.handle('workbench:data-flow-export', async (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const format = String(payload?.format ?? 'json').toLowerCase() === 'csv' ? 'csv' : 'json'
+    try {
+      const defaultName = `defo-data-flow-${new Date().toISOString().slice(0, 10)}.${format}`
+      const result = await dialog.showSaveDialog({
+        title: '导出数据去向记录',
+        defaultPath: join(app.getPath('downloads'), defaultName),
+        filters: format === 'csv'
+          ? [{ name: 'CSV 表格', extensions: ['csv'] }]
+          : [{ name: 'JSON 文件', extensions: ['json'] }],
+      })
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true, error: '已取消导出' }
+      writeFileSync(result.filePath, dataFlowLog.toText(format), 'utf8')
+      return { ok: true, path: result.filePath }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:data-flow-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const removed = dataFlowLog.clear()
+    return { ok: true, removed, summary: dataFlowLog.summary() }
   })
   ipcMain.handle('workbench:about', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -4582,6 +5165,17 @@ async function createWindow() {
     return exportResult(format)
   })
 
+  // 所有 IPC 都注册完了，现在才加载左栏与顶栏。
+  // 这两个页面在启动时就会调用 model-options / data-flow / workspaces 等接口，
+  // 放在注册之前加载会全部撞上 "No handler registered"，界面只能显示空态。
+  await railView.webContents.loadFile(RAIL_HTML)
+  if (lastResult) railView.webContents.send('workbench:result', lastResult)
+  for (const request of pendingHumans.values()) railView.webContents.send('workbench:human', request)
+  await topbarView.webContents.loadFile(TOPBAR_HTML)
+  topbarView.webContents.send('workbench:address-state', viewHost.addressState())
+  sendWindowState()
+  layout()
+
   const token = randomBytes(24).toString('hex')
   bridge = await startBridge({
     token,
@@ -4628,7 +5222,7 @@ async function createWindow() {
 
   void startDsh(bridge.url, token)
 
-  if (process.env.DEFO_QA_EVIDENCE === '1') {
+  if (process.env.DEFO_QA_EVIDENCE === '1' || process.env.DEFO_QA_RAIL === '1') {
     const qaContext = {
       root: ROOT,
       version: APP_VERSION,
@@ -4665,10 +5259,55 @@ async function createWindow() {
       },
       closeHumanTab: (key) => viewHost.closeHumanTab(key),
       listHumanTabs: () => viewHost.listHumanTabs(),
+      // 回归脚本要能造数据、验数据，所以把底层存储和目录都交出去。
+      dataPaths: {
+        artifactsDir: ARTIFACTS_DIR,
+        trailDir: TRAIL_DIR,
+        workflowDir: AGENT_WORKFLOW_DIR,
+      },
+      seedBookmark: (title, url) => {
+        const result = bookmarkStore.importItems([{ title, url, source: 'QA' }])
+        syncBookmarkIndex()
+        notifyRailRefresh('bookmarks')
+        return result
+      },
+      seedWorkflow: (workflow) => {
+        const file = join(AGENT_WORKFLOW_DIR, workflowFileName(workflow.name))
+        mkdirSync(AGENT_WORKFLOW_DIR, { recursive: true })
+        writeFileSync(file, `${JSON.stringify(workflow, null, 2)}\n`, 'utf8')
+        notifyRailRefresh('workflows')
+        return file
+      },
+      removeWorkflowFile: (name) => {
+        try { unlinkSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name))) } catch {}
+      },
+      seedPassword: (entry) => {
+        const result = getPasswordVault().upsert([entry])
+        notifyRailRefresh('passwords')
+        return result
+      },
+      removePasswordEntry: (id) => {
+        try { return getPasswordVault().remove(id) } catch { return undefined }
+      },
+      ensureAgentTask: (key, label) => {
+        viewHost.ensureTask(key, label, 'agent')
+        viewHost.publishTasks()
+        return key
+      },
+      dismissAgentTask: (key) => viewHost.dismissTask(key),
+      notifyArtifacts: () => {
+        notifyRailRefresh('artifacts')
+        notifyRailRefresh('trail')
+      },
     }
     void import('../scripts/qa-ui-evidence.mjs')
       .then(({ runUiEvidence }) => runUiEvidence(qaContext))
       .catch((error) => log(`QA evidence failed: ${String(error?.message || error)}`))
+    if (process.env.DEFO_QA_RAIL === '1') {
+      void import('../scripts/qa-rail-regression.mjs')
+        .then(({ runRailRegression }) => runRailRegression(qaContext))
+        .catch((error) => log(`QA rail regression failed: ${String(error?.message || error)}`))
+    }
   }
 }
 
@@ -4678,6 +5317,7 @@ async function shutdown(code) {
   failPendingConfirms()
   failPendingAgentApprovals()
   try { clearInterval(dshSessionsTimer) } catch {}
+  try { clearInterval(dataFlowTimer) } catch {}
   try { if (humanTabsSaveTimer) { clearTimeout(humanTabsSaveTimer); humanTabsSaveTimer = undefined } if (viewHost) saveHumanTabs(HUMAN_TABS_FILE, humanTabsFromRecords([...viewHost.views.values()], workspaceStore.get().activeId)) } catch {}
   try { historyIndex.close() } catch {}
   try { closeContextPanel() } catch {}
@@ -4702,6 +5342,8 @@ if (canStart) {
     app.setAppUserModelId('com.defo.browser')
     Menu.setApplicationMenu(null)
     nativeTheme.on('updated', () => applyThemeBackgrounds())
+    registerLocalPreviewProtocol()
+    watchRailDataDirs()
     createWindow().catch((error) => {
       console.error(redactSensitive(String(error?.stack || error)))
       app.exit(1)

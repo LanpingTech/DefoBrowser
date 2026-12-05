@@ -149,6 +149,7 @@ Usage:
   defo-agent download <url> [--save path] [--space name]
   defo-agent memory [get|add|clear] [text] [--site host] [--space name]
   defo-agent workflow list|get|save|run|delete|reset [name] [--steps json] [--params json] [--space name]
+  defo-agent toolkit list|get|run|save|enable|disable|delete [name] [--id id] [--site host] [--steps json] [--params json] [--space name]
   defo-agent checkpoint [get|clear] [--space name]
   defo-agent ai-query <question> [--space name]
   defo-agent ai-assert <statement> [--timeout ms] [--space name]
@@ -504,6 +505,30 @@ original receipt instead of running the action again.
       args: {
         action,
         ...(name ? { name } : {}),
+        ...(steps !== undefined ? { steps: parseJson(steps, '--steps') } : {}),
+        ...(params !== undefined ? { params: parseJson(params, '--params') } : {}),
+      },
+    }))
+    return
+  }
+  if (command === 'toolkit') {
+    const action = positional(0) ?? 'list'
+    const actions = ['list', 'get', 'run', 'save', 'enable', 'disable', 'delete']
+    if (!actions.includes(action)) fail(`toolkit action must be ${actions.join(', ')}`)
+    const name = (action === 'list') ? '' : positional(1) ?? ''
+    const id = option('id') ?? ''
+    const site = option('site') ?? ''
+    if (!['list'].includes(action) && !name && !id) fail(`toolkit ${action} requires a name or --id`)
+    const steps = option('steps')
+    const params = option('params')
+    print(await request(loadEndpoint(), '/call', {
+      space,
+      tool: 'browser_toolkit',
+      args: {
+        action,
+        ...(name ? { name } : {}),
+        ...(id ? { id } : {}),
+        ...(site ? { site } : {}),
         ...(steps !== undefined ? { steps: parseJson(steps, '--steps') } : {}),
         ...(params !== undefined ? { params: parseJson(params, '--params') } : {}),
       },

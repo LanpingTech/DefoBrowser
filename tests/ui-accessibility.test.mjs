@@ -58,4 +58,7 @@ test('main process exposes page zoom, rail visibility and human cancel without u
   assert.ok(rail.includes('prefers-reduced-motion'), 'rail.js must respect reduced motion')
   assert.ok(rail.includes("data-empty-action=\"focus-chat\""), 'task empty state must offer a next action')
   assert.doesNotMatch(main, /更多会话视图/, 'trajectory toggle must not open the DSH view menu (it flashes a popup)')
+  assert.match(main, /verticalTabs/, 'main must pass the vertical tabs setting to the topbar')
+  assert.match(rail, /vertical-tabs-section/, 'rail must expose the vertical tab section')
+  assert.match(read('electron/topbar.html'), /body\.vertical-tabs \.tabs/, 'topbar must hide horizontal tabs in vertical mode')
 })

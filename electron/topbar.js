@@ -410,7 +410,7 @@ function applyState(next) {
 }
 
 window.topbar.onState(applyState)
-function applyMetrics({ railWidth, centerWidth, aiPanelVisible: panelVisible } = {}) {
+function applyMetrics({ railWidth, centerWidth, aiPanelVisible: panelVisible, verticalTabs } = {}) {
   if (Number.isFinite(railWidth)) document.documentElement.style.setProperty('--rail-width', `${railWidth}px`)
   if (Number.isFinite(centerWidth)) document.documentElement.style.setProperty('--address-width', `${centerWidth}px`)
   if (typeof panelVisible === 'boolean') {
@@ -418,6 +418,7 @@ function applyMetrics({ railWidth, centerWidth, aiPanelVisible: panelVisible } =
     document.body.classList.toggle('ai-panel-hidden', panelVisible === false)
     updateDshViewVisibility()
   }
+  if (typeof verticalTabs === 'boolean') document.body.classList.toggle('vertical-tabs', verticalTabs)
   requestAnimationFrame(() => {
     revealActiveTab(tabsEl)
     revealActiveTab(sessionTabsEl)
