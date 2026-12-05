@@ -135,8 +135,19 @@ const newSessionBtn = document.getElementById('new-session')
 
 const toastEl = document.getElementById('toast')
 let toastTimer
-function showToast(text) {
+function showToast(text, { anchor = 'default' } = {}) {
   toastEl.textContent = text
+  if (anchor === 'session') {
+    const area = sessionTabsEl?.parentElement
+    const rect = area?.getBoundingClientRect()
+    if (rect && rect.width > 0) {
+      toastEl.style.left = `${Math.round(rect.left + 5)}px`
+      toastEl.style.right = 'auto'
+    }
+  } else {
+    toastEl.style.left = ''
+    toastEl.style.right = ''
+  }
   toastEl.hidden = false
   requestAnimationFrame(() => toastEl.classList.add('show'))
   clearTimeout(toastTimer)
@@ -296,9 +307,9 @@ function renderSessions(data) {
       if (!id) return
       try {
         const result = await window.topbar.copySessionId(id)
-        showToast(result?.ok ? '已复制会话 ID' : (result?.error || '复制失败'))
+        showToast(result?.ok ? '已复制会话 ID' : (result?.error || '复制失败'), { anchor: 'session' })
       } catch {
-        showToast('复制失败')
+        showToast('复制失败', { anchor: 'session' })
       }
     })
     element.addEventListener('keydown', (event) => {

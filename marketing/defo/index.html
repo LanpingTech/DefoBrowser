@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Defo智能浏览器：面向真实网页任务的单窗口智能浏览器，支持真实页面、Agent 工具调用、人工接管和外部 Agent 接入。" />
+  <meta name="description" content="Defo智能浏览器 0.0.6：面向真实网页任务的单窗口智能浏览器，新增浏览器扩展导入、标签自动分组、站点工具包、本地模型与数据去向。" />
   <title>Defo智能浏览器</title>
   <style>
     :root {
@@ -89,6 +89,7 @@
     h2 { margin: 0; color: var(--ink); font-size: clamp(25px, 3vw, 34px); line-height: 1.25; letter-spacing: -.025em; }
     .section-desc { margin: 10px 0 0; max-width: 560px; color: var(--muted); font-size: 14px; }
     .features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+    .features.features-6 { grid-template-columns: repeat(3, 1fr); }
     .card { border: 1px solid var(--line); border-radius: 12px; background: #fff; padding: 20px; }
     .card:hover { border-color: #cbd5e1; box-shadow: 0 14px 36px rgba(15,23,42,.06); }
     .icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; color: var(--blue); background: #eff6ff; margin-bottom: 16px; }
@@ -120,7 +121,7 @@
     .footer-row { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; }
     .footer-links { display: flex; gap: 18px; }
     @media (max-width: 900px) {
-      .features { grid-template-columns: repeat(2, 1fr); }
+      .features, .features.features-6 { grid-template-columns: repeat(2, 1fr); }
       .split { grid-template-columns: 1fr; gap: 30px; }
       .download-box { flex-direction: column; align-items: flex-start; }
     }
@@ -132,7 +133,7 @@
       .hero-shot { margin-top: 32px; padding: 6px; border-radius: 13px; }
       .hero-shot::before { display: none; }
       section { padding: 46px 0; }
-      .features { grid-template-columns: 1fr; }
+      .features, .features.features-6 { grid-template-columns: 1fr; }
       .download-box { padding: 22px; border-radius: 13px; }
     }
   </style>
@@ -143,6 +144,7 @@
       <a class="brand" href="/defo/"><img src="./assets/app-icon-128.png" alt="" />Defo智能浏览器</a>
       <nav class="nav-links">
         <a href="#features">功能</a>
+        <a href="#whats-new">0.0.6 新增</a>
         <a href="#external">Agent 接入</a>
         <a href="#download">下载</a>
         <a class="nav-cta" href="https://github.com/LanpingTech/DefoBrowser" target="_blank" rel="noreferrer">GitHub</a>
@@ -156,7 +158,7 @@
         <div class="hero-head">
           <div class="eyebrow">WINDOWS · AGENT BROWSER</div>
           <h1>把真实网页，<br />交给智能体。</h1>
-          <p class="hero-lead">Defo 把会话、真实网页和 Agent 放在同一个窗口。左侧管理任务，中间保留真实页面，右侧让 Agent 执行、交接和交付结果。</p>
+          <p class="hero-lead">Defo 把会话、真实网页和 Agent 放在同一个窗口。0.0.6 进一步接入浏览器扩展、标签自动分组、站点工具包、模型预设与本地模型，并让每次提问的数据去向可见。</p>
           <div class="hero-actions">
             <a class="button primary" id="hero-download" href="https://github.com/LanpingTech/DefoBrowser/releases/latest">下载安装</a>
             <a class="button secondary" href="https://github.com/LanpingTech/DefoBrowser" target="_blank" rel="noreferrer">查看源码</a>
@@ -166,6 +168,7 @@
             <span><i></i>真实 WebContentsView</span>
             <span><i></i>人工接管</span>
             <span><i></i>外部 Agent 可接入</span>
+            <span><i></i>0.0.6 · 数据去向可见</span>
           </div>
         </div>
         <div class="hero-shot">
@@ -203,6 +206,50 @@
             <div class="icon dark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 12h8M12 8v8"/><rect x="4" y="4" width="16" height="16" rx="4"/></svg></div>
             <h3>业务适配器</h3>
             <p>站点 URL、选择器和提取逻辑留在 adapters；1688 只是第一个业务插件，平台不写死具体站点。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="whats-new">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="section-kicker">WHAT'S NEW IN 0.0.6</p>
+            <h2>从能跑，到好用、看得清</h2>
+            <p class="section-desc">0.0.6 补的是日常使用的顺手程度：扩展能带进来、标签能自动分组、跑通的流程能重放、模型配置更简单、数据去向有记录。</p>
+          </div>
+        </div>
+        <div class="features features-6">
+          <article class="card">
+            <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v10H4zM13 7h7v10h-7z"/><path d="M11 12h2"/></svg></div>
+            <h3>浏览器扩展导入</h3>
+            <p>扫描本机 Chrome / Edge 扩展，只读取清单和文案，不执行扩展代码；导入后先预览，再由你决定启用哪些。</p>
+          </article>
+          <article class="card">
+            <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v5H4zM13 12h7v5h-7z"/><path d="M11 9h2v5h-2"/></svg></div>
+            <h3>标签自动分组</h3>
+            <p>按站点品牌给出分组建议，一键采纳；标签数不足或站点未收录时不硬凑，保持原样。</p>
+          </article>
+          <article class="card">
+            <div class="icon amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 5h14v14H5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></div>
+            <h3>站点工具包</h3>
+            <p>把在某个站点跑通的流程存成工具包，左栏一键运行，或让外部 Agent 调 <code>browser_toolkit</code> 重放；每一步仍走权限与审批。</p>
+          </article>
+          <article class="card">
+            <div class="icon dark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
+            <h3>模型预设与本地模型</h3>
+            <p>DeepSeek / OpenAI / Anthropic / Gemini / Ollama / LM Studio 预设；自动探测本机 Ollama 与 LM Studio，只在回环地址请求。</p>
+          </article>
+          <article class="card">
+            <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></div>
+            <h3>数据去向面板</h3>
+            <p>逐次记录使用的模型、数据发到本机还是远端、引用了哪些来源和约多少 token；不记提示词原文，也不记网页正文。</p>
+          </article>
+          <article class="card">
+            <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 7h12M9 7V5h6v2M8 7l1 13h6l1-13"/><path d="M10 11v5M14 11v5"/></svg></div>
+            <h3>产物清理与缩略图</h3>
+            <p>下载产物和步骤截图都能逐项删除，「清空产物」真正清屏；缩略图解码移到渲染进程，刷新上百张图不再卡主进程。</p>
           </article>
         </div>
       </div>
