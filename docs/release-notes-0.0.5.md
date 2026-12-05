@@ -1,7 +1,7 @@
 # Defo智能浏览器 0.0.5 更新说明
 
 日期：2026-12-05
-状态：构建完成，待发布（本轮未执行 git push，也未上传更新源；2026-12-05 代码审查修订已合入）
+状态：已发布（2026-12-05）。代码审查修订已合入；GitHub Release v0.0.5 与线上更新源已上线。
 
 0.0.5 的主题是“可控、可追溯、可验证”：在 0.0.4 的执行原语和风险策略之上，补齐页面不可信内容的显式检测、密码迁移、模型切换、任务步骤和自动出处校验，并把“单实例”收紧为不受 userData 影响的全局约束。
 
@@ -107,10 +107,19 @@
 
 ## 发布地址
 
-- 本地产物：`dist/Defo-Setup-0.0.5.exe`
-- 本地更新清单：`dist/latest.json` 已改为 0.0.5，并与重建后的安装包哈希一致；尚未上传更新源。
-- GitHub Release 与 `https://lanping.tech/defo/latest.json` 本轮未更新（未执行 git push / 上传）。
-- CI：`.github/workflows/build.yml` 的 Windows job 已改为 `npm run dist`（Inno Setup），并校验安装包版本与 `latest.json` 哈希；macOS / Linux job 保留但标注为未验证。
+- GitHub Release：https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.5
+- 线上更新源：https://lanping.tech/defo/latest.json （实测返回 0.0.5，sha256 与安装包一致）
+- 线上安装包：https://lanping.tech/defo/Defo-Setup-0.0.5.exe （HTTP 200，Content-Length 242,912,856）
+- 本地产物：`dist/Defo-Setup-0.0.5.exe`；`dist/latest.json` 与线上、GitHub 附件一致。
+- 发布方式：Release 附件使用本地最终包与 `dist/latest.json`（GitHub 资产 digest：exe `sha256:56d0addd…`，latest.json `sha256:120d8586…`）；CI 仅在 tag 上做构建验证，不作为 Release 附件来源。
+- CI：`.github/workflows/build.yml` 的 Windows job 已改为 `npm run dist`（Inno Setup），并现场生成 / 校验 `latest.json`；macOS / Linux job 保留但标注为未验证。
+
+## 线上校验记录（2026-12-05）
+
+- `curl https://lanping.tech/defo/latest.json`：返回 `version: 0.0.5`，sha256 `56d0addd…`。
+- `curl -I https://lanping.tech/defo/Defo-Setup-0.0.5.exe`：HTTP 200，Content-Length 242,912,856，Last-Modified 2026-12-05。
+- 远端 `sha256sum Defo-Setup-0.0.5.exe`：`56d0addd6684c8adbb7bc3ba2d955570d07521bf53e881045fa1f71d5d812a26`，与本地及清单一致。
+- GitHub Release 资产 API：`Defo-Setup-0.0.5.exe` 242,912,856 B，`latest.json` 290 B，digest 与本地一致。
 
 ## 已知限制
 
