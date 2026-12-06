@@ -1,7 +1,7 @@
 # Defo智能浏览器 0.0.7 更新说明
 
-日期：2026-12-06
-状态：本地候选，尚未发布。
+日期：2026-12-07
+状态：已发布（2026-12-07）。GitHub Release v0.0.7、线上更新源与官网 0.0.7 内容已上线。
 
 0.0.7 补的是“每天愿意用”和“定位失败还能继续”的底线能力，同时把 0.0.6 实测发现的两处问题一并修掉。
 
@@ -72,3 +72,13 @@
 - 文件：`dist/Defo-Setup-0.0.7.exe`
 - 大小：242,904,663 字节（约 232 MiB）
 - SHA256：`e495d8413efa2ca2a16c3102320c233f976f458b14838a9e5e60aecc8193d3a8`
+
+## 发布地址与线上校验（2026-12-07）
+
+- GitHub Release：https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.7
+- 官网：https://lanping.tech/defo/ （已换 0.0.7 介绍与截图，下载按钮读取 latest.json）
+- 线上更新源：https://lanping.tech/defo/latest.json 返回 `version: 0.0.7`，sha256 `e495d841…`
+- 线上安装包：https://lanping.tech/defo/Defo-Setup-0.0.7.exe （HTTP 200，Content-Length 242,904,663）
+- 远端 `sha256sum`：`e495d8413efa2ca2a16c3102320c233f976f458b14838a9e5e60aecc8193d3a8`，与本地及清单一致。
+- GitHub Release 资产 digest：exe `sha256:e495d841…`，latest.json `sha256:1aac08db…`；Release 附件使用本地最终包。
+- 官网文件校验：`index.html` sha256 `c68e896a…`，`assets/screenshot.png` sha256 `bf41a0fc…`。
