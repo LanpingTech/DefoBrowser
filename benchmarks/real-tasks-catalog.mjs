@@ -7,6 +7,8 @@ import { join } from 'node:path'
 export const REAL_TASK_MIN = 30
 /** live=true 时额外追加的公开页面任务数量。 */
 export const REAL_TASK_LIVE_COUNT = 4
+/** 任务集版本：任务增删或判定字段变化时递增，便于第三方对齐同一份口径。 */
+export const CATALOG_VERSION = 2
 
 const UPLOAD_NAME = 'defo-real-bench-upload.txt'
 
@@ -385,6 +387,33 @@ function extraFixtureTasks(root, uploadPath) {
   ]
 }
 
+const PINPOINT_TARGETS = [
+  ['画布左上', '#pinpoint-missing-1', 'pinpoint-1'],
+  ['画布中上', '#pinpoint-missing-2', 'pinpoint-2'],
+  ['画布右上', '#pinpoint-missing-3', 'pinpoint-3'],
+  ['画布左下', '#pinpoint-missing-4', 'pinpoint-4'],
+  ['画布中下', '#pinpoint-missing-5', 'pinpoint-5'],
+  ['画布右下', '#pinpoint-missing-6', 'pinpoint-6'],
+  ['图形图标 A', '#pinpoint-missing-7', 'pinpoint-7'],
+  ['图形图标 B', '#pinpoint-missing-8', 'pinpoint-8'],
+  ['SVG 图标', '#pinpoint-missing-9', 'pinpoint-9'],
+  ['图片热点', '#pinpoint-missing-10', 'pinpoint-10'],
+]
+
+// 这些任务刻意使用不存在的 DOM 选择器，只能通过人工指认完成；
+// 默认无人值守基准不跑，加 --manual 且不设 DEFO_AGENT_AUTO_APPROVE 才执行。
+function pinpointTasks(root) {
+  return PINPOINT_TARGETS.map(([label, selector, expected]) => ({
+    name: `视觉兜底 · ${label}`,
+    manual: true,
+    steps: [
+      { tool: 'browser_open', args: { url: root } },
+      { tool: 'browser_click', args: { selector } },
+      { tool: 'browser_assert', args: { selector: '#pinpoint-out', text: expected, timeoutMs: 3000 } },
+    ],
+  }))
+}
+
 // live=true 时追加的公开页面任务。
 function liveTasks() {
   return [
@@ -428,7 +457,7 @@ function liveTasks() {
 export function buildRealBenchTasks({ fixture, uploadPath, live = false } = {}) {
   const root = siteRoot(fixture)
   const upload = uploadDefault(uploadPath)
-  const tasks = [...legacyFixtureTasks(root, upload), ...extraFixtureTasks(root, upload)]
+  const tasks = [...legacyFixtureTasks(root, upload), ...extraFixtureTasks(root, upload), ...pinpointTasks(root)]
   if (live === true) tasks.push(...liveTasks())
   return tasks
 }

@@ -79,6 +79,11 @@ const agentClearApprovals = document.getElementById('agent-clear-approvals')
 const agentPolicyBtn = document.getElementById('agent-policy')
 const agentAuditEl = document.getElementById('agent-audit')
 const agentAuditClear = document.getElementById('agent-audit-clear')
+const agentAuditSite = document.getElementById('agent-audit-site')
+const agentAuditCategory = document.getElementById('agent-audit-category')
+const agentAuditResult = document.getElementById('agent-audit-result')
+const agentAuditExportCsv = document.getElementById('agent-audit-export-csv')
+const agentAuditExportJson = document.getElementById('agent-audit-export-json')
 const dataFlowSummaryEl = document.getElementById('data-flow-summary')
 const dataFlowListEl = document.getElementById('data-flow-list')
 const dataFlowCountEl = document.getElementById('data-flow-count')
@@ -126,6 +131,9 @@ const artifactsEl = document.getElementById('artifacts')
 const artifactCount = document.getElementById('artifact-count')
 const artifactClear = document.getElementById('artifact-clear')
 const refreshArtifactsBtn = document.getElementById('refresh-artifacts')
+const downloadsEl = document.getElementById('downloads')
+const downloadCount = document.getElementById('download-count')
+const downloadClear = document.getElementById('download-clear')
 const replayModal = document.getElementById('replay-modal')
 const replayTaskSelect = document.getElementById('replay-task')
 const replayShot = document.getElementById('replay-shot')
@@ -144,7 +152,8 @@ const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
 function updateScrollHint() {
   if (!mainEl || !scrollHint) return
-  scrollHint.hidden = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight <= 12
+  // 折叠后可能只剩十几像素溢出；这种量级不值得弹提示，按“无需滚动”处理。
+  scrollHint.hidden = mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight <= 24
 }
 scrollHint.addEventListener('click', () => {
   mainEl.scrollBy({ top: Math.max(80, Math.round(mainEl.clientHeight * 0.75)), behavior: reducedMotion?.matches ? 'auto' : 'smooth' })
@@ -311,6 +320,7 @@ const ACTION_LABELS = {
   'go back': '后退',
   'go forward': '前进',
   'prompt-injection': '可疑指令检测',
+  pinpoint: '人工指认元素',
 }
 
 function escapeHtml(value) {
@@ -1404,6 +1414,39 @@ refreshWorkflowsBtn?.addEventListener('click', () => {
 })
 
 let agentAccess = { enabled: false, audit: [] }
+const auditFilters = { site: '', category: '', result: '' }
+
+function auditResultOf(entry) {
+  const policy = String(entry?.policy ?? '')
+  if (policy === 'block' || policy === 'ask-denied') return 'blocked'
+  if (entry?.ok === false) return 'failed'
+  if (policy === 'ask') return 'asked'
+  return 'allowed'
+}
+
+function filteredAuditEntries(entries) {
+  return (Array.isArray(entries) ? entries : []).filter(entry => {
+    if (auditFilters.site && String(entry?.site ?? '').trim() !== auditFilters.site) return false
+    if (auditFilters.category && !String(entry?.category ?? '').split(',').map(value => value.trim()).includes(auditFilters.category)) return false
+    if (auditFilters.result && auditResultOf(entry) !== auditFilters.result) return false
+    return true
+  })
+}
+
+function renderAuditFilters(entries) {
+  const sites = [...new Set((Array.isArray(entries) ? entries : [])
+    .map(entry => String(entry?.site ?? '').trim())
+    .filter(Boolean))].sort()
+  if (auditFilters.site && !sites.includes(auditFilters.site)) auditFilters.site = ''
+  if (agentAuditSite) {
+    agentAuditSite.innerHTML = '<option value="">全部站点</option>' + sites
+      .map(site => `<option value="${escapeHtml(site)}">${escapeHtml(site)}</option>`)
+      .join('')
+    agentAuditSite.value = auditFilters.site
+  }
+  if (agentAuditCategory) agentAuditCategory.value = auditFilters.category
+  if (agentAuditResult) agentAuditResult.value = auditFilters.result
+}
 
 function renderAgentAccess() {
   if (agentAccessStatus) {
@@ -1413,10 +1456,16 @@ function renderAgentAccess() {
   }
   if (agentAccessToggle) agentAccessToggle.textContent = agentAccess.enabled ? '暂停接入' : '恢复接入'
   if (!agentAuditEl) return
-  const entries = Array.isArray(agentAccess.audit) ? agentAccess.audit.slice(-12).reverse() : []
-  if (agentAuditClear) agentAuditClear.hidden = entries.length === 0
+  const all = Array.isArray(agentAccess.audit) ? agentAccess.audit : []
+  renderAuditFilters(all)
+  const entries = filteredAuditEntries(all).slice().reverse()
+  if (agentAuditClear) agentAuditClear.hidden = all.length === 0
+  if (agentAuditExportCsv) agentAuditExportCsv.disabled = entries.length === 0
+  if (agentAuditExportJson) agentAuditExportJson.disabled = entries.length === 0
   if (entries.length === 0) {
-    agentAuditEl.innerHTML = '<div class="empty">暂无外部调用<button class="empty-action" data-empty-action="copy-mcp">复制 MCP 配置</button></div>'
+    agentAuditEl.innerHTML = all.length === 0
+      ? '<div class="empty">暂无外部调用<button class="empty-action" data-empty-action="copy-mcp">复制 MCP 配置</button></div>'
+      : '<div class="empty">没有符合筛选的调用</div>'
     return
   }
   agentAuditEl.innerHTML = entries.map(entry => {
@@ -1431,11 +1480,13 @@ function renderAgentAccess() {
     const injection = Number(entry.injectionCount) > 0
       ? `可疑指令 ${entry.injectionCount} 处${Array.isArray(entry.injectionCategories) && entry.injectionCategories.length ? `（${entry.injectionCategories.join('、')}）` : ''}`
       : ''
+    const site = entry.site ? `${entry.site} · ` : ''
+    const pinpoint = entry.pinpoint ? `人工指认${entry.pinpoint.label ? `：${entry.pinpoint.label}` : ''}` : ''
     return `<div class="agent-audit-row">
       <span class="at">${escapeHtml(at)}</span>
       <span class="${entry.ok ? 'ok' : 'bad'}">${entry.ok ? '成功' : '失败'}</span>
       <span class="space">${escapeHtml(entry.space || 'default')}</span>
-      <span class="tool">${escapeHtml(entry.tool || '')}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}</span>
+      <span class="tool">${escapeHtml(site + String(entry.tool || ''))}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}${pinpoint ? ` · ${escapeHtml(pinpoint)}` : ''}</span>
     </div>`
   }).join('')
 }
@@ -1467,6 +1518,30 @@ agentAuditClear?.addEventListener('click', async () => {
   renderAgentAccess()
   flashStatus(`已清空 ${result.removed} 条调用记录`)
 })
+
+for (const [element, key] of [
+  [agentAuditSite, 'site'],
+  [agentAuditCategory, 'category'],
+  [agentAuditResult, 'result'],
+]) {
+  element?.addEventListener('change', () => {
+    auditFilters[key] = element.value
+    renderAgentAccess()
+  })
+}
+
+async function exportAgentAudit(format) {
+  const result = await window.workbench.exportAgentAudit({ format, filters: { ...auditFilters } })
+  if (result?.canceled) return
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '导出调用记录失败', '导出调用记录')
+    return
+  }
+  await showAlert(`已导出 ${result.count} 条调用记录到\n${result.path}`, '导出调用记录')
+}
+
+agentAuditExportCsv?.addEventListener('click', () => { void exportAgentAudit('csv') })
+agentAuditExportJson?.addEventListener('click', () => { void exportAgentAudit('json') })
 
 // —— 数据去向 ——
 let dataFlowRecords = []
@@ -2309,6 +2384,97 @@ function artifactSize(bytes) {
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
   return `${(value / 1024 / 1024).toFixed(1)} MB`
 }
+
+let downloadItems = []
+
+function downloadStateLabel(item) {
+  if (item.state === 'completed') return '已完成'
+  if (item.state === 'cancelled') return '已取消'
+  if (item.state === 'interrupted') return '失败'
+  if (item.paused) return '已暂停'
+  return '下载中'
+}
+
+function renderDownloads() {
+  if (!downloadsEl) return
+  setText(downloadCount, String(downloadItems.length))
+  if (downloadClear) downloadClear.hidden = downloadItems.length === 0
+  if (downloadItems.length === 0) {
+    downloadsEl.innerHTML = '<div class="empty">暂无下载</div>'
+    return
+  }
+  downloadsEl.innerHTML = downloadItems.map(item => {
+    const state = downloadStateLabel(item)
+    const size = item.totalBytes > 0
+      ? `${artifactSize(item.receivedBytes)} / ${artifactSize(item.totalBytes)}`
+      : artifactSize(item.receivedBytes)
+    const percent = item.totalBytes > 0
+      ? Math.min(100, Math.round((Number(item.receivedBytes) || 0) / item.totalBytes * 100))
+      : 0
+    const rowClass = item.state === 'completed' ? 'done' : (item.state === 'cancelled' || item.state === 'interrupted' ? 'failed' : '')
+    const actions = item.canOpen
+      ? `<button class="download-action" data-download-open="${escapeHtml(item.id)}">打开</button><button class="download-action" data-download-show="${escapeHtml(item.id)}">文件夹</button>`
+      : ''
+    return `<div class="download-row ${rowClass}" data-download-id="${escapeHtml(item.id)}">
+      <div class="download-main">
+        <div class="download-name">${escapeHtml(item.filename || '下载文件')}</div>
+        <div class="download-meta">${escapeHtml([state, size, item.tabLabel].filter(Boolean).join(' · '))}</div>
+        <div class="download-bar"><span style="width:${percent}%"></span></div>
+        ${actions ? `<div class="download-actions">${actions}</div>` : ''}
+      </div>
+      <button class="row-remove download-remove" data-download-remove="${escapeHtml(item.id)}" title="移除下载记录">×</button>
+    </div>`
+  }).join('')
+}
+
+async function refreshDownloads() {
+  try {
+    const result = await window.workbench.downloads()
+    if (!result?.ok) return
+    downloadItems = Array.isArray(result.items) ? result.items : []
+    renderDownloads()
+  } catch {}
+}
+
+downloadsEl?.addEventListener('click', async (event) => {
+  const openButton = event.target.closest('[data-download-open]')
+  if (openButton) {
+    const result = await window.workbench.openDownload(openButton.dataset.downloadOpen)
+    if (!result?.ok) await showAlert(result?.error ?? '打开下载文件失败', '本次下载')
+    return
+  }
+  const showButton = event.target.closest('[data-download-show]')
+  if (showButton) {
+    const result = await window.workbench.showDownload(showButton.dataset.downloadShow)
+    if (!result?.ok) await showAlert(result?.error ?? '定位下载文件失败', '本次下载')
+    return
+  }
+  const removeButton = event.target.closest('[data-download-remove]')
+  if (!removeButton) return
+  const result = await window.workbench.removeDownload(removeButton.dataset.downloadRemove)
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '移除下载记录失败', '本次下载')
+    return
+  }
+  downloadItems = Array.isArray(result.items) ? result.items : downloadItems
+  renderDownloads()
+})
+
+downloadClear?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空本次下载记录？只清列表，不删除磁盘文件。', { title: '清空下载记录', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearDownloads()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空下载记录失败', '本次下载')
+    return
+  }
+  downloadItems = Array.isArray(result.items) ? result.items : []
+  renderDownloads()
+})
+
+window.workbench.onDownloads?.((items) => {
+  downloadItems = Array.isArray(items) ? items : []
+  renderDownloads()
+})
 
 function renderArtifacts() {
   if (!artifactsEl) return
@@ -3246,6 +3412,7 @@ window.workbench.onRailRefresh?.((topic) => {
     artifacts: () => { void refreshArtifacts(); void refreshTrail() },
     bookmarks: () => { void loadBookmarks() },
     'data-flow': () => { void refreshDataFlow() },
+    downloads: () => { void refreshDownloads() },
     login: () => { void refreshLoginProfiles(); void refreshLoginHealth() },
     passwords: () => { void refreshPasswords() },
     policy: () => { void loadPolicy() },
@@ -3271,3 +3438,4 @@ void refreshWorkflows()
 void refreshSiteToolkits()
 void refreshSchedules()
 void refreshArtifacts()
+void refreshDownloads()

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Defo智能浏览器 0.0.6：面向真实网页任务的单窗口智能浏览器，新增浏览器扩展导入、标签自动分组、站点工具包、本地模型与数据去向。" />
+  <meta name="description" content="Defo智能浏览器 0.0.7：面向真实网页任务的单窗口智能浏览器，新增页内查找、下载管理、定位失败人工指认、基准口径与审计筛选。" />
   <title>Defo智能浏览器</title>
   <style>
     :root {
@@ -144,7 +144,7 @@
       <a class="brand" href="/defo/"><img src="./assets/app-icon-128.png" alt="" />Defo智能浏览器</a>
       <nav class="nav-links">
         <a href="#features">功能</a>
-        <a href="#whats-new">0.0.6 新增</a>
+        <a href="#whats-new">0.0.7 新增</a>
         <a href="#external">Agent 接入</a>
         <a href="#download">下载</a>
         <a class="nav-cta" href="https://github.com/LanpingTech/DefoBrowser" target="_blank" rel="noreferrer">GitHub</a>
@@ -158,7 +158,7 @@
         <div class="hero-head">
           <div class="eyebrow">WINDOWS · AGENT BROWSER</div>
           <h1>把真实网页，<br />交给智能体。</h1>
-          <p class="hero-lead">Defo 把会话、真实网页和 Agent 放在同一个窗口。0.0.6 进一步接入浏览器扩展、标签自动分组、站点工具包、模型预设与本地模型，并让每次提问的数据去向可见。</p>
+          <p class="hero-lead">Defo 把会话、真实网页和 Agent 放在同一个窗口。0.0.7 补齐页内查找与下载管理，给 DOM 定位失败一条“人指一下”的兜底路，并把基准口径与审计筛选做成可复核的证据。</p>
           <div class="hero-actions">
             <a class="button primary" id="hero-download" href="https://github.com/LanpingTech/DefoBrowser/releases/latest">下载安装</a>
             <a class="button secondary" href="https://github.com/LanpingTech/DefoBrowser" target="_blank" rel="noreferrer">查看源码</a>
@@ -168,7 +168,7 @@
             <span><i></i>真实 WebContentsView</span>
             <span><i></i>人工接管</span>
             <span><i></i>外部 Agent 可接入</span>
-            <span><i></i>0.0.6 · 数据去向可见</span>
+            <span><i></i>0.0.7 · 页内查找 / 下载管理</span>
           </div>
         </div>
         <div class="hero-shot">
@@ -215,41 +215,41 @@
       <div class="wrap">
         <div class="section-head">
           <div>
-            <p class="section-kicker">WHAT'S NEW IN 0.0.6</p>
-            <h2>从能跑，到好用、看得清</h2>
-            <p class="section-desc">0.0.6 补的是日常使用的顺手程度：扩展能带进来、标签能自动分组、跑通的流程能重放、模型配置更简单、数据去向有记录。</p>
+            <p class="section-kicker">WHAT'S NEW IN 0.0.7</p>
+            <h2>把日常补顺，把失败接住</h2>
+            <p class="section-desc">0.0.7 补的是长期留在桌面上的底线：查找、下载、定位兜底、可复现的跑分口径和可筛选的审计记录。</p>
           </div>
         </div>
         <div class="features features-6">
           <article class="card">
             <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v10H4zM13 7h7v10h-7z"/><path d="M11 12h2"/></svg></div>
-            <h3>浏览器扩展导入</h3>
-            <p>扫描本机 Chrome / Edge 扩展，只读取清单和文案，不执行扩展代码；导入后先预览，再由你决定启用哪些。</p>
+            <h3>页内查找</h3>
+            <p><code>Ctrl+F</code> 唤起查找条，命中计数、Enter 循环、Shift+Enter 上一个、Esc 清除高亮；跟随当前标签，不抢 <code>Ctrl+K</code>。</p>
           </article>
           <article class="card">
             <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v5H4zM13 12h7v5h-7z"/><path d="M11 9h2v5h-2"/></svg></div>
-            <h3>标签自动分组</h3>
-            <p>按站点品牌给出分组建议，一键采纳；标签数不足或站点未收录时不硬凑，保持原样。</p>
+            <h3>下载管理</h3>
+            <p>页面下载自动保存到「下载」目录，左栏实时显示进度、来源与状态；支持打开、定位文件、移除记录，清空记录不动磁盘文件。</p>
           </article>
           <article class="card">
             <div class="icon amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 5h14v14H5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></div>
-            <h3>站点工具包</h3>
-            <p>把在某个站点跑通的流程存成工具包，左栏一键运行，或让外部 Agent 调 <code>browser_toolkit</code> 重放；每一步仍走权限与审批。</p>
+            <h3>定位失败人工指认</h3>
+            <p>DOM 找不到目标时截图当前页面，人点一下目标即可继续；普通元素缓存选择器，canvas / 图片热点缓存坐标。无人应答 30 秒失败并附截图路径。</p>
           </article>
           <article class="card">
             <div class="icon dark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
-            <h3>模型预设与本地模型</h3>
-            <p>DeepSeek / OpenAI / Anthropic / Gemini / Ollama / LM Studio 预设；自动探测本机 Ollama 与 LM Studio，只在回环地址请求。</p>
+            <h3>基准口径成文</h3>
+            <p>公开任务集版本、通过定义、各判定器、超时与复现环境；<code>--json</code> 输出机器可读报告，50 条目录中 10 条人工兜底任务单独审计。</p>
           </article>
           <article class="card">
             <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></div>
-            <h3>数据去向面板</h3>
-            <p>逐次记录使用的模型、数据发到本机还是远端、引用了哪些来源和约多少 token；不记提示词原文，也不记网页正文。</p>
+            <h3>审计筛选与导出</h3>
+            <p>按站点、动作类别、结果筛选智能体调用记录，CSV / JSON 导出只包含当前筛选；审计保留最近 30 条，并标出人工指认。</p>
           </article>
           <article class="card">
             <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 7h12M9 7V5h6v2M8 7l1 13h6l1-13"/><path d="M10 11v5M14 11v5"/></svg></div>
-            <h3>产物清理与缩略图</h3>
-            <p>下载产物和步骤截图都能逐项删除，「清空产物」真正清屏；缩略图解码移到渲染进程，刷新上百张图不再卡主进程。</p>
+            <h3>实测修复</h3>
+            <p>数据去向正确记录来源与提示词 token；外部 Agent 保存 / 启停 / 删除工具包后，左栏自动刷新，不再需要手动点刷新。</p>
           </article>
         </div>
       </div>

@@ -79,19 +79,30 @@ export function extractLastAssistantText(events) {
 }
 
 // 取最后一条用户提问，用来估算这次发出去的提示词大小。
+// DSH 的 user/message 事件可能是 data.message.content 或 data.content；
+// time/runtime/skill 上下文也是 user/message，必须跳过，否则会拿到注入内容而不是用户问题。
+function messageText(content) {
+  if (typeof content === 'string') return content.trim()
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text.trim())
+    .filter(Boolean)
+    .join('\n\n')
+    .trim()
+}
+
 export function extractLastUserText(events) {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event?.type !== 'user/message') continue
-    const content = event?.data?.message?.content
-    if (typeof content === 'string' && content.trim()) return content.trim()
-    if (!Array.isArray(content)) continue
-    const text = content
-      .filter(block => block?.type === 'text' && typeof block.text === 'string')
-      .map(block => block.text.trim())
-      .filter(Boolean)
-      .join('\n\n')
-    if (text) return text
+    const data = event?.data ?? {}
+    const text = messageText(data.message?.content ?? data.content)
+    if (!text) continue
+    const kind = String(data.source?.kind ?? '').toLowerCase()
+    if (kind === 'time-context' || kind === 'runtime-context' || kind === 'skill-catalog') continue
+    if (text.startsWith('<system-reminder>')) continue
+    return text
   }
   return ''
 }

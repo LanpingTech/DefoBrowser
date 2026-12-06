@@ -29,11 +29,12 @@ function fakeViewHost(currentUrl = 'https://shop.example.com/item', overrides = 
   }
 }
 
-async function startFixture(t, { currentUrl, store } = {}) {
+async function startFixture(t, { currentUrl, store, onToolkitChange } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'defo-toolkit-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const endpointFile = join(dir, 'endpoint.json')
   const toolkitStore = store ?? new SiteLearningStore(join(dir, 'site-learnings.json'))
+  const changes = []
   const server = await startAgentServer({
     viewHost: fakeViewHost(currentUrl),
     endpointFile,
@@ -43,6 +44,7 @@ async function startFixture(t, { currentUrl, store } = {}) {
     selectorCacheDir: join(dir, 'selectors'),
     checkpointDir: join(dir, 'checkpoints'),
     toolkitStore,
+    onToolkitChange: (change) => { changes.push(change); onToolkitChange?.(change) },
   })
   t.after(async () => { await server.close().catch(() => {}) })
   const endpoint = JSON.parse(readFileSync(endpointFile, 'utf8'))
@@ -54,7 +56,7 @@ async function startFixture(t, { currentUrl, store } = {}) {
     })
     return { status: response.status, body: await response.json() }
   }
-  return { server, post, toolkitStore }
+  return { server, post, toolkitStore, changes }
 }
 
 test('lists the toolkits that belong to the current site', async (t) => {
@@ -186,6 +188,25 @@ test('enables, disables and deletes a toolkit', async (t) => {
   assert.equal(toolkitStore.list().length, 0)
 })
 
+test('notifies the rail after saving, toggling and deleting a toolkit', async (t) => {
+  const { post, changes } = await startFixture(t)
+  const saved = await post({
+    space: 'tk-change',
+    tool: 'browser_toolkit',
+    args: {
+      action: 'save',
+      name: '下单',
+      site: 'shop.example.com',
+      steps: [{ tool: 'browser_click', args: { selector: '#buy' } }],
+    },
+  })
+  const id = saved.body.value.toolkit.id
+  await post({ space: 'tk-change', tool: 'browser_toolkit', args: { action: 'disable', id } })
+  await post({ space: 'tk-change', tool: 'browser_toolkit', args: { action: 'delete', id } })
+  assert.deepEqual(changes.map(change => change.action), ['save', 'disable', 'delete'])
+  assert.equal(changes[0].toolkit.name, '下单')
+})
+
 test('toolkit calls are classified for the site policy', () => {
   assert.deepEqual(toolCategories('browser_toolkit', { action: 'list' }), ['read'])
   assert.deepEqual(toolCategories('browser_toolkit', { action: 'get' }), ['read'])
@@ -197,6 +218,7 @@ test('the toolkit is reachable from the sidebar, the MCP bridge and the CLI', ()
   const main = readFileSync(join(ROOT, 'electron/main.js'), 'utf8')
   assert.match(main, /workbench:site-toolkit-run/)
   assert.match(main, /toolkitStore: siteLearningStore/)
+  assert.match(main, /onToolkitChange: \(\) => notifyRailRefresh\('site-toolkits'\)/)
   assert.match(main, /agentServer\.runToolkit/)
 
   const preload = readFileSync(join(ROOT, 'electron/rail-preload.cjs'), 'utf8')

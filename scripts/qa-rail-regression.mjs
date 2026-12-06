@@ -343,6 +343,18 @@ export async function runRailRegression(ctx) {
     return `清掉 ${cleared.removed ?? 0} 条记录`
   })
 
+  await scenario('页内查找 · 计数与关闭', async () => {
+    const result = await ctx.runFindScenario()
+    if (!result?.ok) throw new Error(`查找计数不对：${result?.count ?? '未返回'}`)
+    return `命中计数 ${result.count}，关闭后清除高亮`
+  })
+
+  await scenario('本次下载 · 自动保存与列表', async () => {
+    const result = await ctx.runDownloadScenario()
+    if (!result?.ok) throw new Error(`下载未完成：state=${result?.state} file=${result?.fileExists} rail=${result?.railCount}`)
+    return '页面下载自动落盘，左栏计数为 1，移除记录后文件保留'
+  })
+
   await scenario('产物 · 列表接口不卡主进程', async () => {
     const dir = paths.artifactsDir
     if (!dir) throw new Error('拿不到产物目录')
@@ -373,6 +385,8 @@ export async function runRailRegression(ctx) {
     writeFileSync(file, pngBytes())
     ctx.notifyArtifacts?.()
     if (!await waitFor(async () => (await count('[data-artifact-remove]')) > 0)) throw new Error('左栏没有出现这个产物')
+    // 产物缩略图是 loading="lazy"，考试前先把它滚进左栏视口，否则浏览器不会发预览请求。
+    await evalRail(`document.querySelector('#artifacts .artifact-row')?.scrollIntoView({ block: 'center' })`)
     // 缩略图要真的显示出来（naturalWidth > 0），说明本地预览协议通了。
     const loaded = await waitFor(async () => {
       const state = await evalRail(`(() => {

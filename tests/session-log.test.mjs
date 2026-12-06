@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
-import { buildSessionReferenceText, decompressSession, extractLastAssistantText, findSessionFile, parseSessionEvents, readSessionEvents } from '../electron/session-log.js'
+import { buildSessionReferenceText, decompressSession, extractLastAssistantText, extractLastUserText, findSessionFile, parseSessionEvents, readSessionEvents } from '../electron/session-log.js'
+import { parseSourceBlocks } from '../electron/context-builder.js'
 
 test('decompresses concatenated zstd frames', () => {
   const first = zstdCompressSync(Buffer.from('{"type":"one"}\n'))
@@ -32,6 +33,34 @@ test('builds a history-session reference with title and truncated answer', () =>
   assert.equal(buildSessionReferenceText({ title: '空会话', answer: '   ' }), '')
   const long = buildSessionReferenceText({ title: '历史', answer: '答'.repeat(5000) })
   assert.equal([...long].filter(char => char === '答').length, 4000)
+})
+
+test('extracts the real user question from data.content and skips injected context', () => {
+  const question = '--- 来源 1 ---\n标题：页面 A\n网址：https://a.example\n【我的问题】\n看看这个页面'
+  const events = [
+    { type: 'user/message', data: { content: question } },
+    { type: 'user/message', data: { source: { kind: 'runtime-context' }, content: [{ type: 'text', text: '<system-reminder>\n当前目录\n</system-reminder>' }] } },
+    { type: 'user/message', data: { source: { kind: 'skill-catalog' }, content: [{ type: 'text', text: '<system-reminder>\n技能清单\n</system-reminder>' }] } },
+    { type: 'user/message', data: { source: { kind: 'time-context' }, content: [{ type: 'text', text: 'Time sampled: 2026-12-06 10:00' }] } },
+  ]
+  const text = extractLastUserText(events)
+  assert.equal(text, question)
+  assert.deepEqual(parseSourceBlocks(text), [{ title: '页面 A', url: 'https://a.example' }])
+})
+
+test('ignores sessions that only hold time and system context', () => {
+  const events = [
+    { type: 'user/message', data: { source: { kind: 'time-context' }, content: 'Time sampled: now' } },
+    { type: 'user/message', data: { message: { content: [{ type: 'text', text: '<system-reminder>rule</system-reminder>' }] } } },
+  ]
+  assert.equal(extractLastUserText(events), '')
+})
+
+test('still reads the legacy data.message.content user shape', () => {
+  const events = [
+    { type: 'user/message', data: { message: { content: [{ type: 'text', text: '旧版问题' }] } } },
+  ]
+  assert.equal(extractLastUserText(events), '旧版问题')
 })
 
 test('finds and reads a session file under a workspace root', (t) => {

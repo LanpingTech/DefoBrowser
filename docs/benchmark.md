@@ -60,7 +60,7 @@
 
 ### 任务集
 
-`benchmarks/real-tasks-catalog.mjs` 公开 40 条任务，`node benchmarks/real-tasks.mjs --list` 可直接打印任务名，不需要启动应用。
+`benchmarks/real-tasks-catalog.mjs` 公开 50 条任务（40 条自动 + 10 条人工指认兜底），`node benchmarks/real-tasks.mjs --list` 可直接打印任务名，不需要启动应用。默认 `bench:real` 只跑 40 条自动任务；加 `--manual` 才执行 10 条人工指认任务（应用保持可见，且不要设 `DEFO_AGENT_AUTO_APPROVE`）。
 
 | 覆盖方向 | 条数 | 例子 |
 | --- | ---: | --- |
@@ -74,6 +74,7 @@
 | 批量与容错 | 2 | 批量操作表单、批量容错断言 |
 | 状态 | 2 | 检查点历史、错误状态断言 |
 | 线上真实站点 | 4 | example.com、Bing 搜索页、中文维基百科、MDN 开发文档 |
+| 视觉兜底（人工） | 10 | 6 个 canvas 目标、2 个图形图标、1 个 SVG 图标、1 个图片热点；选择器刻意不存在，必须人工指认 |
 
 前 6 条是组合型大任务（表单筛选+异步等待、悬停双击+下拉、角色定位+自然语言断言+断点、上传、下载、诊断+对话框），其余为单点任务，用来把每个工具的失败隔离出来。
 
@@ -101,6 +102,10 @@
 处理：选择器放宽为 `#b_results, #b_content, main`，断言超时从 8 s 提到 15 s。加固后把 4 条线上任务单独连跑 5 轮共 20 次，**20/20 全部通过**，第 4 轮完整基准也是 40/40。
 
 这类公网任务的偶发性是真实存在的，所以线上任务的结论按"多轮样本"给，不按单轮给。
+
+### 0.0.7 复跑（2026-12-06）
+
+0.0.7 候选版按同一口径复跑 40 条自动任务：**40/40 通过**，p50 **728 ms** / p95 **1,734 ms** / max **3,758 ms**。原始结果 `benchmarks/real-results.json` 记录 `version: 0.0.7`、`catalogVersion: 2`、`taskCount: 50`、`runCount: 40`、`manualSkipped: 10`；10 条人工指认任务只在 `--manual-only` 下执行，不混入无人值守基线。
 
 ### 分档看
 
@@ -133,6 +138,64 @@ DEFO_AGENT_AUTO_APPROVE=1 npm start
 
 脚本仍只在运行期间为 `127.0.0.1` 临时放行上传/下载策略，结束后按原字节恢复策略文件。
 
+### 判定口径（0.0.7 补充）
+
+这一节说明“通过”到底怎么算、第三方怎么复跑。任务集版本写在 `benchmarks/real-tasks-catalog.mjs` 的 `CATALOG_VERSION`；任务增删或判定字段变化时递增。
+
+**任务集版本与数量**
+
+```bash
+node benchmarks/real-tasks.mjs --list --json
+```
+
+输出包含 `catalogVersion`、`live`、`count` 与 `tasks`。`--list` 只构造任务目录，不启动应用、不请求网络；`--list --no-live` 只列本地 fixture 任务。
+
+**什么算通过**
+
+一条任务只有在**所有步骤都返回成功，且所有 `check` 字段都满足预期**时才算通过；任何一步报错、超时或断言不成立，整条任务记为失败，不记部分分。
+
+| `check` / `custom` | 判定器做什么 |
+| --- | --- |
+| `download` | 读取 `browser_download` 返回的文件，内容必须包含 `statement fixture`，并记录路径与字节数 |
+| `console` | `browser_console` 捕获的日志里必须出现一条 `bench-console-error` |
+| `network` | `browser_network` 必须捕获到 URL 包含 `/missing` 的请求，记录方法、状态码与 URL |
+| `dialog` | `browser_dialog` 必须返回非空对话框对象（类型、文案） |
+| `aiTitle` | `browser_ai_query` 的答案必须包含页面标题 `Defo Real Benchmark` |
+| `aiAssert` | `browser_ai_assert` 必须返回 `passed: true` |
+| `checkpoint` | `browser_checkpoint` 的历史里必须包含 `browser_open` |
+| `custom: upload` | 通过页面脚本读取 `#file` 的文件名，必须等于上传路径的文件名 |
+
+**超时、隔离与重试**
+
+- 每次 `/call` 的默认超时是 **45 秒**，可用 `DEFO_BENCH_TIMEOUT_MS` 调整；这是单次调用上限，不是整条任务上限。
+- 每条任务使用独立 space（`real-bench-<runId>-<index>`），任务之间不共享队列，一条卡住不会堵住后面的任务。
+- 单轮内**不自动重试**：失败就把错误写进 `results[].error`。线上任务（`live: true`）的结论按多轮样本给，不按单轮给。
+- 脚本只在运行期间为 `127.0.0.1` 临时放行上传/下载/脚本策略，结束后按原字节恢复 `agent-approvals.json`。
+
+**机器可读输出**
+
+```bash
+# 跑完输出 JSON 报告到 stdout（同时仍写入 benchmarks/real-results.json）
+node benchmarks/real-tasks.mjs --json
+```
+
+报告字段：`version`（应用版本）、`catalogVersion`、`live`、`passed`、`total`、`taskCount`、`latency`（成功任务的 p50/p95/max）、`timeoutMs`、`results[]`（每条含 `name`、`ok`、`ms`、失败原因与 `checks`）。第三方比对时先确认 `catalogVersion` 一致，再看 `passed/total`；不要把不同任务集版本的成功率直接横比。
+
+**复现环境**
+
+- Windows 10/11 x64，开发版工作区；应用保持运行。
+- 外部 Agent 通过 loopback 端点接入；无人值守时启动应用带 `DEFO_AGENT_AUTO_APPROVE=1`（只对外部桥接生效，且逐次写日志）。
+- `live: true` 需要能访问公网；网络受限时用 `--no-live`，结果只代表本地 fixture。
+
+当前目录为 50 条任务（`CATALOG_VERSION = 2`，`live: true` 时 50 条、`live: false` 时 46 条）；其中 10 条 `manual: true` 的视觉兜底任务默认跳过，无人值守基线仍是 40 条。人工兜底任务的验收是“无兜底 0/10，人工指认后 ≥8/10”。
+
+**视觉兜底手动基准（2026-12-06）**
+
+- `node benchmarks/real-tasks.mjs --manual-only`：10/10 通过（6 个 canvas 目标、2 个图形图标、1 个 SVG 图标、1 个图片热点）；含人工应答，p50 813 ms / max 15,138 ms，原始结果 `logs/m3-manual-run.json`（本地留档，不替换 40 条自动基线）。
+- 同一 canvas 目标第二次调用走选择器 / 坐标缓存，158 ms 完成、未再弹指认窗。
+- 无人值守（`DEFO_AGENT_AUTO_APPROVE=1`）下定位失败不等待，88 ms 返回 `browser: no visible element matches selector；截图：…`，回执带截图路径。
+- 人工指认写入 `selector-cache/selectors.json`（普通元素记 selector；canvas / 图片热点额外记 point），审计出现“人工指认”，轨迹出现 `pinpoint` 步骤。
+
 ## 四、界面延迟与可访问性（0.0.5 基线 + 0.0.6 复测）
 
 ### 延迟
@@ -150,11 +213,12 @@ DEFO_AGENT_AUTO_APPROVE=1 npm start
 
 结论：0.0.6 与 0.0.5 同口径对比无退化——标签切换持平（p95 34.5 → 35.5 ms，在样本波动内），导航略慢 2 ms，上下文面板反而更快（p50 234 → 218 ms）。导航与面板的成本仍是真实页面加载与新建 `BrowserWindow`。
 
-### 左栏功能回归（0.0.6 新增）
+### 左栏功能回归（0.0.6 新增，0.0.7 扩到 19 项）
 
-真实应用里逐分区造数据 → 从界面点删除 → 核对存储与磁盘确实清空；结果写入 `docs/qa/0.0.6/rail-regression.json`：
+真实应用里逐分区造数据 → 从界面点删除 → 核对存储与磁盘确实清空；结果写入 `docs/qa/<版本>/rail-regression.json`：
 
-- **17/17 通过**：工作区、标签分组、垂直标签、智能体任务、登录账号、已保存密码、书签、妙招、站点工具包、站点策略的删除；产物逐项删除与「清空产物」；操作轨迹清空；数据去向清空；缩略图显示；产物列表耗时；删除按钮样式统一。
+- **0.0.7：19/19 通过**，在原有 17 项基础上新增「页内查找 · 计数与关闭」与「本次下载 · 自动保存与列表」。
+- 0.0.6 基线 17/17：工作区、标签分组、垂直标签、智能体任务、登录账号、已保存密码、书签、妙招、站点工具包、站点策略的删除；产物逐项删除与「清空产物」；操作轨迹清空；数据去向清空；缩略图显示；产物列表耗时；删除按钮样式统一。
 - 11 个删除按钮（书签 / 登录账号 / 密码 / 妙招 / 站点工具包 / 产物 / 任务 / 标签 / 工作区 / 分组 / 策略）计算样式签名只有 1 种。
 - 「清空产物」确认框文案正确、磁盘清空；产物列表接口 24 项 **19 ms**（缩略图解码已不在主进程）。
 - 跑这套自测时产物与轨迹目录被自动指向 `<userData>/qa-sandbox`，不碰用户真正的下载文件。
@@ -172,7 +236,11 @@ DEFO_AGENT_AUTO_APPROVE=1 npm start
 npm start   # 另开终端，开发版应用保持运行
 npm run bench        # 桥接基准，自建本地夹具并清理 bench-* 空间
 npm run bench:real   # 真实任务基准，写入 benchmarks/real-results.json
-node benchmarks/real-tasks.mjs --list   # 只打印 40 条任务名，不需要启动应用
+node benchmarks/real-tasks.mjs --list   # 打印 50 条任务名，不需要启动应用
+node benchmarks/real-tasks.mjs --list --json   # 任务集版本、数量、人工任务数与任务名
+node benchmarks/real-tasks.mjs --json   # 跑完 40 条自动任务并输出机器可读报告
+node benchmarks/real-tasks.mjs --manual # 追加 10 条人工指认任务（应用需可见）
+node benchmarks/real-tasks.mjs --manual-only # 只跑 10 条人工指认任务
 # 界面延迟与截图证据（建议先用 DEFO_* 环境变量把用户数据指向临时目录）
 DEFO_QA_EVIDENCE=1 npm start
 # 左栏全功能回归自测（产物目录自动指向沙箱，不碰真实下载）

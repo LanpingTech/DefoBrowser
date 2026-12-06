@@ -17,12 +17,15 @@ test('stores and reloads cached selectors per site', () => {
     const cache = new SelectorCache(dir)
     assert.equal(cache.get('example.com', '#old'), null)
     cache.set('https://www.example.com/x', '#old', { label: '登录', selector: '#new' })
+    cache.set('example.com', '#canvas-btn', { label: '画布按钮', selector: 'canvas', point: { x: 120.5, y: 80 } })
     const stored = cache.get('example.com', '#old')
     assert.equal(stored.label, '登录')
     assert.equal(stored.selector, '#new')
+    assert.deepEqual(cache.get('example.com', '#canvas-btn').point, { x: 120.5, y: 80 })
 
     const reloaded = new SelectorCache(dir)
     assert.equal(reloaded.get('example.com', '#old').label, '登录')
+    assert.deepEqual(reloaded.get('example.com', '#canvas-btn').point, { x: 120.5, y: 80 })
     assert.equal(reloaded.get('other.com', '#old'), null)
   } finally {
     rmSync(dir, { recursive: true, force: true })

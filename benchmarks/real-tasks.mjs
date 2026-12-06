@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REAL_TASK_MIN, buildRealBenchTasks } from './real-tasks-catalog.mjs'
+import { CATALOG_VERSION, REAL_TASK_MIN, buildRealBenchTasks } from './real-tasks-catalog.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO = join(HERE, '..')
@@ -17,15 +17,29 @@ const arg = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
 }
 const live = !args.includes('--no-live')
+const asJson = args.includes('--json')
+const includeManual = args.includes('--manual')
+const manualOnly = args.includes('--manual-only')
 
 // `--list` 只打印任务名，不加载 endpoint、不启动 fixture server、不执行任务。
+// 加 `--json` 时输出任务集元数据，供第三方核对版本与数量。
 if (args.includes('--list')) {
   const listed = buildRealBenchTasks({
     fixture: 'http://127.0.0.1/',
     uploadPath: join(tmpdir(), 'defo-real-bench-upload.txt'),
     live,
   })
-  console.log(JSON.stringify(listed.map(task => task.name), null, 2))
+  if (asJson) {
+    console.log(JSON.stringify({
+      catalogVersion: CATALOG_VERSION,
+      live,
+      count: listed.length,
+      manualCount: listed.filter(task => task.manual === true).length,
+      tasks: listed.map(task => task.name),
+    }, null, 2))
+  } else {
+    console.log(JSON.stringify(listed.map(task => task.name), null, 2))
+  }
   process.exit(0)
 }
 
@@ -54,6 +68,60 @@ function loadEndpoint() {
 const html = `<!doctype html><html><head><meta charset="utf-8"><title>Defo Real Benchmark</title>
 <style>body{font-family:system-ui;margin:24px}label{display:block;margin:6px 0}button{margin:3px}</style></head><body>
 <h1>订单工作台</h1>
+<h2>视觉兜底目标</h2>
+<canvas id="pinpoint-board" width="500" height="220" style="display:block;border:1px solid #cbd5e1;cursor:pointer"></canvas>
+<div style="display:flex;gap:12px;align-items:center;margin-top:10px">
+  <div id="pinpoint-icon-a" onclick="window.__pinpointHit('pinpoint-7')" style="width:96px;height:56px;background:#e0f2fe;border:1px solid #7dd3fc;display:grid;place-items:center;cursor:pointer">图形 A</div>
+  <div id="pinpoint-icon-b" onclick="window.__pinpointHit('pinpoint-8')" style="width:96px;height:56px;background:#fef3c7;border:1px solid #fcd34d;display:grid;place-items:center;cursor:pointer">图形 B</div>
+  <svg id="pinpoint-svg" width="72" height="56" viewBox="0 0 72 56" style="cursor:pointer"><ellipse cx="36" cy="28" rx="30" ry="20" fill="#dcfce7" stroke="#86efac" stroke-width="2" onclick="window.__pinpointHit('pinpoint-9')"/></svg>
+  <img id="pinpoint-map" width="140" height="56" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='56'%3E%3Crect width='140' height='56' fill='%23f3e8ff' stroke='%23d8b4fe'/%3E%3Ctext x='70' y='34' font-size='16' text-anchor='middle' fill='%237e22ce'%3E热点%3C/text%3E%3C/svg%3E" usemap="#pinpoint-mapmap" alt="">
+  <map name="pinpoint-mapmap"><area shape="rect" coords="0,0,140,56" onclick="window.__pinpointHit('pinpoint-10')" alt=""></map>
+</div>
+<p id="pinpoint-out">none</p>
+<script>
+(() => {
+  const board = document.getElementById('pinpoint-board')
+  const ctx = board.getContext('2d')
+  const spots = [
+    { id: 'pinpoint-1', x: 80, y: 60 }, { id: 'pinpoint-2', x: 250, y: 60 }, { id: 'pinpoint-3', x: 420, y: 60 },
+    { id: 'pinpoint-4', x: 80, y: 160 }, { id: 'pinpoint-5', x: 250, y: 160 }, { id: 'pinpoint-6', x: 420, y: 160 },
+  ]
+  ctx.fillStyle = '#2f6fdf'
+  for (const spot of spots) {
+    ctx.beginPath()
+    ctx.arc(spot.x, spot.y, 28, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '13px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(spot.id, spot.x, spot.y)
+    ctx.fillStyle = '#2f6fdf'
+  }
+  window.__pinpointHit = (id) => { document.getElementById('pinpoint-out').textContent = id }
+  board.addEventListener('click', (event) => {
+    const rect = board.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const y = event.clientY - rect.top
+    const hit = spots.find(spot => Math.hypot(x - spot.x, y - spot.y) <= 28)
+    window.__pinpointHit(hit ? hit.id : 'miss')
+  })
+  window.__pinpointTargets = () => {
+    const boardRect = board.getBoundingClientRect()
+    return [
+      ...spots.map(spot => ({ id: spot.id, x: boardRect.left + spot.x, y: boardRect.top + spot.y })),
+      { id: 'pinpoint-7', ...centerOf('pinpoint-icon-a') },
+      { id: 'pinpoint-8', ...centerOf('pinpoint-icon-b') },
+      { id: 'pinpoint-9', ...centerOf('pinpoint-svg') },
+      { id: 'pinpoint-10', ...centerOf('pinpoint-map') },
+    ]
+  }
+  function centerOf(id) {
+    const rect = document.getElementById(id).getBoundingClientRect()
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+  }
+})()
+</script>
 <label>关键词 <input id="keyword" name="keyword" placeholder="输入关键词"></label>
 <label>状态 <select id="status"><option value="all">全部</option><option value="paid">已付款</option><option value="done">已完成</option></select></label>
 <button id="filter">筛选</button>
@@ -123,10 +191,13 @@ const call = async (space, tool, args = {}) => {
 writeFileSync(join(tmpdir(), 'defo-real-bench-upload.txt'), 'upload fixture\n')
 
 const tasks = buildRealBenchTasks({ fixture, uploadPath: join(tmpdir(), 'defo-real-bench-upload.txt'), live })
-if (tasks.length < REAL_TASK_MIN) throw new Error('real benchmark needs at least 30 tasks')
+const runnable = manualOnly
+  ? tasks.filter(task => task.manual === true)
+  : includeManual ? tasks : tasks.filter(task => task.manual !== true)
+if (!manualOnly && runnable.length < REAL_TASK_MIN) throw new Error('real benchmark needs at least 30 tasks')
 
 const results = []
-for (const [index, task] of tasks.entries()) {
+for (const [index, task] of runnable.entries()) {
   const space = `real-bench-${runId}-${index}`
   const started = performance.now()
   let ok = true
@@ -200,13 +271,7 @@ if (policyFile && policyPatched) {
     else unlinkSync(policyFile)
   } catch {}
 }
-console.log('')
-console.log('任务'.padEnd(24), '结果'.padStart(4), '耗时(ms)'.padStart(10), '备注')
-for (const item of results) {
-  console.log(item.name.padEnd(24), (item.ok ? '通过' : '失败').padStart(4), String(item.ms).padStart(10), item.error || '')
-}
 const passed = results.filter(item => item.ok).length
-console.log(`\n${passed}/${results.length} 通过`)
 
 // 延迟分位：成功任务的耗时分布，用于跟 docs/benchmark.md 的口径对齐。
 const timings = results.filter(item => item.ok).map(item => item.ms).sort((a, b) => a - b)
@@ -217,15 +282,19 @@ const latency = {
   p95: percentile(0.95),
   max: timings.length > 0 ? timings[timings.length - 1] : 0,
 }
-console.log(`成功任务延迟：p50 ${latency.p50} ms · p95 ${latency.p95} ms · max ${latency.max} ms`)
 
 const report = {
   version: VERSION,
+  catalogVersion: CATALOG_VERSION,
   at: new Date().toISOString(),
   fixture,
   live,
   passed,
   total: results.length,
+  taskCount: tasks.length,
+  runCount: runnable.length,
+  manualSkipped: tasks.length - runnable.length,
+  manualOnly,
   latency,
   timeoutMs: REQUEST_TIMEOUT_MS,
   results,
@@ -233,4 +302,16 @@ const report = {
 mkdirSync(join(REPO, 'benchmarks'), { recursive: true })
 const out = join(REPO, 'benchmarks', 'real-results.json')
 writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`)
-console.log(`saved ${out}`)
+
+if (asJson) {
+  console.log(JSON.stringify(report, null, 2))
+} else {
+  console.log('')
+  console.log('任务'.padEnd(24), '结果'.padStart(4), '耗时(ms)'.padStart(10), '备注')
+  for (const item of results) {
+    console.log(item.name.padEnd(24), (item.ok ? '通过' : '失败').padStart(4), String(item.ms).padStart(10), item.error || '')
+  }
+  console.log(`\n${passed}/${results.length} 通过`)
+  console.log(`成功任务延迟：p50 ${latency.p50} ms · p95 ${latency.p95} ms · max ${latency.max} ms`)
+  console.log(`saved ${out}`)
+}

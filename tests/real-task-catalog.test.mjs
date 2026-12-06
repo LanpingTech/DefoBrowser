@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REAL_TASK_MIN, buildRealBenchTasks } from '../benchmarks/real-tasks-catalog.mjs'
+import { CATALOG_VERSION, REAL_TASK_MIN, buildRealBenchTasks } from '../benchmarks/real-tasks-catalog.mjs'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..')
 const BENCH = join(REPO, 'benchmarks', 'real-tasks.mjs')
@@ -63,6 +63,18 @@ test('任务结构合法：名字唯一、steps 非空、tool 前缀、args 为�
       if (step.check !== undefined) assert.equal(typeof step.check, 'string')
       if (step.custom !== undefined) assert.equal(typeof step.custom, 'string')
     }
+  }
+})
+
+test('视觉兜底任务全部标记为 manual 且使用必失败选择器', () => {
+  const tasks = buildRealBenchTasks({ fixture: FIXTURE, uploadPath: UPLOAD, live: true })
+  const manual = tasks.filter(task => task.manual === true)
+  assert.equal(manual.length, 10)
+  for (const task of manual) {
+    assert.match(task.name, /^视觉兜底 · /)
+    const click = task.steps.find(step => step.tool === 'browser_click')
+    assert.ok(click?.args?.selector?.startsWith('#pinpoint-missing-'), `${task.name} 缺少必失败选择器`)
+    assert.equal(task.steps.some(step => step.tool === 'browser_assert'), true)
   }
 })
 
@@ -133,6 +145,32 @@ function runNode(args, env = {}) {
     })
   })
 }
+
+test('任务集版本号与 --list --json 输出的数量一致', async () => {
+  assert.equal(Number.isInteger(CATALOG_VERSION), true)
+  assert.ok(CATALOG_VERSION >= 1)
+  const result = await runNode([BENCH, '--list', '--json'])
+  assert.equal(result.code, 0, result.stderr)
+  const catalog = JSON.parse(result.stdout)
+  assert.equal(catalog.catalogVersion, CATALOG_VERSION)
+  assert.equal(catalog.live, true)
+  assert.equal(catalog.count, catalog.tasks.length)
+  assert.ok(catalog.count >= 34)
+  assert.equal(catalog.manualCount, 10)
+  assert.equal(new Set(catalog.tasks).size, catalog.tasks.length, '任务集存在重复任务名')
+})
+
+test('--list --no-live --json 同样带版本号且不含线上任务', async () => {
+  const result = await runNode([BENCH, '--list', '--no-live', '--json'])
+  assert.equal(result.code, 0, result.stderr)
+  const catalog = JSON.parse(result.stdout)
+  assert.equal(catalog.catalogVersion, CATALOG_VERSION)
+  assert.equal(catalog.live, false)
+  assert.equal(catalog.count, catalog.tasks.length)
+  assert.ok(catalog.count >= 30)
+  assert.equal(catalog.manualCount, 10)
+  for (const name of LIVE_NAMES) assert.equal(catalog.tasks.includes(name), false)
+})
 
 test('--list 不需要 endpoint，直接输出任务名 JSON 数组', async () => {
   const result = await runNode([BENCH, '--list'])

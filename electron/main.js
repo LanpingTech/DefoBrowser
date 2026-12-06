@@ -1,5 +1,6 @@
 import { app, BaseWindow, BrowserWindow, ClipboardItem, Menu, WebContentsView, clipboard, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, screen, session, shell } from 'electron'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
@@ -9,6 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WorkbenchViewHost } from './view-host.js'
 import { startBridge } from './bridge-server.js'
 import { startAgentServer } from './agent-server.js'
+import { DownloadManager } from './download-manager.js'
+import { FindController } from './find-controller.js'
 import { LoginProfileStore } from './login-profiles.js'
 import { writeCsv, writeXlsx } from './export.js'
 import {
@@ -24,6 +27,7 @@ import { UPDATE_TICKET_TTL_MS, consumeUpdateTicket, createUpdateTicket } from '.
 import { compareVersions } from './version-compare.js'
 import { buildHistoryContext, buildMultiTabContext, buildPageContext, buildSelectionContext, parseSourceBlocks, tabIdsInGroup } from './context-builder.js'
 import { auditClaims, buildAutoCitationReport, checkCitations, citationSummary } from './citation-check.js'
+import { auditCsvRows, auditResult, filterAuditEntries } from './audit-filter.js'
 import { buildInjectionNotice, detectPromptInjection } from './untrusted-content.js'
 import { ActionLimit } from './action-limit.js'
 import { selectDismissableTaskKeys } from './task-status.js'
@@ -76,6 +80,27 @@ if (process.env.DEFO_QA_RAIL === '1') {
   const qaRoot = process.env.DEFO_QA_ROOT || join(app.getPath('userData'), 'qa-sandbox')
   process.env.DEFO_DOWNLOAD_ROOT = process.env.DEFO_DOWNLOAD_ROOT || join(qaRoot, 'downloads')
   process.env.DEFO_TRAIL_DIR = process.env.DEFO_TRAIL_DIR || join(qaRoot, 'trail')
+  process.env.DEFO_QA_DOWNLOAD_DIR = process.env.DEFO_QA_DOWNLOAD_DIR || join(qaRoot, 'downloads')
+}
+// UI 实测时把普通页面下载也指到隔离目录，避免在真实「下载」文件夹里留下测试文件。
+const QA_DOWNLOAD_DIR = process.env.DEFO_QA_DOWNLOAD_DIR || ''
+if (QA_DOWNLOAD_DIR) {
+  try { mkdirSync(QA_DOWNLOAD_DIR, { recursive: true }) } catch {}
+}
+const PAGE_DOWNLOAD_DIR = QA_DOWNLOAD_DIR || app.getPath('downloads')
+try { mkdirSync(PAGE_DOWNLOAD_DIR, { recursive: true }) } catch {}
+
+function uniqueDownloadPath(dir, filename) {
+  const safe = String(filename || 'download').replace(/[\\/:*?"<>|]/g, '_').slice(0, 160) || 'download'
+  const ext = extname(safe)
+  const stem = safe.slice(0, safe.length - ext.length) || 'download'
+  let candidate = join(dir, safe)
+  let index = 1
+  while (existsSync(candidate)) {
+    candidate = join(dir, `${stem} (${index})${ext}`)
+    index += 1
+  }
+  return candidate
 }
 const INSTANCE_LOCK_FILE = join(app.getPath('appData'), 'DefoBrowser', 'instance.lock')
 const instanceLock = acquireInstanceLock({ file: INSTANCE_LOCK_FILE })
@@ -101,6 +126,7 @@ const MIN_RIGHT_WIDTH = 300
 const MIN_CENTER_WIDTH = 360
 const SPLITTER_WIDTH = 8
 const TOPBAR_HEIGHT = 80
+const FIND_BAR_HEIGHT = 40
 const RAIL_TOP = 40
 const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const PROFILE = 'workbench'
@@ -138,12 +164,16 @@ const RAIL_HTML = join(ROOT, 'electron', 'rail.html')
 const RAIL_PRELOAD = join(ROOT, 'electron', 'rail-preload.cjs')
 const TOPBAR_HTML = join(ROOT, 'electron', 'topbar.html')
 const TOPBAR_PRELOAD = join(ROOT, 'electron', 'topbar-preload.cjs')
+const FIND_BAR_HTML = join(ROOT, 'electron', 'find-bar.html')
+const FIND_BAR_PRELOAD = join(ROOT, 'electron', 'find-bar-preload.cjs')
 const DSH_VIEW_PRELOAD = join(ROOT, 'electron', 'dsh-view-preload.cjs')
 const APP_ICON = join(ROOT, 'assets', 'defo.ico')
 const SPLITTER_HTML = join(ROOT, 'electron', 'splitter.html')
 const SPLITTER_PRELOAD = join(ROOT, 'electron', 'splitter-preload.cjs')
 const CONFIRM_HTML = join(ROOT, 'electron', 'confirm.html')
 const CONFIRM_PRELOAD = join(ROOT, 'electron', 'confirm-preload.cjs')
+const PINPOINT_HTML = join(ROOT, 'electron', 'pinpoint.html')
+const PINPOINT_PRELOAD = join(ROOT, 'electron', 'pinpoint-preload.cjs')
 const LAYOUT_FILE = join(app.getPath('userData'), 'layout.json')
 const MODEL_SETTINGS_HTML = join(ROOT, 'electron', 'model-settings.html')
 const MODEL_SETTINGS_PRELOAD = join(ROOT, 'electron', 'model-settings-preload.cjs')
@@ -245,6 +275,16 @@ let win
 let railView
 let rightView
 let topbarView
+let findView
+let findOpen = false
+let downloadManager
+const findController = new FindController({
+  onUpdate: (state) => {
+    if (findView && !findView.webContents.isDestroyed()) {
+      findView.webContents.send('workbench:find-update', state)
+    }
+  },
+})
 let browserBounds = { x: RAIL_WIDTH, y: TOPBAR_HEIGHT, width: 800, height: 720 }
 let viewHost
 let bridge
@@ -623,6 +663,9 @@ let confirmView
 let confirmReady
 let confirmPending
 const confirmQueue = []
+let pinpointView
+let pinpointReady
+let pinpointPending
 let sessionTitleOverride = null
 let railWidth = RAIL_WIDTH
 let rightWidth = RIGHT_WIDTH
@@ -1036,6 +1079,16 @@ function handleZoomShortcut(contents, input) {
     toggleRailVisibility()
     return true
   }
+  if (lower === 'f' && !input.shift && !input.alt) {
+    return showFindBar()
+  }
+  if (input.key === 'Escape' && findOpen) {
+    const target = findController.target
+    if (contents === target || contents === findView?.webContents) {
+      hideFindBar()
+      return true
+    }
+  }
   if (isAppUiContent(contents)) return false
   if (key === '+' || key === '=' || key === 'Add') {
     adjustPageZoom(contents, 0.1)
@@ -1074,7 +1127,7 @@ function applyThemeBackgrounds() {
   const panel = panelBackground()
   const chrome = chromeBackground()
   try { win?.setBackgroundColor?.(chrome) } catch {}
-  for (const view of [railView, topbarView, rightView, confirmView]) {
+  for (const view of [railView, topbarView, rightView, confirmView, findView, pinpointView]) {
     try { view?.setBackgroundColor?.(panel) } catch {}
   }
   try { contextPanelWindow?.setBackgroundColor?.(chrome) } catch {}
@@ -1174,6 +1227,55 @@ function failPendingConfirms() {
   while (confirmQueue.length > 0) confirmQueue.shift().resolve(false)
 }
 
+async function requestPinpoint(payload = {}) {
+  if (process.env.DEFO_AGENT_AUTO_APPROVE === '1') return null
+  if (!win || win.isDestroyed() || win.isVisible() !== true) return null
+  if (!pinpointView || pinpointView.webContents.isDestroyed()) return null
+  if (pinpointPending) return null
+  if (pinpointReady) {
+    const ready = await pinpointReady
+    if (ready !== true) return null
+  }
+  if (!win || win.isDestroyed()) return null
+  const timeoutMs = Math.max(3_000, Math.min(60_000, Math.round(Number(payload.timeoutMs) || 30_000)))
+  const id = `pinpoint-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+  return await new Promise((resolve) => {
+    const timer = setTimeout(() => finishPinpoint(id, null), timeoutMs)
+    pinpointPending = { id, resolve, timer }
+    try {
+      layout()
+      try { win.contentView.removeChildView(pinpointView) } catch {}
+      try { win.contentView.addChildView(pinpointView) } catch {}
+      pinpointView.setVisible(true)
+      pinpointView.webContents.send('workbench:pinpoint-show', {
+        id,
+        title: payload.title || '需要你指一下目标',
+        message: payload.message || 'Agent 找不到目标元素。请在截图中点击它，然后确认指认。',
+        reason: payload.reason || '',
+        image: payload.image || '',
+        viewportWidth: Number(payload.viewportWidth) || 0,
+        viewportHeight: Number(payload.viewportHeight) || 0,
+        screenshotPath: payload.screenshotPath || '',
+        tool: payload.tool || '',
+        site: payload.site || '',
+      })
+      pinpointView.webContents.focus()
+    } catch {
+      finishPinpoint(id, null)
+    }
+  })
+}
+
+function finishPinpoint(id, point) {
+  if (!pinpointPending || pinpointPending.id !== id) return
+  const pending = pinpointPending
+  pinpointPending = null
+  clearTimeout(pending.timer)
+  try { pinpointView?.setVisible(false) } catch {}
+  try { activePageContents()?.focus() } catch {}
+  pending.resolve(point)
+}
+
 async function showRightAlert(title, message) {
   await showRightConfirm({ title, message, okText: '知道了', cancelText: '', danger: false })
 }
@@ -1197,6 +1299,9 @@ function layout() {
   if (confirmView && !confirmView.webContents.isDestroyed()) {
     confirmView.setBounds({ x: width - rightWidth, y: topbarHeight, width: rightWidth, height: bodyHeight })
   }
+  if (pinpointView && !pinpointView.webContents.isDestroyed()) {
+    pinpointView.setBounds({ x: width - rightWidth, y: topbarHeight, width: rightWidth, height: bodyHeight })
+  }
   if (splitterLeftView && !splitterLeftView.webContents.isDestroyed()) {
     splitterLeftView.setBounds({ x: visibleRailWidth - SPLITTER_WIDTH / 2, y: topbarHeight, width: SPLITTER_WIDTH, height: bodyHeight })
     try { splitterLeftView.setVisible(visibleRailWidth > 0) } catch {}
@@ -1206,6 +1311,9 @@ function layout() {
     try { splitterRightView.setVisible(aiPanelVisible) } catch {}
   }
   const centerWidth = Math.max(0, width - visibleRailWidth - visibleRightWidth)
+  if (findView && !findView.webContents.isDestroyed()) {
+    findView.setBounds({ x: visibleRailWidth, y: topbarHeight, width: centerWidth, height: FIND_BAR_HEIGHT })
+  }
   browserBounds = {
     x: visibleRailWidth,
     y: topbarHeight,
@@ -1221,6 +1329,40 @@ function layout() {
     })
   }
   viewHost?.layout()
+}
+
+function activePageContents() {
+  return viewHost?.activeRecord()?.view?.webContents ?? null
+}
+
+function raiseFindBar() {
+  if (!win || win.isDestroyed() || !findView || findView.webContents.isDestroyed() || !findOpen) return
+  try { win.contentView.removeChildView(findView) } catch {}
+  try { win.contentView.addChildView(findView) } catch {}
+}
+
+function showFindBar() {
+  if (!win || win.isDestroyed() || !findView || findView.webContents.isDestroyed()) return false
+  const record = viewHost?.activeRecord()
+  const contents = record?.view?.webContents
+  if (!contents || contents.isDestroyed()) return false
+  if (!findOpen || findController.target !== contents) {
+    findController.openTarget(contents, { label: record.label || record.url || '当前页面' })
+  }
+  findOpen = true
+  raiseFindBar()
+  layout()
+  findView.setVisible(true)
+  findView.webContents.focus()
+  findView.webContents.send('workbench:find-focus', { query: findController.query })
+  return true
+}
+
+function hideFindBar({ restoreFocus = true } = {}) {
+  if (!findOpen) return
+  findController.close({ restoreFocus })
+  findOpen = false
+  try { findView?.setVisible(false) } catch {}
 }
 
 function statusPage(message, detail = '') {
@@ -1285,7 +1427,7 @@ function agentAccessState() {
     skillPath: skill,
     skillInstalled: existsSync(join(skill, 'SKILL.md')),
     patchApplied: dshPatchApplied(),
-    audit: agentAudit.slice(-12),
+    audit: agentAudit.slice(-30),
   }
 }
 
@@ -1315,11 +1457,32 @@ async function startAgentAccess() {
     selectorCacheDir: SELECTOR_CACHE_DIR,
     checkpointDir: CHECKPOINT_DIR,
     toolkitStore: siteLearningStore,
+    onToolkitChange: () => notifyRailRefresh('site-toolkits'),
+    onPinpoint: (payload) => requestPinpoint(payload),
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
       if (railView && !railView.webContents.isDestroyed()) {
         railView.webContents.send('workbench:agent-audit', entry)
+      }
+      if (entry.pinpoint) {
+        sendTrail({
+          viewId: '',
+          taskKey: '',
+          entry: {
+            action: 'pinpoint',
+            ok: true,
+            at: entry.at,
+            params: {
+              scope: entry.space || '默认空间',
+              tool: entry.tool || '',
+              site: entry.pinpoint.site || entry.site || '',
+              selector: entry.pinpoint.selector || '',
+              label: entry.pinpoint.label || '',
+              screenshot: entry.pinpoint.screenshotPath || '',
+            },
+          },
+        })
       }
       if (Number(entry.injectionCount) > 0) {
         const categories = Array.isArray(entry.injectionCategories) ? entry.injectionCategories.filter(Boolean) : []
@@ -2872,6 +3035,40 @@ async function createWindow() {
   })
   log(`display workArea=${JSON.stringify(workArea)} scale=${scale} window=${JSON.stringify(win.getBounds())}`)
 
+  downloadManager = new DownloadManager({
+    onChange: (items) => {
+      if (railView && !railView.webContents.isDestroyed()) {
+        railView.webContents.send('workbench:downloads', items)
+      }
+    },
+    resolveContext: (contents) => {
+      for (const record of viewHost?.views?.values?.() ?? []) {
+        if (record.view?.webContents === contents) {
+          return { id: record.id, label: record.label || record.url, kind: record.kind, url: record.url }
+        }
+      }
+      return {}
+    },
+    savePathFor: (record) => {
+      // Agent 下载由 download-waiter 写自己的保存路径；这里只接管人类页面的普通下载，
+      // 避免弹出系统“另存为”窗口，同时让每一次下载都能在左栏看到进度。
+      if (record.tabKind !== 'human') return ''
+      return uniqueDownloadPath(PAGE_DOWNLOAD_DIR, record.filename)
+    },
+    openPath: async filePath => shell.openPath(filePath),
+    showItemInFolder: filePath => shell.showItemInFolder(filePath),
+  })
+  downloadManager.watch(session.defaultSession)
+  if (QA_DOWNLOAD_DIR) {
+    try { session.defaultSession.setDownloadPath(QA_DOWNLOAD_DIR) } catch {}
+  }
+  app.on('session-created', (created) => {
+    downloadManager?.watch(created)
+    if (QA_DOWNLOAD_DIR) {
+      try { created.setDownloadPath(QA_DOWNLOAD_DIR) } catch {}
+    }
+  })
+
   railView = new WebContentsView({
     webPreferences: {
       contextIsolation: true,
@@ -2895,6 +3092,19 @@ async function createWindow() {
   topbarView.setBackgroundColor(panelBackground())
   markAppUi(topbarView.webContents)
   win.contentView.addChildView(topbarView)
+
+  findView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: FIND_BAR_PRELOAD,
+    },
+  })
+  findView.setBackgroundColor(panelBackground())
+  markAppUi(findView.webContents)
+  win.contentView.addChildView(findView)
+  findView.setVisible(false)
 
   rightView = new WebContentsView({
     webPreferences: {
@@ -2945,10 +3155,40 @@ async function createWindow() {
     log(`confirm view load failed: ${String(error)}`)
     return false
   })
+  pinpointView = new WebContentsView({
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: PINPOINT_PRELOAD,
+    },
+  })
+  pinpointView.setBackgroundColor(panelBackground())
+  markAppUi(pinpointView.webContents)
+  win.contentView.addChildView(pinpointView)
+  pinpointView.setVisible(false)
+  pinpointView.webContents.once('destroyed', () => {
+    if (pinpointPending) finishPinpoint(pinpointPending.id, null)
+  })
+  pinpointReady = pinpointView.webContents.loadFile(PINPOINT_HTML).then(() => true).catch((error) => {
+    log(`pinpoint view load failed: ${String(error)}`)
+    return false
+  })
   ipcMain.on('workbench:right-confirm-reply', (event, id, accepted) => {
     if (!confirmView || event.sender !== confirmView.webContents) return
     if (!confirmPending || confirmPending.id !== id) return
     finishActiveConfirm(accepted === true)
+  })
+  ipcMain.on('workbench:pinpoint-reply', (event, id, response) => {
+    if (!pinpointView || event.sender !== pinpointView.webContents) return
+    if (!pinpointPending || pinpointPending.id !== id) return
+    const x = Number(response?.point?.x)
+    const y = Number(response?.point?.y)
+    if (response?.accepted === true && Number.isFinite(x) && Number.isFinite(y)) {
+      finishPinpoint(id, { x, y })
+    } else {
+      finishPinpoint(id, null)
+    }
   })
 
   viewHost = new WorkbenchViewHost({
@@ -2958,8 +3198,14 @@ async function createWindow() {
     onTrail: sendTrail,
     trailDir: TRAIL_DIR,
     onPageVisited: recordHistoryVisit,
-    onViewAdded: raiseSplitters,
+    onViewAdded: () => {
+      raiseSplitters()
+      raiseFindBar()
+    },
     onAddress: (state) => {
+      if (findOpen && findController.target && findController.target !== activePageContents()) {
+        hideFindBar({ restoreFocus: false })
+      }
       if (topbarView && !topbarView.webContents.isDestroyed()) {
         topbarView.webContents.send('workbench:address-state', state)
       }
@@ -4008,6 +4254,7 @@ async function createWindow() {
         click: () => { void askAiWithPage(text) },
       },
       { label: '引用选区 / 页面', click: () => { void citeCurrentPage() } },
+      { label: '页内查找（Ctrl+F）', click: () => { showFindBar() } },
       { label: '总结当前页面', click: () => { void askPagePreset('summarize') } },
       { label: '翻译当前页面', click: () => { void askPagePreset('translate') } },
       { label: '改写选中内容', click: () => { void askPagePreset('rewrite') } },
@@ -4059,6 +4306,44 @@ async function createWindow() {
   ipcMain.handle('workbench:verify-citations', (event) => {
     if (event.sender !== topbarView.webContents && event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return verifyCitations()
+  })
+  ipcMain.on('workbench:find-query', (event, value) => {
+    if (!findView || event.sender !== findView.webContents) return
+    findController.setQuery(String(value ?? ''))
+  })
+  ipcMain.on('defo:find-open', (event) => {
+    if (!viewHost || event.sender !== activePageContents()) return
+    showFindBar()
+  })
+  ipcMain.on('workbench:find-next', (event, forward) => {
+    if (!findView || event.sender !== findView.webContents) return
+    findController.next(forward === true)
+  })
+  ipcMain.on('workbench:find-close', (event) => {
+    if (!findView || event.sender !== findView.webContents) return
+    hideFindBar()
+  })
+  ipcMain.handle('workbench:downloads', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, items: downloadManager?.snapshot() ?? [] }
+  })
+  ipcMain.handle('workbench:download-open', async (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return await downloadManager?.open(id) ?? { ok: false, error: '下载管理不可用' }
+  })
+  ipcMain.handle('workbench:download-show', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return downloadManager?.showInFolder(id) ?? { ok: false, error: '下载管理不可用' }
+  })
+  ipcMain.handle('workbench:download-remove', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = downloadManager?.remove(id) ?? { ok: false, error: '下载管理不可用' }
+    return { ...result, items: downloadManager?.snapshot() ?? [] }
+  })
+  ipcMain.handle('workbench:downloads-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const result = downloadManager?.clear() ?? { ok: false, error: '下载管理不可用' }
+    return { ...result, items: downloadManager?.snapshot() ?? [] }
   })
   for (const view of [rightView, railView]) {
     view.webContents.on('before-input-event', (event, input) => {
@@ -4198,6 +4483,56 @@ async function createWindow() {
     const removed = agentAudit.length
     agentAudit.length = 0
     return { ok: true, removed }
+  })
+  ipcMain.handle('workbench:agent-audit-export', async (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const format = String(payload?.format ?? 'json').toLowerCase() === 'csv' ? 'csv' : 'json'
+    const input = payload?.filters && typeof payload.filters === 'object' ? payload.filters : {}
+    const filters = {
+      site: String(input.site ?? '').trim(),
+      category: String(input.category ?? '').trim(),
+      result: String(input.result ?? '').trim(),
+    }
+    const entries = filterAuditEntries(agentAudit, filters).slice().reverse()
+    try {
+      const defaultName = `defo-agent-audit-${new Date().toISOString().slice(0, 10)}.${format}`
+      const selection = await dialog.showSaveDialog({
+        title: '导出智能体调用记录',
+        defaultPath: join(app.getPath('downloads'), defaultName),
+        filters: format === 'csv'
+          ? [{ name: 'CSV 表格', extensions: ['csv'] }]
+          : [{ name: 'JSON 文件', extensions: ['json'] }],
+      })
+      if (selection.canceled || !selection.filePath) return { ok: false, canceled: true, error: '已取消导出' }
+      if (format === 'csv') {
+        writeCsv(selection.filePath, {
+          columns: [
+            { key: 'at', label: '时间' },
+            { key: 'site', label: '站点' },
+            { key: 'category', label: '动作' },
+            { key: 'result', label: '结果' },
+            { key: 'policy', label: '策略' },
+            { key: 'tool', label: '工具' },
+            { key: 'space', label: '空间' },
+            { key: 'ok', label: '成功' },
+            { key: 'requestId', label: '请求 ID' },
+            { key: 'injectionCount', label: '可疑指令' },
+            { key: 'pinpoint', label: '人工指认' },
+          ],
+          rows: auditCsvRows(entries),
+        })
+      } else {
+        writeFileSync(selection.filePath, `${JSON.stringify({
+          exportedAt: new Date().toISOString(),
+          filters,
+          count: entries.length,
+          entries: entries.map(entry => ({ ...entry, result: auditResult(entry) })),
+        }, null, 2)}\n`, 'utf8')
+      }
+      return { ok: true, path: selection.filePath, count: entries.length }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
   })
   ipcMain.handle('workbench:agent-toggle', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -5171,6 +5506,10 @@ async function createWindow() {
   await railView.webContents.loadFile(RAIL_HTML)
   if (lastResult) railView.webContents.send('workbench:result', lastResult)
   for (const request of pendingHumans.values()) railView.webContents.send('workbench:human', request)
+  await findView.webContents.loadFile(FIND_BAR_HTML).catch((error) => {
+    log(`find bar load failed: ${String(error)}`)
+  })
+  findView.setVisible(false)
   await topbarView.webContents.loadFile(TOPBAR_HTML)
   topbarView.webContents.send('workbench:address-state', viewHost.addressState())
   sendWindowState()
@@ -5299,6 +5638,83 @@ async function createWindow() {
         notifyRailRefresh('artifacts')
         notifyRailRefresh('trail')
       },
+      runFindScenario: async () => {
+        let key = ''
+        let record
+        try {
+          const url = 'data:text/html;charset=utf-8,' + encodeURIComponent('<meta charset="utf-8"><p>alpha alpha alpha</p>')
+          key = viewHost.createHumanTab({ url, label: 'QA 查找页', forceNew: true })
+          record = viewHost.getRecord(key)
+          if (!record) return { ok: false, error: '查找页没有创建成功' }
+          viewHost.setVisibleTask(record.key)
+          const contents = record.view.webContents
+          if (contents.isLoading()) {
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, 1500)
+              contents.once('did-finish-load', () => { clearTimeout(timer); resolve() })
+            })
+          }
+          if (!showFindBar()) return { ok: false, error: '查找条没有打开' }
+          findController.setQuery('alpha')
+          let count = ''
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            count = String(await findView.webContents.executeJavaScript("document.getElementById('find-count').textContent", true))
+            if (count === '1/3') break
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+          hideFindBar()
+          return { ok: count === '1/3', count }
+        } finally {
+          if (key) {
+            try { viewHost.closeHumanTab(record?.key ?? key) } catch {}
+          }
+        }
+      },
+      runDownloadScenario: async () => {
+        const server = createServer((req, res) => {
+          if (req.url === '/file.txt') {
+            res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="qa-download.txt"' })
+            res.end('qa download fixture\n')
+            return
+          }
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+          res.end('<!doctype html><meta charset="utf-8"><a id="dl" href="/file.txt" download>下载测试文件</a>')
+        })
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+        let key = ''
+        try {
+          const port = server.address().port
+          key = viewHost.createHumanTab({ url: `http://127.0.0.1:${port}/`, label: 'QA 下载页', forceNew: true })
+          const record = viewHost.getRecord(key)
+          if (!record) return { ok: false, error: '下载页没有创建成功' }
+          viewHost.setVisibleTask(record.key)
+          const contents = record.view.webContents
+          if (contents.isLoading()) {
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, 1500)
+              contents.once('did-finish-load', () => { clearTimeout(timer); resolve() })
+            })
+          }
+          await contents.executeJavaScript("document.getElementById('dl').click()", true)
+          let item = null
+          for (let attempt = 0; attempt < 50; attempt += 1) {
+            item = downloadManager?.snapshot().find(entry => entry.filename === 'qa-download.txt') ?? null
+            if (item?.state === 'completed') break
+            await new Promise(resolve => setTimeout(resolve, 100))
+          }
+          await new Promise(resolve => setTimeout(resolve, 300))
+          const railCount = String(await railView.webContents.executeJavaScript("document.getElementById('download-count')?.textContent ?? ''", true))
+          const path = item ? downloadManager.pathOf(item.id) : ''
+          const fileExists = Boolean(path && existsSync(path))
+          if (item) downloadManager.remove(item.id)
+          if (path && fileExists) { try { unlinkSync(path) } catch {} }
+          const ok = item?.state === 'completed' && fileExists && railCount === '1'
+          return { ok, state: item?.state ?? 'missing', fileExists, railCount }
+        } finally {
+          if (key) { try { viewHost.closeHumanTab(viewHost.getRecord(key)?.key ?? key) } catch {} }
+          await new Promise(resolve => server.close(resolve))
+        }
+      },
     }
     void import('../scripts/qa-ui-evidence.mjs')
       .then(({ runUiEvidence }) => runUiEvidence(qaContext))
@@ -5318,8 +5734,10 @@ async function shutdown(code) {
   failPendingAgentApprovals()
   try { clearInterval(dshSessionsTimer) } catch {}
   try { clearInterval(dataFlowTimer) } catch {}
+  if (pinpointPending) finishPinpoint(pinpointPending.id, null)
   try { if (humanTabsSaveTimer) { clearTimeout(humanTabsSaveTimer); humanTabsSaveTimer = undefined } if (viewHost) saveHumanTabs(HUMAN_TABS_FILE, humanTabsFromRecords([...viewHost.views.values()], workspaceStore.get().activeId)) } catch {}
   try { historyIndex.close() } catch {}
+  try { downloadManager?.dispose() } catch {}
   try { closeContextPanel() } catch {}
   try { dshChild?.kill() } catch {}
   try { await stopAgentAccess() } catch {}

@@ -64,6 +64,13 @@ function scheduleShow() {
 
 function init() {
   if (window.top !== window) return
+  window.addEventListener('keydown', (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return
+    if (String(event.key || '').toLowerCase() !== 'f') return
+    event.preventDefault()
+    event.stopPropagation()
+    ipcRenderer.send('defo:find-open')
+  }, true)
   host = document.createElement('div')
   host.setAttribute('data-defo-selection-entry', '')
   host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;'

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="./design-tokens.css">
+  <title>页内查找</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --panel: #ffffff;
+      --panel-2: #f5f7fa;
+      --line: #e3e8ef;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2f6fdf;
+      --hover: #eef2f7;
+      --shadow: rgba(15,23,42,.12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --panel: #111827;
+        --panel-2: #1b2537;
+        --line: #334155;
+        --text: #e5e7eb;
+        --muted: #a3adbd;
+        --accent: #7aa7ff;
+        --hover: #1f2a3d;
+        --shadow: rgba(0,0,0,.4);
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      overflow: hidden;
+      background: var(--panel);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: var(--fs-body);
+      border-bottom: 1px solid var(--line);
+      box-shadow: 0 4px 12px var(--shadow);
+    }
+    .find {
+      height: 100%; display: flex; align-items: center; gap: 6px;
+      padding: 0 10px;
+    }
+    .find-icon {
+      flex: none; width: 15px; height: 15px; color: var(--muted);
+      display: grid; place-items: center;
+    }
+    #find-input {
+      flex: 1; min-width: 60px; height: 28px;
+      border: 1px solid var(--line); border-radius: 7px;
+      background: var(--panel-2); color: var(--text);
+      padding: 0 9px; font: inherit; font-size: var(--fs-body); outline: none;
+    }
+    #find-input:focus { border-color: rgba(47,111,223,.65); box-shadow: 0 0 0 2px rgba(47,111,223,.1); background: var(--panel); }
+    #find-input::placeholder { color: var(--muted); }
+    #find-count {
+      flex: none; min-width: 46px; text-align: center;
+      color: var(--muted); font-size: var(--fs-caption);
+      font-variant-numeric: tabular-nums;
+    }
+    #find-count.none { color: var(--muted); }
+    .find button {
+      flex: none; width: 28px; height: 28px; padding: 0;
+      display: grid; place-items: center;
+      border: 1px solid var(--line); border-radius: 7px;
+      background: var(--panel); color: var(--text); cursor: pointer;
+    }
+    .find button:hover:not(:disabled) { background: var(--hover); }
+    .find button:disabled { opacity: .35; cursor: default; }
+    #find-close { border-color: transparent; background: transparent; color: var(--muted); }
+    #find-close:hover { background: var(--hover); color: var(--text); }
+    .find button:focus-visible { outline: 2px solid rgba(47,111,223,.45); outline-offset: 1px; }
+    button { font-family: var(--font-ui); }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <div class="find" role="search">
+    <span class="find-icon" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 15 15"><circle cx="6.4" cy="6.4" r="4.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 10l3.2 3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </span>
+    <input id="find-input" type="text" spellcheck="false" autocomplete="off" placeholder="在页面中查找" aria-label="在页面中查找">
+    <span id="find-count" aria-live="polite"></span>
+    <button id="find-prev" type="button" title="上一个（Shift+Enter）" aria-label="上一个">
+      <svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 8.5L7 4.5l4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="find-next" type="button" title="下一个（Enter）" aria-label="下一个">
+      <svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 5.5L7 9.5l4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button id="find-close" type="button" title="关闭（Esc）" aria-label="关闭查找">×</button>
+  </div>
+  <script src="./find-bar.js"></script>
+</body>
+</html>

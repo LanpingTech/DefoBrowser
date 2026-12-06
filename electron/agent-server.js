@@ -1054,49 +1054,303 @@ async function resolveLabelTarget(state, label) {
   return result.value ?? { ok: false }
 }
 
-async function resolveInteractionTarget(state, input) {
+function locatorCacheKey(locator) {
+  if (!locator) return ''
+  if (locator.selector) return String(locator.selector)
+  if (locator.role) {
+    return `role=${locator.role}${locator.name ? `[name=${locator.name}]` : ''}`
+  }
+  if (locator.text !== undefined) return `text=${locator.text}`
+  return ''
+}
+
+function raceWithNull(promise, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true
+        resolve(null)
+      }
+    }, timeoutMs)
+    Promise.resolve(promise).then((value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(value)
+    }).catch(() => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(null)
+    })
+  })
+}
+
+async function tryCachedLocator(state, locator) {
+  if (!state.selectorCache || !locator) return null
+  const key = locatorCacheKey(locator)
+  if (!key) return null
+  const site = await activeSite(state)
+  if (!site) return null
+  const cached = state.selectorCache.get(site, key)
+  if (!cached) return null
+  if (cached.selector) {
+    try {
+      const checked = await checkSelectorActionability(state, cached.selector)
+      if (checked?.ok) {
+        return {
+          ok: true,
+          selector: cached.selector,
+          label: cached.label ?? checked.label ?? '',
+          ...(cached.point ? { point: cached.point } : {}),
+        }
+      }
+    } catch {}
+  }
+  if (cached.label) {
+    const healed = await resolveLabelTarget(state, cached.label)
+    if (healed?.ok) {
+      state.selectorCache.set(site, key, { label: cached.label, selector: healed.selector })
+      return {
+        ok: true,
+        selector: healed.selector,
+        label: cached.label,
+        ...(cached.point ? { point: cached.point } : {}),
+      }
+    }
+  }
+  return null
+}
+
+async function capturePinpointShot(state) {
+  const screenshotPath = join(state.artifactDir, `pinpoint-${Date.now()}-${randomUUID().slice(0, 8)}.png`)
+  let shot
+  try {
+    shot = await state.provider.screenshot(state.session, { savePath: screenshotPath })
+  } catch {}
+  let viewport = { width: 0, height: 0 }
+  try {
+    const result = await state.provider.execute(state.session, {
+      script: '/*defo-internal*/ ({ width: window.innerWidth, height: window.innerHeight })',
+      timeoutMs: 3000,
+    })
+    if (result?.ok && Number.isFinite(result.value?.width) && Number.isFinite(result.value?.height)) {
+      viewport = { width: result.value.width, height: result.value.height }
+    }
+  } catch {}
+  return {
+    image: typeof shot?.dataUrl === 'string' ? shot.dataUrl : '',
+    screenshotPath: typeof shot?.path === 'string' ? shot.path : '',
+    viewport,
+  }
+}
+
+async function resolvePointElement(state, point) {
+  const x = Number(point?.x)
+  const y = Number(point?.y)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, reason: '指认坐标无效' }
+  const script = `/*defo-internal*/ (() => {
+    const x = ${JSON.stringify(x)};
+    const y = ${JSON.stringify(y)};
+    let el = document.elementFromPoint(x, y);
+    if (!el) return { ok: false, reason: '该位置没有页面元素' };
+    const interactive = el.closest('a,button,input,select,textarea,label,summary,[role="button"],[role="link"],[role="textbox"],[role="combobox"],[role="checkbox"],[role="switch"],[contenteditable="true"],[onclick]');
+    if (interactive) el = interactive;
+    if (el.tagName === 'LABEL' && el.control) el = el.control;
+    if (el === document.body || el === document.documentElement) {
+      return { ok: false, reason: '该位置不是可交互元素' };
+    }
+    if (el.tagName === 'IFRAME') {
+      return { ok: false, reason: '目标位于 iframe 内，请在主文档内指定元素' };
+    }
+    const clean = (value) => String(value ?? '').replace(/\\s+/g, ' ').trim();
+    const label = clean(el.getAttribute('aria-label'))
+      || clean(el.getAttribute('alt'))
+      || clean(el.value)
+      || clean(el.innerText ?? el.textContent ?? '')
+      || clean(el.getAttribute('placeholder'))
+      || clean(el.getAttribute('title'));
+    let selector = '';
+    if (el.id) {
+      selector = '#' + CSS.escape(el.id);
+    } else {
+      const path = [];
+      let node = el;
+      while (node && node.nodeType === 1 && path.length < 6) {
+        let part = node.tagName.toLowerCase();
+        const nameAttr = node.getAttribute('name');
+        if (nameAttr) {
+          part += '[name=' + JSON.stringify(nameAttr) + ']';
+          path.unshift(part);
+          break;
+        }
+        const parent = node.parentElement;
+        if (parent) {
+          const siblings = [...parent.children].filter(item => item.tagName === node.tagName);
+          if (siblings.length > 1) part += ':nth-of-type(' + (siblings.indexOf(node) + 1) + ')';
+        }
+        path.unshift(part);
+        node = parent;
+      }
+      selector = path.join(' > ');
+    }
+    const tag = el.tagName;
+    const editable = (tag === 'INPUT' && String(el.type || '').toLowerCase() !== 'hidden')
+      || tag === 'TEXTAREA'
+      || tag === 'SELECT'
+      || el.getAttribute('contenteditable') === 'true'
+      || el.getAttribute('role') === 'textbox';
+    return {
+      ok: true,
+      selector,
+      label: label.slice(0, 120),
+      tag,
+      editable,
+      coordinateOnly: ['CANVAS', 'IMG', 'AREA', 'MAP'].includes(tag) || selector === '',
+    };
+  })()`
+  try {
+    const result = await state.provider.execute(state.session, { script, timeoutMs: 5000 })
+    if (!result?.ok) return { ok: false, reason: result?.exception || '指认位置无法解析' }
+    return result.value ?? { ok: false, reason: '指认位置无法解析' }
+  } catch (error) {
+    return { ok: false, reason: String(error?.message || error) }
+  }
+}
+
+function withScreenshotHint(message, fallback) {
+  const base = String(message ?? '').trim() || '目标元素定位失败'
+  return fallback?.screenshotPath ? `${base}；截图：${fallback.screenshotPath}` : base
+}
+
+async function pinpointFallback(state, { tool, locator, reason, meta } = {}) {
+  const capture = await capturePinpointShot(state)
+  let point = null
+  if (capture.image && typeof state.onPinpoint === 'function') {
+    point = await raceWithNull(state.onPinpoint({
+      title: '需要你指一下目标',
+      message: `Agent 找不到 ${tool || '操作'} 的目标。请在截图中点击它，然后确认指认。`,
+      reason: String(reason ?? '').slice(0, 600),
+      image: capture.image,
+      viewportWidth: capture.viewport.width,
+      viewportHeight: capture.viewport.height,
+      screenshotPath: capture.screenshotPath,
+      tool: String(tool ?? ''),
+      site: await activeSite(state),
+      timeoutMs: 30_000,
+    }), 32_000)
+  }
+  if (!point) {
+    return { ok: false, screenshotPath: capture.screenshotPath, reason: '未获得人工指认' }
+  }
+  const resolved = await resolvePointElement(state, point)
+  if (!resolved?.ok) {
+    return { ok: false, screenshotPath: capture.screenshotPath, reason: resolved?.reason || '指认位置无法解析' }
+  }
+  if (tool === 'browser_fill' && resolved.editable !== true) {
+    return { ok: false, screenshotPath: capture.screenshotPath, reason: '指认的位置不是可填写元素' }
+  }
+  const site = await activeSite(state)
+  const key = locatorCacheKey(locator)
+  if (site && key && state.selectorCache) {
+    state.selectorCache.set(site, key, {
+      label: resolved.label || `人工指认 ${tool || ''}`.trim(),
+      selector: resolved.selector,
+      ...(resolved.coordinateOnly === true
+        ? { point: { x: Number(point.x), y: Number(point.y) } }
+        : {}),
+    })
+  }
+  if (meta) {
+    meta.pinpoint = {
+      site,
+      selector: resolved.selector,
+      label: resolved.label || '',
+      screenshotPath: capture.screenshotPath,
+      point: { x: Number(point.x), y: Number(point.y) },
+    }
+  }
+  return {
+    ok: true,
+    selector: resolved.selector,
+    label: resolved.label || '',
+    point: { x: Number(point.x), y: Number(point.y) },
+    coordinateOnly: resolved.coordinateOnly === true,
+    screenshotPath: capture.screenshotPath,
+  }
+}
+
+async function resolveInteractionTarget(state, input, { tool = 'browser_click', meta, allowPinpoint = true } = {}) {
   const locator = extractLocator(input)
   const target = {}
   if (!locator) {
     if (typeof input?.x === 'number') target.x = input.x
     if (typeof input?.y === 'number') target.y = input.y
-  } else if (locator.role) {
-    let checked
-    let lastReason = ''
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      checked = await resolveRoleTarget(state, locator.role, locator.name)
-      if (checked?.ok) break
-      lastReason = checked?.reason ?? 'role target not found'
-      if (!/moving/.test(lastReason)) break
-      await new Promise(resolve => setTimeout(resolve, 150))
-    }
-    if (!checked?.ok) throw new Error(`browser: ${lastReason}`)
-    target.selector = checked.selector
-  } else if (locator.selector) {
-    const checked = await checkSelectorActionability(state, locator.selector)
-    if (checked?.ok) {
-      target.selector = locator.selector
-      if (state.selectorCache && checked.label) {
-        const site = await activeSite(state)
-        if (site) state.selectorCache.set(site, locator.selector, { label: checked.label, selector: locator.selector })
-      }
-    } else {
-      let healed = null
-      if (state.selectorCache) {
-        const site = await activeSite(state)
-        const cached = site ? state.selectorCache.get(site, locator.selector) : null
-        if (cached?.label) {
-          healed = await resolveLabelTarget(state, cached.label)
-          if (healed?.ok && site) {
-            state.selectorCache.set(site, locator.selector, { label: cached.label, selector: healed.selector })
+  } else {
+    try {
+      if (locator.role) {
+        let checked
+        let lastReason = ''
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          checked = await resolveRoleTarget(state, locator.role, locator.name)
+          if (checked?.ok) break
+          lastReason = checked?.reason ?? 'role target not found'
+          if (!/moving/.test(lastReason)) break
+          await new Promise(resolve => setTimeout(resolve, 150))
+        }
+        if (!checked?.ok) throw new Error(`browser: ${lastReason}`)
+        target.selector = checked.selector
+      } else if (locator.selector) {
+        const checked = await checkSelectorActionability(state, locator.selector)
+        if (checked?.ok) {
+          target.selector = locator.selector
+          if (state.selectorCache && checked.label) {
+            const site = await activeSite(state)
+            if (site) state.selectorCache.set(site, locator.selector, { label: checked.label, selector: locator.selector })
           }
+        } else {
+          let healed = null
+          if (state.selectorCache) {
+            const site = await activeSite(state)
+            const cached = site ? state.selectorCache.get(site, locator.selector) : null
+            if (cached?.label) {
+              healed = await resolveLabelTarget(state, cached.label)
+              if (healed?.ok && site) {
+                state.selectorCache.set(site, locator.selector, { label: cached.label, selector: healed.selector })
+              }
+            }
+          }
+          if (!healed?.ok) throw new Error(`browser: ${checked?.reason ?? 'element is not actionable'}`)
+          target.selector = healed.selector
+        }
+      } else {
+        target.text = locator.text
+      }
+    } catch (error) {
+      const cached = await tryCachedLocator(state, locator)
+      if (cached?.ok && cached.point && tool !== 'browser_fill') {
+        target.x = cached.point.x
+        target.y = cached.point.y
+      } else if (cached?.ok) {
+        target.selector = cached.selector
+      } else {
+        if (!allowPinpoint) throw error
+        const fallback = await pinpointFallback(state, { tool, locator, reason: String(error?.message || error), meta })
+        if (!fallback?.ok) throw new Error(withScreenshotHint(String(error?.message || error), fallback))
+        if (tool === 'browser_fill') {
+          target.selector = fallback.selector
+          delete target.text
+        } else if (fallback.point && fallback.coordinateOnly) {
+          target.x = fallback.point.x
+          target.y = fallback.point.y
+          delete target.text
+        } else {
+          target.selector = fallback.selector
+          delete target.text
         }
       }
-      if (!healed?.ok) throw new Error(`browser: ${checked?.reason ?? 'element is not actionable'}`)
-      target.selector = healed.selector
     }
-  } else {
-    target.text = locator.text
   }
   if (typeof input?.button === 'string') target.button = input.button
   if (Array.isArray(input?.modifiers)) target.modifiers = input.modifiers
@@ -1126,19 +1380,34 @@ async function pageQueryData(state) {
   return page
 }
 
-async function resolveFieldLocator(state, field) {
+async function resolveFieldLocator(state, field, { meta } = {}) {
   const locator = extractLocator(field)
   if (!locator) return field
-  let resolved
-  if (locator.role) {
-    resolved = await resolveRoleTarget(state, locator.role, locator.name)
-  } else if (locator.selector) {
-    resolved = await checkSelectorActionability(state, locator.selector).then(value => value?.ok ? { ok: true, selector: locator.selector } : value)
-  } else if (locator.text) {
-    resolved = await resolveRoleTarget(state, 'textbox', locator.text)
+  try {
+    let resolved
+    if (locator.role) {
+      resolved = await resolveRoleTarget(state, locator.role, locator.name)
+    } else if (locator.selector) {
+      resolved = await checkSelectorActionability(state, locator.selector).then(value => value?.ok ? { ok: true, selector: locator.selector } : value)
+    } else if (locator.text) {
+      resolved = await resolveRoleTarget(state, 'textbox', locator.text)
+    }
+    if (!resolved?.ok) throw new Error(`browser: ${resolved?.reason ?? 'field locator not found'}`)
+    return { ...field, selector: resolved.selector, role: undefined, locator: undefined, text: undefined }
+  } catch (error) {
+    const cached = await tryCachedLocator(state, locator)
+    if (cached?.ok) {
+      return { ...field, selector: cached.selector, role: undefined, locator: undefined, text: undefined }
+    }
+    const fallback = await pinpointFallback(state, {
+      tool: 'browser_fill',
+      locator,
+      reason: String(error?.message || error),
+      meta,
+    })
+    if (!fallback?.ok) throw new Error(withScreenshotHint(String(error?.message || error), fallback))
+    return { ...field, selector: fallback.selector, role: undefined, locator: undefined, text: undefined }
   }
-  if (!resolved?.ok) throw new Error(`browser: ${resolved?.reason ?? 'field locator not found'}`)
-  return { ...field, selector: resolved.selector, role: undefined, locator: undefined, text: undefined }
 }
 
 async function applyConditionLocator(state, input, { allowText = false } = {}) {
@@ -1232,7 +1501,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
     case 'browser_click_ref': {
       const hasLocator = Boolean(input.locator || input.role || input.selector || input.text)
       if ((input.ref === undefined || Number.isNaN(Number(input.ref))) && hasLocator) {
-        return await provider.click(session, await resolveInteractionTarget(state, input))
+        return await provider.click(session, await resolveInteractionTarget(state, input, { tool: 'browser_click_ref', meta }))
       }
       const snapshotId = String(input.snapshotId ?? state.lastSnapshot?.snapshotId ?? '')
       if (!snapshotId) throw new Error('browser_click_ref: take a snapshot first, or pass snapshotId')
@@ -1242,7 +1511,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
       })
     }
     case 'browser_click':
-      return await provider.click(session, await resolveInteractionTarget(state, input))
+      return await provider.click(session, await resolveInteractionTarget(state, input, { tool: 'browser_click', meta }))
     case 'browser_fill': {
       const fields = []
       for (const field of Array.isArray(input.fields) ? input.fields : []) {
@@ -1250,7 +1519,7 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
           fields.push(field)
           continue
         }
-        fields.push(await resolveFieldLocator(state, field))
+        fields.push(await resolveFieldLocator(state, field, { meta }))
       }
       return await provider.fillForm(session, {
         fields,
@@ -1325,13 +1594,13 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
     case 'browser_stop':
       return await provider.stopLoading(session)
     case 'browser_hover':
-      return await provider.hover(session, await resolveInteractionTarget(state, input))
+      return await provider.hover(session, await resolveInteractionTarget(state, input, { tool: 'browser_hover', meta }))
     case 'browser_double_click':
-      return await provider.doubleClick(session, await resolveInteractionTarget(state, input))
+      return await provider.doubleClick(session, await resolveInteractionTarget(state, input, { tool: 'browser_double_click', meta }))
     case 'browser_drag':
       return await provider.drag(session, {
-        from: await resolveInteractionTarget(state, input.from ?? {}),
-        to: await resolveInteractionTarget(state, input.to ?? {}),
+        from: await resolveInteractionTarget(state, input.from ?? {}, { tool: 'browser_drag', meta, allowPinpoint: false }),
+        to: await resolveInteractionTarget(state, input.to ?? {}, { tool: 'browser_drag', meta, allowPinpoint: false }),
         ...(typeof input.steps === 'number' ? { steps: input.steps } : {}),
       })
     case 'browser_screenshot': {
@@ -1527,18 +1796,21 @@ async function callTool(state, viewHost, { space, tool, args }, options = {}) {
         const site = inferToolkitSite(steps, wantedSite)
         if (!site) throw new Error('browser_toolkit: 无法确定站点，请显式传入 site')
         const saved = store.save({ site, name, steps })
+        try { state.onToolkitChange?.({ action: 'save', toolkit: summarizeToolkit(saved) }) } catch {}
         return { toolkit: summarizeToolkit(saved) }
       }
       if (action === 'enable' || action === 'disable') {
         const item = findToolkit(store.list(), { id: input.id, name: input.name, site: wantedSite })
         if (!item) throw new Error(`browser_toolkit: 未找到工具包 "${String(input.name ?? input.id ?? '').trim()}"`)
         const updated = store.setEnabled(item.id, action === 'enable')
+        try { state.onToolkitChange?.({ action, toolkit: summarizeToolkit(updated) }) } catch {}
         return { toolkit: summarizeToolkit(updated) }
       }
       if (action === 'delete') {
         const item = findToolkit(store.list(), { id: input.id, name: input.name, site: wantedSite })
         if (!item) throw new Error(`browser_toolkit: 未找到工具包 "${String(input.name ?? input.id ?? '').trim()}"`)
         store.remove(item.id)
+        try { state.onToolkitChange?.({ action: 'delete', id: item.id, name: item.name }) } catch {}
         return { deleted: true, id: item.id, name: item.name }
       }
       // action === 'run'
@@ -1644,7 +1916,7 @@ export async function executeWithReceipt(entry, execute) {
   return result
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir, toolkitStore }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir, toolkitStore, onToolkitChange, onPinpoint }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -1716,6 +1988,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       workflowDir,
       selectorCache,
       toolkitStore: toolkitStore ?? null,
+      onToolkitChange,
+      onPinpoint,
       checkpointDir: checkpointDir ? String(checkpointDir) : '',
       history: [],
       onApproval,
@@ -1808,6 +2082,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
           ...(meta.site ? { site: meta.site } : {}),
           ...(meta.category ? { category: meta.category } : {}),
           ...(meta.policy ? { policy: meta.policy } : {}),
+          ...(meta.pinpoint ? { pinpoint: meta.pinpoint } : {}),
           ...(Number(meta.injectionCount) > 0 ? { injectionCount: Number(meta.injectionCount) } : {}),
           ...(Array.isArray(meta.injectionCategories) && meta.injectionCategories.length > 0
             ? { injectionCategories: meta.injectionCategories }

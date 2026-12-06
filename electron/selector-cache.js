@@ -49,6 +49,9 @@ export class SelectorCache {
     siteRecords[selectorKey] = {
       label: record.label.slice(0, 160),
       selector: String(record.selector ?? selectorKey).slice(0, 1000),
+      ...(Number.isFinite(record.point?.x) && Number.isFinite(record.point?.y)
+        ? { point: { x: Number(record.point.x), y: Number(record.point.y) } }
+        : {}),
       updatedAt: new Date().toISOString(),
     }
     const entries = Object.entries(siteRecords)

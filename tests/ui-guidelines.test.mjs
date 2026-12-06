@@ -36,7 +36,7 @@ test('all app UI typography uses the shared font scale', () => {
   for (const token of ['--font-ui', '--font-mono', '--fs-section', '--fs-caption', '--fs-body', '--fs-title', '--fs-heading', '--fs-micro', '--fs-icon', '--fs-icon-lg']) {
     assert.ok(tokens.includes(token + ':'), 'missing typography token ' + token)
   }
-  const files = ['rail.html', 'topbar.html', 'context-panel.html', 'confirm.html', 'model-settings.html']
+  const files = ['rail.html', 'topbar.html', 'context-panel.html', 'confirm.html', 'model-settings.html', 'find-bar.html', 'pinpoint.html']
   for (const file of files) {
     const html = readFileSync(join(ROOT, 'electron', file), 'utf8')
     assert.ok(html.includes('design-tokens.css'), file + ' does not load design-tokens.css')

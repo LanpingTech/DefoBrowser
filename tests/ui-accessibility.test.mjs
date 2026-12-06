@@ -7,7 +7,7 @@ const ROOT = join(import.meta.dirname, '..')
 const read = file => readFileSync(join(ROOT, file), 'utf8')
 
 test('all app surfaces declare light and dark color schemes', () => {
-  for (const file of ['electron/rail.html', 'electron/topbar.html', 'electron/context-panel.html', 'electron/confirm.html', 'electron/model-settings.html']) {
+  for (const file of ['electron/rail.html', 'electron/topbar.html', 'electron/context-panel.html', 'electron/confirm.html', 'electron/model-settings.html', 'electron/find-bar.html', 'electron/pinpoint.html']) {
     const html = read(file)
     assert.match(html, /color-scheme:\s*light dark/, file + ' must support both color schemes')
     assert.match(html, /@media \(prefers-color-scheme: dark\)/, file + ' must provide dark overrides')

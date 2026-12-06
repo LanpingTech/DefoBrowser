@@ -482,6 +482,19 @@
     }
     .agent-access-actions button:hover { background: var(--hover); }
     .agent-access-actions button.primary { border-color: rgba(47,111,223,.35); background: rgba(47,111,223,.07); color: var(--accent); }
+    .audit-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+    .audit-toolbar select {
+      flex: 1 1 92px; min-width: 0; height: 28px; padding: 0 6px;
+      border: 1px solid var(--line); border-radius: 7px;
+      background: var(--panel-2); color: var(--text); font: inherit; font-size: var(--fs-caption); outline: none;
+    }
+    .audit-toolbar select:focus { border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
+    .audit-toolbar button {
+      flex: none; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px;
+      background: var(--panel-2); color: var(--text); font-size: var(--fs-caption); cursor: pointer;
+    }
+    .audit-toolbar button:hover:not(:disabled) { background: var(--hover); }
+    .audit-toolbar button:disabled { opacity: .4; cursor: default; }
     .agent-audit { margin-top: 9px; display: grid; gap: 3px; }
     .agent-audit-row {
       display: flex; align-items: center; gap: 7px; min-width: 0;
@@ -618,6 +631,27 @@
     .artifact-main { flex: 1; min-width: 0; }
     .artifact-name { font-size: var(--fs-body); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .artifact-meta { margin-top: 2px; color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .download-row {
+      display: flex; align-items: flex-start; gap: 8px; min-width: 0;
+      padding: 7px 26px 7px 8px; margin-bottom: 6px;
+      border: 1px solid var(--line); border-radius: 9px; background: var(--panel);
+      position: relative;
+    }
+    .download-row:hover { background: var(--panel-2); }
+    .download-main { flex: 1; min-width: 0; }
+    .download-name { font-size: var(--fs-body); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .download-meta { margin-top: 2px; color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .download-bar { height: 3px; margin-top: 5px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+    .download-bar span { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .15s linear; }
+    .download-row.done .download-bar span { background: var(--ok); }
+    .download-row.failed .download-bar span { background: var(--bad); }
+    .download-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .download-action {
+      border: 0; border-radius: 5px; background: transparent; color: var(--accent);
+      padding: 2px 4px; font: inherit; font-size: var(--fs-caption); cursor: pointer;
+    }
+    .download-action:hover { background: var(--hover); }
+    .download-remove { position: absolute; top: 50%; right: 5px; transform: translateY(-50%); }
     .replay-modal { max-width: 360px; }
     .replay-task {
       width: 100%; height: 30px; margin-top: 10px; padding: 0 8px;
@@ -888,6 +922,27 @@
           <button id="agent-policy">站点权限</button>
           <button id="agent-clear-approvals">清除站点授权</button>
         </div>
+        <div class="audit-toolbar">
+          <select id="agent-audit-site" aria-label="按站点筛选调用记录"><option value="">全部站点</option></select>
+          <select id="agent-audit-category" aria-label="按动作类别筛选调用记录">
+            <option value="">全部动作</option>
+            <option value="read">读取</option>
+            <option value="navigate">导航</option>
+            <option value="interact">交互</option>
+            <option value="execute">脚本</option>
+            <option value="download">下载</option>
+            <option value="upload">上传</option>
+          </select>
+          <select id="agent-audit-result" aria-label="按结果筛选调用记录">
+            <option value="">全部结果</option>
+            <option value="allowed">允许</option>
+            <option value="asked">询问</option>
+            <option value="blocked">阻止</option>
+            <option value="failed">失败</option>
+          </select>
+          <button id="agent-audit-export-csv" title="导出当前筛选为 CSV">导出 CSV</button>
+          <button id="agent-audit-export-json" title="导出当前筛选为 JSON">导出 JSON</button>
+        </div>
         <div class="agent-audit" id="agent-audit"></div>
         <button class="login-import-all" id="agent-audit-clear" hidden>清空调用记录</button>
       </div>
@@ -903,6 +958,10 @@
     <section data-section="results">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>结果</span><span class="count" id="result-count">0</span></div>
       <div class="section-body"><div id="result"><div class="empty">暂无结果</div></div></div>
+    </section>
+    <section data-section="downloads">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>本次下载</span><span class="section-meta"><span class="count" id="download-count">0</span><button class="section-action" id="download-clear" hidden>清空记录</button></span></div>
+      <div class="section-body"><div class="section-note">只记录本次运行，不写入历史；清空记录不会删除磁盘文件。</div><div id="downloads"><div class="empty">暂无下载</div></div></div>
     </section>
     <section data-section="artifacts">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>产物</span><span class="count" id="artifact-count">0</span></div>
