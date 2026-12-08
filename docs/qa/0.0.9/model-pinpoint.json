@@ -1,0 +1,70 @@
+{
+  "version": "0.0.9",
+  "startedAt": "2026-12-08T02:24:53.888Z",
+  "finishedAt": "2026-12-08T02:25:47.450Z",
+  "error": "",
+  "mode": "model-pinpoint",
+  "catalogVersion": 3,
+  "passed": 10,
+  "total": 10,
+  "ok": true,
+  "latency": {
+    "n": 10,
+    "p50": 3842,
+    "p95": 6221,
+    "max": 6221
+  },
+  "results": [
+    {
+      "name": "视觉兜底 · 画布左上",
+      "ok": true,
+      "ms": 5579
+    },
+    {
+      "name": "视觉兜底 · 画布中上",
+      "ok": true,
+      "ms": 3842
+    },
+    {
+      "name": "视觉兜底 · 画布右上",
+      "ok": true,
+      "ms": 4227
+    },
+    {
+      "name": "视觉兜底 · 画布左下",
+      "ok": true,
+      "ms": 2814
+    },
+    {
+      "name": "视觉兜底 · 画布中下",
+      "ok": true,
+      "ms": 3474
+    },
+    {
+      "name": "视觉兜底 · 画布右下",
+      "ok": true,
+      "ms": 6221
+    },
+    {
+      "name": "视觉兜底 · 图形图标 A",
+      "ok": true,
+      "ms": 2800
+    },
+    {
+      "name": "视觉兜底 · 图形图标 B",
+      "ok": true,
+      "ms": 3216
+    },
+    {
+      "name": "视觉兜底 · SVG 图标",
+      "ok": true,
+      "ms": 4347
+    },
+    {
+      "name": "视觉兜底 · 图片热点",
+      "ok": true,
+      "ms": 5119
+    }
+  ],
+  "appLogTail": "\r\n[2026-12-08T02:24:54.603Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:24:54.694Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:24:55.557Z] bridge listening at http://127.0.0.1:57159\n[2026-12-08T02:24:55.639Z] agent bridge listening at http://127.0.0.1:57160\n[2026-12-08T02:24:55.641Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:24:55.816Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:24:55.818Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:24:55.820Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:24:55.821Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:24:55.822Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n  2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:24:56.175Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:25:00.927Z] [dsh stderr] [workbench-platform] mounted bridge=http://127.0.0.1:57159\n[2026-12-08T02:25:00.927Z] [dsh stderr] [workbench-platform] siteAdapters ready\n[2026-12-08T02:25:00.938Z] [dsh stderr] [workbench-browser] ElectronBrowserProvider registered\n[2026-12-08T02:25:00.939Z] [dsh stderr] [workbench-platform] tool registered: example.extract -> example_extract\n[2026-12-08T02:25:00.939Z] [dsh stderr] [example-adapter] registered\n[2026-12-08T02:25:00.940Z] [dsh stderr] [workbench-platform] tool registered: 1688.search -> 1688_search\n[2026-12-08T02:25:00.940Z] [dsh stderr] [workbench-platform] tool registered: 1688.extract -> 1688_extract\n[2026-12-08T02:25:00.940Z] [dsh stderr] [1688-adapter] registered\n[2026-12-08T02:25:01.621Z] [dsh stdout] dsh web: http://127.0.0.1:53852/?token=[redacted]\n[2026-12-08T02:25:01.621Z] dsh web url received from stdout: http://127.0.0.1:53852/?token=[redacted]\n[2026-12-08T02:25:01.678Z] dsh stale cookies cleared before first load\n[2026-12-08T02:25:10.433Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.98\n[2026-12-08T02:25:14.270Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.95\n[2026-12-08T02:25:18.518Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.98\n[2026-12-08T02:25:21.342Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.9\n[2026-12-08T02:25:24.817Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.98\n[2026-12-08T02:25:31.112Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.98\n[2026-12-08T02:25:33.913Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.95\n[2026-12-08T02:25:37.139Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.98\n[2026-12-08T02:25:41.412Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.9\n[2026-12-08T02:25:46.611Z] model pinpoint suggested: model=deepseek-v4.1-flash-1017 site=127.0.0.1 confidence=0.99\n"
+}

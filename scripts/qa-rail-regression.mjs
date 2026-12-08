@@ -473,6 +473,130 @@ export async function runRailRegression(ctx) {
 
   await scenario('删除按钮样式全站统一', checkDeleteButtonStyle)
 
+  await scenario('回收站 · 书签删除与恢复', async () => {
+    const title = `QA 回收站书签-${STAMP}`
+    const url = `https://qa.example.com/trash-${STAMP}`
+    ctx.seedBookmark(title, url)
+    const before = await evalRail(`window.workbench.listBookmarks()`)
+    const bookmark = (before?.items ?? before?.bookmarks ?? []).find(item => item.title === title)
+    if (!bookmark) throw new Error('书签没有创建成功')
+    const removed = await evalRail(`window.workbench.removeBookmark(${JSON.stringify(bookmark.id)})`)
+    if (!removed?.ok) throw new Error(removed?.error ?? '删除书签失败')
+    const search = await evalRail(`window.workbench.unifiedSearch(${JSON.stringify(title)})`)
+    if ((search?.bookmarks ?? []).some(item => item.title === title)) throw new Error('已删除书签仍出现在搜索里')
+    const trash = await evalRail('window.workbench.trashList()')
+    const entry = (trash?.items ?? []).find(item => item.type === 'bookmark' && item.name === title)
+    if (!entry) throw new Error('书签没有进回收站')
+    const restored = await evalRail(`window.workbench.restoreTrash(${JSON.stringify(entry.id)})`)
+    if (!restored?.ok) throw new Error(restored?.error ?? '恢复书签失败')
+    const after = await evalRail(`window.workbench.listBookmarks()`)
+    if (!(after?.items ?? after?.bookmarks ?? []).some(item => item.title === title && item.url === url)) throw new Error('恢复后书签不存在')
+    const restoredBookmark = (after?.items ?? after?.bookmarks ?? []).find(item => item.title === title && item.url === url)
+    if (restoredBookmark?.id) await evalRail(`window.workbench.removeBookmark(${JSON.stringify(restoredBookmark.id)})`)
+    return '删除后进回收站，恢复后书签回到列表'
+  })
+
+  await scenario('回收站 · 产物删除与元数据恢复', async () => {
+    const dir = paths.artifactsDir
+    if (!dir) throw new Error('拿不到产物目录')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `qa-trash-${STAMP}.txt`)
+    writeFileSync(file, 'qa trash artifact\n')
+    ctx.setArtifactMeta(file, { tags: ['回收站'], note: '恢复我', archive: '' })
+    const removed = await evalRail(`window.workbench.removeArtifact(${JSON.stringify(file)})`)
+    if (!removed?.ok) throw new Error(removed?.error ?? '删除产物失败')
+    if (existsSync(file)) throw new Error('删除后文件仍在磁盘上')
+    const artifactList = await evalRail('window.workbench.artifacts()')
+    if ((artifactList?.artifacts ?? []).some(item => item.path === file)) throw new Error('已删除产物仍出现在列表里')
+    const trash = await evalRail('window.workbench.trashList()')
+    const entry = (trash?.items ?? []).find(item => item.type === 'artifact' && item.name === `qa-trash-${STAMP}.txt`)
+    if (!entry) throw new Error('产物没有进回收站')
+    const restored = await evalRail(`window.workbench.restoreTrash(${JSON.stringify(entry.id)})`)
+    if (!restored?.ok) throw new Error(restored?.error ?? '恢复产物失败')
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== 'qa trash artifact\n') throw new Error('恢复后的文件内容不对')
+    if (ctx.getArtifactMeta(file).note !== '恢复我') throw new Error('产物备注没有恢复')
+    await evalRail(`window.workbench.removeArtifact(${JSON.stringify(file)})`)
+    return '文件与标签备注都从回收站恢复'
+  })
+
+  await scenario('回收站 · 工作区与方案恢复', async () => {
+    const name = `QA 回收站工作区-${STAMP}`
+    const workspace = ctx.createWorkspace(name)
+    if (!workspace?.id) throw new Error('工作区没有创建成功')
+    const removed = await evalRail(`window.workbench.removeWorkspace(${JSON.stringify(workspace.id)})`)
+    if (!removed?.ok) throw new Error(removed?.error ?? '删除工作区失败')
+    if (ctx.workspaceStore.get().items.some(item => item.id === workspace.id)) throw new Error('已删除工作区仍在列表里')
+    const trash = await evalRail('window.workbench.trashList()')
+    const entry = (trash?.items ?? []).find(item => item.type === 'workspace' && item.name === name)
+    if (!entry) throw new Error('工作区没有进回收站')
+    const restored = await evalRail(`window.workbench.restoreTrash(${JSON.stringify(entry.id)})`)
+    if (!restored?.ok) throw new Error(restored?.error ?? '恢复工作区失败')
+    if (!ctx.workspaceStore.get().items.some(item => item.id === workspace.id)) throw new Error('恢复后工作区不存在')
+    await evalRail(`window.workbench.removeWorkspace(${JSON.stringify(workspace.id)})`)
+
+    const planName = `QA 回收站妙招-${STAMP}`
+    const workflowFile = ctx.seedWorkflow({
+      name: planName,
+      steps: [{ tool: 'browser_open', args: { url: 'https://qa.example.com/' } }],
+    })
+    const deleted = await evalRail(`window.workbench.deleteWorkflow(${JSON.stringify(planName)})`)
+    if (!deleted?.ok) throw new Error(deleted?.error ?? '删除妙招失败')
+    if (existsSync(workflowFile)) throw new Error('删除后妙招文件仍在')
+    const workflows = await evalRail('window.workbench.listWorkflows()')
+    if ((workflows?.workflows ?? workflows?.items ?? []).some(item => item.name === planName)) throw new Error('已删除妙招仍在列表里')
+    const trash2 = await evalRail('window.workbench.trashList()')
+    const planEntry = (trash2?.items ?? []).find(item => item.type === 'workflow' && item.name === planName)
+    if (!planEntry) throw new Error('妙招没有进回收站')
+    const planRestored = await evalRail(`window.workbench.restoreTrash(${JSON.stringify(planEntry.id)})`)
+    if (!planRestored?.ok) throw new Error(planRestored?.error ?? '恢复妙招失败')
+    if (!existsSync(workflowFile)) throw new Error('恢复后妙招文件不存在')
+    await evalRail(`window.workbench.deleteWorkflow(${JSON.stringify(planName)})`)
+
+    const toolkitName = `QA 回收站工具包-${STAMP}`
+    const toolkit = ctx.seedToolkit({
+      site: 'qa.example.com',
+      name: toolkitName,
+      steps: [{ tool: 'browser_open', args: { url: 'https://qa.example.com/' } }],
+    })
+    const toolkitRemoved = await evalRail(`window.workbench.removeSiteToolkit(${JSON.stringify(toolkit.id)})`)
+    if (!toolkitRemoved?.ok) throw new Error(toolkitRemoved?.error ?? '删除工具包失败')
+    const toolkitTrash = await evalRail('window.workbench.trashList()')
+    const toolkitEntry = (toolkitTrash?.items ?? []).find(item => item.type === 'toolkit' && item.name === toolkitName)
+    if (!toolkitEntry) throw new Error('工具包没有进回收站')
+    const toolkitRestored = await evalRail(`window.workbench.restoreTrash(${JSON.stringify(toolkitEntry.id)})`)
+    if (!toolkitRestored?.ok) throw new Error(toolkitRestored?.error ?? '恢复工具包失败')
+    const toolkitList = await evalRail('window.workbench.siteToolkits()')
+    const restoredToolkit = (toolkitList?.items ?? []).find(item => item.name === toolkitName && item.site === 'qa.example.com')
+    if (!restoredToolkit) throw new Error('恢复后工具包不存在')
+    ctx.removeToolkit(restoredToolkit.id)
+    return '工作区、妙招与站点工具包都能进回收站并恢复'
+  })
+
+  await scenario('诊断 · 面板数据与脱敏', async () => {
+    const timings = []
+    let report
+    for (let index = 0; index < 20; index += 1) {
+      const started = Date.now()
+      report = await evalRail('window.workbench.diagnostics()')
+      timings.push(Date.now() - started)
+    }
+    if (!report?.ok || !report.report) throw new Error(report?.error ?? '诊断接口没有返回报告')
+    const value = report.report
+    if (!value.worker || !Array.isArray(value.indexes) || !value.memory) throw new Error('诊断报告结构不完整')
+    const raw = JSON.stringify(value)
+    if (/Bearer\s+|Cookie:|Authorization:|api[_-]?key=/i.test(raw)) throw new Error('诊断报告含敏感字段')
+    timings.sort((a, b) => a - b)
+    const p95 = timings[Math.min(timings.length - 1, Math.ceil(timings.length * 0.95) - 1)]
+    if (p95 > 100) throw new Error(`诊断面板 p95=${p95}ms，超过 100ms`)
+    await evalRail(`document.getElementById('diag-refresh').click(); true`)
+    if (!await waitFor(async () => String(await evalRail(`document.getElementById('diag-summary').textContent`)).includes('检索'))) {
+      throw new Error('诊断面板没有渲染')
+    }
+    return `worker=${value.worker.running ? '运行中' : '已降级'}，索引 ${value.indexes.length} 个，p95 ${p95}ms`
+  })
+
+  await evalRail('window.workbench.clearTrash()').catch(() => {})
+
   const failed = results.filter(item => !item.ok)
   const report = {
     version: ctx.version,

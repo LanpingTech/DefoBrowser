@@ -9,6 +9,7 @@ import { POLICY_LABELS } from './agent-policy.js'
 import { SelectorCache } from './selector-cache.js'
 import { answerPageQuestion, evaluateStatement } from './page-query.js'
 import { KeyedSerialQueue } from './serial-queue.js'
+import { withRetry } from './retry-policy.js'
 import { restrictFileToCurrentUser } from './secure-file.js'
 import { detectPromptInjection, summarizeInjectionReport } from './untrusted-content.js'
 import {
@@ -1224,10 +1225,49 @@ function withScreenshotHint(message, fallback) {
   return fallback?.screenshotPath ? `${base}；截图：${fallback.screenshotPath}` : base
 }
 
-async function pinpointFallback(state, { tool, locator, reason, meta } = {}) {
+function pinpointFailure(message, fallback) {
+  const error = new Error(withScreenshotHint(message, fallback))
+  error.pinpointFailed = true
+  if (fallback?.screenshotPath) error.screenshotPath = fallback.screenshotPath
+  return error
+}
+
+async function pinpointFallback(state, { tool, locator, reason, targetHint, meta } = {}) {
   const capture = await capturePinpointShot(state)
+  const site = await activeSite(state)
   let point = null
-  if (capture.image && typeof state.onPinpoint === 'function') {
+  let source = 'human'
+  let confidence
+  if (capture.image && typeof state.onModelPinpoint === 'function') {
+    const suggestion = await raceWithNull(state.onModelPinpoint({
+      title: '模型指认',
+      message: `Agent 找不到 ${tool || '操作'} 的目标，先让视觉模型给出位置建议。`,
+      reason: String(reason ?? '').slice(0, 600),
+      image: capture.image,
+      viewportWidth: capture.viewport.width,
+      viewportHeight: capture.viewport.height,
+      screenshotPath: capture.screenshotPath,
+      tool: String(tool ?? ''),
+      site,
+      locator,
+      target: String(targetHint ?? '').slice(0, 300),
+      timeoutMs: 15_000,
+    }), 16_000)
+    if (suggestion?.point && Number.isFinite(Number(suggestion.point.x)) && Number.isFinite(Number(suggestion.point.y))) {
+      point = { x: Number(suggestion.point.x), y: Number(suggestion.point.y) }
+      source = 'model'
+      confidence = Number(suggestion.confidence)
+    }
+  }
+  if (point) {
+    const checked = await resolvePointElement(state, point)
+    if (!checked?.ok || (tool === 'browser_fill' && checked.editable !== true)) {
+      point = null
+      source = 'human'
+      confidence = undefined
+    }
+  }
+  if (!point && capture.image && typeof state.onPinpoint === 'function') {
     point = await raceWithNull(state.onPinpoint({
       title: '需要你指一下目标',
       message: `Agent 找不到 ${tool || '操作'} 的目标。请在截图中点击它，然后确认指认。`,
@@ -1237,9 +1277,11 @@ async function pinpointFallback(state, { tool, locator, reason, meta } = {}) {
       viewportHeight: capture.viewport.height,
       screenshotPath: capture.screenshotPath,
       tool: String(tool ?? ''),
-      site: await activeSite(state),
+      site,
+      target: String(targetHint ?? '').slice(0, 300),
       timeoutMs: 30_000,
     }), 32_000)
+    source = 'human'
   }
   if (!point) {
     return { ok: false, screenshotPath: capture.screenshotPath, reason: '未获得人工指认' }
@@ -1251,11 +1293,10 @@ async function pinpointFallback(state, { tool, locator, reason, meta } = {}) {
   if (tool === 'browser_fill' && resolved.editable !== true) {
     return { ok: false, screenshotPath: capture.screenshotPath, reason: '指认的位置不是可填写元素' }
   }
-  const site = await activeSite(state)
   const key = locatorCacheKey(locator)
   if (site && key && state.selectorCache) {
     state.selectorCache.set(site, key, {
-      label: resolved.label || `人工指认 ${tool || ''}`.trim(),
+      label: resolved.label || `${source === 'model' ? '模型' : '人工'}指认 ${tool || ''}`.trim(),
       selector: resolved.selector,
       ...(resolved.coordinateOnly === true
         ? { point: { x: Number(point.x), y: Number(point.y) } }
@@ -1269,6 +1310,8 @@ async function pinpointFallback(state, { tool, locator, reason, meta } = {}) {
       label: resolved.label || '',
       screenshotPath: capture.screenshotPath,
       point: { x: Number(point.x), y: Number(point.y) },
+      source,
+      ...(Number.isFinite(confidence) ? { confidence } : {}),
     }
   }
   return {
@@ -1278,6 +1321,7 @@ async function pinpointFallback(state, { tool, locator, reason, meta } = {}) {
     point: { x: Number(point.x), y: Number(point.y) },
     coordinateOnly: resolved.coordinateOnly === true,
     screenshotPath: capture.screenshotPath,
+    source,
   }
 }
 
@@ -1336,8 +1380,14 @@ async function resolveInteractionTarget(state, input, { tool = 'browser_click', 
         target.selector = cached.selector
       } else {
         if (!allowPinpoint) throw error
-        const fallback = await pinpointFallback(state, { tool, locator, reason: String(error?.message || error), meta })
-        if (!fallback?.ok) throw new Error(withScreenshotHint(String(error?.message || error), fallback))
+        const fallback = await pinpointFallback(state, {
+          tool,
+          locator,
+          reason: String(error?.message || error),
+          targetHint: String(input?.targetHint ?? input?.target ?? ''),
+          meta,
+        })
+        if (!fallback?.ok) throw pinpointFailure(String(error?.message || error), fallback)
         if (tool === 'browser_fill') {
           target.selector = fallback.selector
           delete target.text
@@ -1403,9 +1453,10 @@ async function resolveFieldLocator(state, field, { meta } = {}) {
       tool: 'browser_fill',
       locator,
       reason: String(error?.message || error),
+      targetHint: String(field?.targetHint ?? field?.target ?? ''),
       meta,
     })
-    if (!fallback?.ok) throw new Error(withScreenshotHint(String(error?.message || error), fallback))
+    if (!fallback?.ok) throw pinpointFailure(String(error?.message || error), fallback)
     return { ...field, selector: fallback.selector, role: undefined, locator: undefined, text: undefined }
   }
 }
@@ -1916,7 +1967,7 @@ export async function executeWithReceipt(entry, execute) {
   return result
 }
 
-export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir, toolkitStore, onToolkitChange, onPinpoint }) {
+export async function startAgentServer({ viewHost, endpointFile, log, onAudit, onApproval, onAuthorize, beforeCall, maxActions, fileRoots, memoryDir, selectorCacheDir, checkpointDir, toolkitStore, onToolkitChange, onPinpoint, onModelPinpoint }) {
   if (!viewHost) throw new Error('startAgentServer: viewHost is required')
   if (!endpointFile) throw new Error('startAgentServer: endpointFile is required')
   const token = randomBytes(24).toString('hex')
@@ -1926,6 +1977,48 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
   const selectorCache = selectorCacheDir ? new SelectorCache(selectorCacheDir) : null
   const RECEIPT_TTL_MS = 60 * 60 * 1000
   const MAX_RECEIPTS = 500
+  const receiptFile = join(dirname(endpointFile), 'agent-receipts.json')
+  const MAX_RECEIPT_BYTES = 200 * 1024
+
+  function loadPersistedReceipts() {
+    try {
+      const value = JSON.parse(readFileSync(receiptFile, 'utf8'))
+      const items = value?.items && typeof value.items === 'object' ? value.items : {}
+      const now = Date.now()
+      for (const [key, item] of Object.entries(items)) {
+        if (!item || typeof key !== 'string' || !Number.isFinite(Number(item.at))) continue
+        if (now - Number(item.at) > RECEIPT_TTL_MS) continue
+        receipts.set(key, {
+          done: true,
+          status: Number(item.status) || 500,
+          body: item.body ?? { ok: false, error: 'request failed' },
+          at: Number(item.at),
+        })
+      }
+    } catch {}
+  }
+
+  function savePersistedReceipts() {
+    const now = Date.now()
+    const items = {}
+    let count = 0
+    for (const [key, entry] of receipts) {
+      if (!entry?.done || now - Number(entry.at ?? 0) > RECEIPT_TTL_MS) continue
+      if (count >= MAX_RECEIPTS) break
+      const body = entry.body ?? { ok: false, error: 'request failed' }
+      let serialized = ''
+      try { serialized = JSON.stringify(body) } catch { continue }
+      if (serialized.length > MAX_RECEIPT_BYTES) continue
+      items[key] = { status: Number(entry.status) || 500, body, at: Number(entry.at) || now }
+      count += 1
+    }
+    try {
+      mkdirSync(dirname(receiptFile), { recursive: true })
+      writeFileSync(receiptFile, `${JSON.stringify({ version: 1, items }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+    } catch {}
+  }
+
+  loadPersistedReceipts()
   const actionLimit = Math.max(1, Number(maxActions) || Number(process.env.DEFO_MAX_AGENT_ACTIONS) || 120)
   const writeRoots = (Array.isArray(fileRoots?.write) ? fileRoots.write : []).filter(Boolean)
   const readRoots = (Array.isArray(fileRoots?.read) && fileRoots.read.length > 0 ? fileRoots.read : writeRoots).filter(Boolean)
@@ -1990,6 +2083,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       toolkitStore: toolkitStore ?? null,
       onToolkitChange,
       onPinpoint,
+      onModelPinpoint,
       checkpointDir: checkpointDir ? String(checkpointDir) : '',
       history: [],
       onApproval,
@@ -2083,6 +2177,8 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
           ...(meta.category ? { category: meta.category } : {}),
           ...(meta.policy ? { policy: meta.policy } : {}),
           ...(meta.pinpoint ? { pinpoint: meta.pinpoint } : {}),
+          ...(meta.pinpointFailure ? { pinpointFailure: meta.pinpointFailure } : {}),
+          ...(meta.retry ? { retry: meta.retry } : {}),
           ...(Number(meta.injectionCount) > 0 ? { injectionCount: Number(meta.injectionCount) } : {}),
           ...(Array.isArray(meta.injectionCategories) && meta.injectionCategories.length > 0
             ? { injectionCategories: meta.injectionCategories }
@@ -2112,11 +2208,29 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       state.lastUsedAt = Date.now()
       clearCheckpointTimer(state)
       try {
-        const value = await callTool(state, viewHost, body, { meta })
+        const { value, attempts } = await withRetry(
+          () => callTool(state, viewHost, body, { meta }),
+          {
+            tool: String(body.tool ?? ''),
+            maxRetries: Number(process.env.DEFO_RETRY_MAX ?? 2),
+            onRetry: ({ attempt, error }) => log?.(`agent retry: tool=${String(body.tool ?? '')} attempt=${attempt} error=${String(error?.message || error)}`),
+          },
+        )
+        if (attempts > 1) meta.retry = { attempts, tool: String(body.tool ?? '') }
         recordWorkflowStep(state, { tool: body.tool, args: body.args })
         audit(true, state)
         return { status: 200, body: { ok: true, value } }
       } catch (error) {
+        if (error?.pinpointFailed) {
+          meta.pinpointFailure = { ...(error.screenshotPath ? { screenshotPath: error.screenshotPath } : {}) }
+          try {
+            viewHost.updateTask(state.key, {
+              status: 'waiting-user',
+              control: 'human',
+              latestAction: '定位失败，需人工指认；该任务不阻塞后续任务',
+            })
+          } catch {}
+        }
         audit(false, state)
         throw error
       } finally {
@@ -2190,6 +2304,7 @@ export async function startAgentServer({ viewHost, endpointFile, log, onAudit, o
       receipts.set(receiptKey, entry)
       pruneReceipts()
       const result = await executeWithReceipt(entry, () => executeCall(body, requestId))
+      savePersistedReceipts()
       return send(res, result.status, result.body)
     } catch (error) {
       log?.(`agent server error: ${String(error)}`)

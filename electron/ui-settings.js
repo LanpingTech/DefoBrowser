@@ -7,6 +7,7 @@ const DEFAULTS = {
   railVisible: true,
   verticalTabs: false,
   deepIndex: false,
+  modelPinpoint: false,
 }
 
 export class UiSettingsStore {

@@ -111,6 +111,23 @@
 
 0.0.8 候选版按同一口径复跑 40 条自动任务：**40/40 通过**，p50 **781 ms** / p95 **1,895 ms** / max **3,051 ms**。原始结果 `benchmarks/real-results.json` 记录 `version: 0.0.8`、`catalogVersion: 2`、`taskCount: 50`、`runCount: 40`、`manualSkipped: 10`；10 条人工指认任务仍只在 `--manual-only` 下执行，不混入无人值守基线。
 
+### 0.0.9 复跑（2026-12-08）
+
+0.0.9 候选版按同一口径复跑 40 条自动任务：**40/40 通过**，p50 **687 ms** / p95 **1,833 ms** / max **4,342 ms**。原始结果 `docs/qa/0.0.9/benchmark-auto.json` 记录 `version: 0.0.9`、`catalogVersion: 3`、`taskCount: 50`、`runCount: 40`。
+
+0.0.9 的 10 条人工指认任务做了两组对照（均使用同一夹具页面）：
+
+- **模型指认**：`DEFO_QA_PINPOINT_MODE=model`，开启模型指认，使用当前会话配置的 `deepseek-v4.1-flash-1017` 视觉模型；**10/10 通过**。证据 `docs/qa/0.0.9/model-pinpoint.json`。任务参数新增 `target` 可见描述，便于模型在截图中确认目标；人工指认不依赖该字段。
+- **无模型回退**：关闭模型指认，用回归钩子按夹具公开坐标模拟人工点选；**10/10 通过**，证明“找目标 → 解析元素 → 缓存 → 点击”的旧通路未回退。证据 `docs/qa/0.0.9/human-fallback.json`。真实人工点选的 0.0.7 证据仍保留；本轮不把回归钩子写成“真人 10/10”。
+- 审计记录新增 `source=model|human`；模型建议仍走 `action-limit`、站点策略与硬确认，不另开点击通路。
+
+### 0.0.9 其他证据
+
+- 崩溃恢复：3 次强杀 + 重启，任务、审批（不重复弹）、书签、工作区、历史、浏览标签、深度索引开关、产物文件全部恢复；`docs/qa/0.0.9/crash-recovery.json`。
+- 左栏回归：**26/26 通过**，新增回收站四类对象（产物 / 书签 / 工作区 / 妙招+工具包）与诊断面板；诊断接口 20 次采样 p95 **2 ms**；`docs/qa/0.0.9/rail-regression.json`。
+- 升级矩阵：0.0.8 → 0.0.9 覆盖安装 **1/1 通过**，15 项数据与备份逐字节保留；`docs/qa/0.0.9/upgrade-matrix.json`。
+- 跨平台：Windows 安装与启动通过；macOS / Linux 当前环境无真机，状态 `blocked`，见 `docs/qa/0.0.9/platform-matrix.json`。
+
 ### 分档看
 
 - 本地夹具单点任务稳定在 550–900 ms，四轮一致；p95 主要由等待类任务（1,447 ms）、PDF 导出和"前进后退与刷新"（1,406 ms）拉高。

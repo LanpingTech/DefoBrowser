@@ -1,0 +1,285 @@
+{
+  "version": "0.0.8",
+  "catalogVersion": 2,
+  "at": "2026-12-08T00:04:51.725Z",
+  "fixture": "http://127.0.0.1:54985/",
+  "live": true,
+  "passed": 40,
+  "total": 40,
+  "taskCount": 50,
+  "runCount": 40,
+  "manualSkipped": 10,
+  "manualOnly": false,
+  "latency": {
+    "n": 40,
+    "p50": 781,
+    "p95": 1895,
+    "max": 3051
+  },
+  "timeoutMs": 45000,
+  "results": [
+    {
+      "name": "订单筛选与异步结果",
+      "ok": true,
+      "ms": 2659
+    },
+    {
+      "name": "悬停双击与下拉",
+      "ok": true,
+      "ms": 818
+    },
+    {
+      "name": "角色定位与自然语言断言",
+      "ok": true,
+      "ms": 700,
+      "checks": {
+        "aiTitle": "Defo Real Benchmark",
+        "aiAssert": true,
+        "checkpoint": 2
+      }
+    },
+    {
+      "name": "上传校验",
+      "ok": true,
+      "ms": 656,
+      "checks": {
+        "upload": "defo-real-bench-upload.txt"
+      }
+    },
+    {
+      "name": "下载对账单",
+      "ok": true,
+      "ms": 1133,
+      "checks": {
+        "download": {
+          "path": "D:\\智能浏览器\\qa-run-008-bench\\agent\\artifacts\\file.txt",
+          "bytes": 18
+        }
+      }
+    },
+    {
+      "name": "诊断与对话框",
+      "ok": true,
+      "ms": 847,
+      "checks": {
+        "console": 1,
+        "network": [
+          {
+            "method": "GET",
+            "status": 500,
+            "url": "http://127.0.0.1:54985/missing"
+          }
+        ],
+        "dialog": {
+          "type": "confirm",
+          "message": "确认提交？",
+          "prompt": ""
+        }
+      }
+    },
+    {
+      "name": "打开页面并断言标题表达式",
+      "ok": true,
+      "ms": 709
+    },
+    {
+      "name": "标题标签与主标题文本",
+      "ok": true,
+      "ms": 623
+    },
+    {
+      "name": "关键词输入与值断言",
+      "ok": true,
+      "ms": 819
+    },
+    {
+      "name": "键盘输入与回车提交",
+      "ok": true,
+      "ms": 917
+    },
+    {
+      "name": "下拉选项全量切换",
+      "ok": true,
+      "ms": 644
+    },
+    {
+      "name": "点击筛选按钮并断言可见",
+      "ok": true,
+      "ms": 695
+    },
+    {
+      "name": "按文本定位点击",
+      "ok": true,
+      "ms": 620
+    },
+    {
+      "name": "悬停反馈断言",
+      "ok": true,
+      "ms": 750
+    },
+    {
+      "name": "双击反馈断言",
+      "ok": true,
+      "ms": 781
+    },
+    {
+      "name": "页面滚动与位置断言",
+      "ok": true,
+      "ms": 650
+    },
+    {
+      "name": "等待异步元素出现",
+      "ok": true,
+      "ms": 1493
+    },
+    {
+      "name": "等待函数条件成立",
+      "ok": true,
+      "ms": 1481
+    },
+    {
+      "name": "URL 变化与等待 URL",
+      "ok": true,
+      "ms": 581
+    },
+    {
+      "name": "前进后退与刷新",
+      "ok": true,
+      "ms": 1567
+    },
+    {
+      "name": "快照与差异快照",
+      "ok": true,
+      "ms": 602
+    },
+    {
+      "name": "页面内容读取",
+      "ok": true,
+      "ms": 586
+    },
+    {
+      "name": "整页与可视区截图",
+      "ok": true,
+      "ms": 831
+    },
+    {
+      "name": "导出页面 PDF",
+      "ok": true,
+      "ms": 1895
+    },
+    {
+      "name": "控制台错误采集",
+      "ok": true,
+      "ms": 648,
+      "checks": {
+        "console": 1
+      }
+    },
+    {
+      "name": "网络请求采集",
+      "ok": true,
+      "ms": 590,
+      "checks": {
+        "network": [
+          {
+            "method": "GET",
+            "status": 500,
+            "url": "http://127.0.0.1:54985/missing"
+          }
+        ]
+      }
+    },
+    {
+      "name": "对话框检查",
+      "ok": true,
+      "ms": 680,
+      "checks": {
+        "dialog": {
+          "type": "confirm",
+          "message": "确认提交？",
+          "prompt": ""
+        }
+      }
+    },
+    {
+      "name": "对话框策略后继续操作",
+      "ok": true,
+      "ms": 719
+    },
+    {
+      "name": "上传文件名校验",
+      "ok": true,
+      "ms": 836,
+      "checks": {
+        "upload": "defo-real-bench-upload.txt"
+      }
+    },
+    {
+      "name": "下载内容与大小校验",
+      "ok": true,
+      "ms": 760,
+      "checks": {
+        "download": {
+          "path": "D:\\智能浏览器\\qa-run-008-bench\\agent\\artifacts\\file-1.txt",
+          "bytes": 18
+        }
+      }
+    },
+    {
+      "name": "批量操作表单",
+      "ok": true,
+      "ms": 864
+    },
+    {
+      "name": "批量容错断言",
+      "ok": true,
+      "ms": 1088
+    },
+    {
+      "name": "检查点历史",
+      "ok": true,
+      "ms": 730,
+      "checks": {
+        "checkpoint": 2
+      }
+    },
+    {
+      "name": "错误状态断言",
+      "ok": true,
+      "ms": 624,
+      "checks": {
+        "console": 1
+      }
+    },
+    {
+      "name": "多标签列表",
+      "ok": true,
+      "ms": 1224
+    },
+    {
+      "name": "角色定位异步加载",
+      "ok": true,
+      "ms": 1469
+    },
+    {
+      "name": "线上示例页",
+      "ok": true,
+      "ms": 1024
+    },
+    {
+      "name": "线上搜索页",
+      "ok": true,
+      "ms": 1786
+    },
+    {
+      "name": "线上百科页面",
+      "ok": true,
+      "ms": 3051
+    },
+    {
+      "name": "线上开发文档",
+      "ok": true,
+      "ms": 1675
+    }
+  ]
+}

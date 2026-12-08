@@ -55,7 +55,8 @@ export function auditCsvRows(entries) {
     ok: entry?.ok === true ? '是' : '否',
     requestId: entry?.requestId ?? '',
     injectionCount: Number(entry?.injectionCount) > 0 ? Number(entry.injectionCount) : '',
-    pinpoint: entry?.pinpoint ? '是' : '',
+    pinpoint: entry?.pinpoint ? (entry.pinpoint.source === 'model' ? '模型' : '人工') : '',
+    retry: Number(entry?.retry?.attempts) > 1 ? Number(entry.retry.attempts) : '',
     imported: entry?.imported ? '是' : '',
   }))
 }

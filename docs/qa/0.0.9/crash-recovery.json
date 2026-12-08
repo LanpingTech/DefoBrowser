@@ -1,0 +1,142 @@
+{
+  "version": "0.0.9",
+  "startedAt": "2026-12-08T02:23:24.488Z",
+  "finishedAt": "2026-12-08T02:23:48.669Z",
+  "rounds": 3,
+  "pass": 3,
+  "ok": true,
+  "items": [
+    {
+      "round": 1,
+      "key": "qa-recovery-1-1796696604489",
+      "pass": true,
+      "crash": {
+        "phase": "crash",
+        "key": "qa-recovery-1-1796696604489",
+        "snapshotTaskCount": 1,
+        "approvalCount": 1,
+        "snapshotBytes": 739,
+        "killedByDriver": true,
+        "exited": true,
+        "logTail": "\r\n[2026-12-08T02:23:25.211Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:23:25.288Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:23:26.097Z] bridge listening at http://127.0.0.1:63566\n[2026-12-08T02:23:26.170Z] agent bridge listening at http://127.0.0.1:63567\n[2026-12-08T02:23:26.172Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:23:26.389Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:23:26.392Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:23:26.393Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:23:26.394Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:23:26.397Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n  2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:23:26.727Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:23:27.657Z] QA_CRASH_ARMED key=qa-recovery-1-1796696604489\n"
+      },
+      "verify": {
+        "phase": "verify",
+        "key": "qa-recovery-1-1796696604489",
+        "recovery": {
+          "abnormal": true,
+          "restored": 1,
+          "abandonedApprovals": 1,
+          "text": "上次异常退出，已恢复 1 个任务状态，1 个未提交审批已作废，不会重复弹出"
+        },
+        "task": {
+          "key": "qa-recovery-1-1796696604489",
+          "status": "running",
+          "latestAction": "崩溃恢复 QA：等待快照",
+          "todos": 2
+        },
+        "approvalHidden": true,
+        "bookmarkRestored": true,
+        "workspaceRestored": true,
+        "historyRestored": true,
+        "humanTabRestored": true,
+        "deepIndexRestored": true,
+        "artifactRestored": true,
+        "snapshotCleanExit": false,
+        "snapshotHasApprovals": false,
+        "snapshotContainsPromptText": false,
+        "pass": true,
+        "logTail": "\r\n[2026-12-08T02:23:29.669Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:23:29.744Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:23:30.555Z] recovery: 上次异常退出，已恢复 1 个任务状态，1 个未提交审批已作废，不会重复弹出\n[2026-12-08T02:23:30.576Z] bridge listening at http://127.0.0.1:60973\n[2026-12-08T02:23:30.651Z] agent bridge listening at http://127.0.0.1:60974\n[2026-12-08T02:23:30.653Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:23:30.822Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:23:30.824Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:23:30.824Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:23:30.825Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:23:30.826Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:23:30.827Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n[2026-12-08T02:23:30.828Z] [setup]   2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:23:31.158Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:23:31.899Z] QA_CRASH_VERIFY pass=true\n"
+      },
+      "snapshotExists": true
+    },
+    {
+      "round": 2,
+      "key": "qa-recovery-2-1796696612784",
+      "pass": true,
+      "crash": {
+        "phase": "crash",
+        "key": "qa-recovery-2-1796696612784",
+        "snapshotTaskCount": 1,
+        "approvalCount": 1,
+        "snapshotBytes": 739,
+        "killedByDriver": true,
+        "exited": true,
+        "logTail": "\r\n[2026-12-08T02:23:33.580Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:23:33.646Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:23:34.572Z] bridge listening at http://127.0.0.1:51114\n[2026-12-08T02:23:34.655Z] agent bridge listening at http://127.0.0.1:51116\n[2026-12-08T02:23:34.657Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:23:34.881Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:23:34.883Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:23:34.883Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:23:34.884Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:23:34.884Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:23:34.887Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n  2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:23:35.230Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:23:36.162Z] QA_CRASH_ARMED key=qa-recovery-2-1796696612784\n"
+      },
+      "verify": {
+        "phase": "verify",
+        "key": "qa-recovery-2-1796696612784",
+        "recovery": {
+          "abnormal": true,
+          "restored": 1,
+          "abandonedApprovals": 1,
+          "text": "上次异常退出，已恢复 1 个任务状态，1 个未提交审批已作废，不会重复弹出"
+        },
+        "task": {
+          "key": "qa-recovery-2-1796696612784",
+          "status": "running",
+          "latestAction": "崩溃恢复 QA：等待快照",
+          "todos": 2
+        },
+        "approvalHidden": true,
+        "bookmarkRestored": true,
+        "workspaceRestored": true,
+        "historyRestored": true,
+        "humanTabRestored": true,
+        "deepIndexRestored": true,
+        "artifactRestored": true,
+        "snapshotCleanExit": false,
+        "snapshotHasApprovals": false,
+        "snapshotContainsPromptText": false,
+        "pass": true,
+        "logTail": "\r\n[2026-12-08T02:23:37.206Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:23:37.303Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:23:38.537Z] recovery: 上次异常退出，已恢复 1 个任务状态，1 个未提交审批已作废，不会重复弹出\n[2026-12-08T02:23:38.565Z] bridge listening at http://127.0.0.1:50095\n[2026-12-08T02:23:38.652Z] agent bridge listening at http://127.0.0.1:50097\n[2026-12-08T02:23:38.654Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:23:38.846Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:23:38.848Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:23:38.849Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:23:38.849Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:23:38.849Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:23:38.851Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n[2026-12-08T02:23:38.851Z] [setup]   2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:23:39.181Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n(node:28940) electron: Failed to load URL: http://127.0.0.1:51117/ with error: ERR_CONNECTION_REFUSED\n(Use `electron --trace-warnings ...` to show where the warning was created)\n(node:28940) electron: Failed to load URL: http://127.0.0.1:51117/?tab=2 with error: ERR_CONNECTION_REFUSED\n[2026-12-08T02:23:39.908Z] QA_CRASH_VERIFY pass=true\n"
+      },
+      "snapshotExists": true
+    },
+    {
+      "round": 3,
+      "key": "qa-recovery-3-1796696620775",
+      "pass": true,
+      "crash": {
+        "phase": "crash",
+        "key": "qa-recovery-3-1796696620775",
+        "snapshotTaskCount": 1,
+        "approvalCount": 1,
+        "snapshotBytes": 739,
+        "killedByDriver": true,
+        "exited": true,
+        "logTail": "\r\n[2026-12-08T02:23:41.533Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:23:41.608Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:23:42.444Z] bridge listening at http://127.0.0.1:55236\n[2026-12-08T02:23:42.530Z] agent bridge listening at http://127.0.0.1:55237\n[2026-12-08T02:23:42.533Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:23:42.751Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:23:42.753Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:23:42.754Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:23:42.754Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:23:42.755Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:23:42.756Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n[2026-12-08T02:23:42.756Z] [setup]   2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:23:43.092Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:23:44.029Z] QA_CRASH_ARMED key=qa-recovery-3-1796696620775\n"
+      },
+      "verify": {
+        "phase": "verify",
+        "key": "qa-recovery-3-1796696620775",
+        "recovery": {
+          "abnormal": true,
+          "restored": 1,
+          "abandonedApprovals": 1,
+          "text": "上次异常退出，已恢复 1 个任务状态，1 个未提交审批已作废，不会重复弹出"
+        },
+        "task": {
+          "key": "qa-recovery-3-1796696620775",
+          "status": "running",
+          "latestAction": "崩溃恢复 QA：等待快照",
+          "todos": 2
+        },
+        "approvalHidden": true,
+        "bookmarkRestored": true,
+        "workspaceRestored": true,
+        "historyRestored": true,
+        "humanTabRestored": true,
+        "deepIndexRestored": true,
+        "artifactRestored": true,
+        "snapshotCleanExit": false,
+        "snapshotHasApprovals": false,
+        "snapshotContainsPromptText": false,
+        "pass": true,
+        "logTail": "\r\n[2026-12-08T02:23:44.889Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:23:44.951Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:23:45.777Z] recovery: 上次异常退出，已恢复 1 个任务状态，1 个未提交审批已作废，不会重复弹出\n[2026-12-08T02:23:45.799Z] bridge listening at http://127.0.0.1:56224\n[2026-12-08T02:23:45.879Z] agent bridge listening at http://127.0.0.1:56225\n[2026-12-08T02:23:45.882Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:23:46.064Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:23:46.067Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:23:46.067Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:23:46.067Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:23:46.068Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:23:46.069Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n[2026-12-08T02:23:46.069Z] [setup]   2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:23:46.405Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:23:47.135Z] QA_CRASH_VERIFY pass=true\n"
+      },
+      "snapshotExists": true
+    }
+  ]
+}

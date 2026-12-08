@@ -1,0 +1,45 @@
+{
+  "version": "0.0.9",
+  "generatedAt": "2026-12-08T02:44:49.314Z",
+  "host": "win32",
+  "items": [
+    {
+      "platform": "win32",
+      "status": "pass",
+      "reason": "应用启动并拉起本地服务",
+      "app": {
+        "path": "D:\\智能浏览器\\workbench\\dist\\win-unpacked\\Defo Browser.exe",
+        "bytes": 246539776,
+        "sha256": "f2d69dfe7b6395c771a6181f6c9b8dac00d00ca210910f1f0e33b23744fa9a17"
+      },
+      "installer": {
+        "path": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.9.exe",
+        "bytes": 242943939,
+        "sha256": "ac2149b4d0cf39b4c4157ed481f51cd17cff86cdab040ee515bf78f32411672d"
+      },
+      "start": {
+        "started": true,
+        "alive": true,
+        "output": "6-12-08T02:44:41.410Z] [setup] 已安装模块：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\iconv-lite\n[2026-12-08T02:44:41.423Z] [setup] 已安装模块：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\safer-buffer\n[2026-12-08T02:44:41.431Z] [setup] 已安装模块：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:44:41.431Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n  2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:44:41.763Z] spawn dsh: D:\\智能浏览器\\workbench\\dist\\win-unpacked\\Defo Browser.exe D:\\智能浏览器\\workbench\\dist\\win-unpacked\\resources\\app\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\dist\\win-unpacked\\resources\\app\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\dist\\win-unpacked\\resources\\app\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\dist\\win-unpacked\\resources\\app\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:44:46.974Z] [dsh stderr] [workbench-platform] mounted bridge=http://127.0.0.1:51581\n[2026-12-08T02:44:46.975Z] [dsh stderr] [workbench-platform] siteAdapters ready\n[2026-12-08T02:44:46.984Z] [dsh stderr] [workbench-browser] ElectronBrowserProvider registered\n[2026-12-08T02:44:46.985Z] [dsh stderr] [workbench-platform] tool registered: example.extract -> example_extract\n[2026-12-08T02:44:46.985Z] [dsh stderr] [example-adapter] registered\n[2026-12-08T02:44:46.986Z] [dsh stderr] [workbench-platform] tool registered: 1688.search -> 1688_search\n[2026-12-08T02:44:46.986Z] [dsh stderr] [workbench-platform] tool registered: 1688.extract -> 1688_extract\n[2026-12-08T02:44:46.986Z] [dsh stderr] [1688-adapter] registered\n[2026-12-08T02:44:47.698Z] [dsh stdout] dsh web: http://127.0.0.1:61806/?token=[redacted]\n[2026-12-08T02:44:47.698Z] dsh web url received from stdout: http://127.0.0.1:61806/?token=[redacted]\n[2026-12-08T02:44:47.778Z] dsh stale cookies cleared before first load\n"
+      },
+      "coreFlow": "not-covered",
+      "note": "本探针只验证安装/启动；核心业务流程由 rail-regression 与真实基准覆盖，需在目标平台补跑。"
+    },
+    {
+      "platform": "darwin",
+      "status": "out-of-scope",
+      "reason": "0.0.9 明确仅发布 Windows 10/11 x64，macOS 不在本版范围",
+      "installer": null
+    },
+    {
+      "platform": "linux",
+      "status": "out-of-scope",
+      "reason": "0.0.9 明确仅发布 Windows 10/11 x64，Linux 不在本版范围",
+      "installer": null
+    }
+  ],
+  "ok": true,
+  "blocked": false,
+  "note": "0.0.9 的发布范围是 Windows 10/11 x64；macOS/Linux 为显式 out-of-scope，不算发布阻塞。",
+  "scope": "windows-x64"
+}

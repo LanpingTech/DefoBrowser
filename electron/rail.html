@@ -672,6 +672,25 @@
     .artifact-meta-modal input:focus, .artifact-meta-modal textarea:focus { border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
     .artifact-row .artifact-action { flex: none; }
     .artifact-row .artifact-action:hover { background: var(--hover); }
+    .diag-summary {
+      display: flex; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 6px;
+      color: var(--muted); font-size: var(--fs-body); line-height: 1.45;
+    }
+    .diag-filter { margin-bottom: 6px; }
+    .diag-filter select {
+      width: 100%; height: 28px; padding: 0 7px;
+      border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2);
+      color: var(--text); font: inherit; font-size: var(--fs-body); outline: none;
+    }
+    .diag-events { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow: auto; }
+    .diag-line {
+      border: 1px solid var(--line); border-radius: 7px; background: var(--panel);
+      padding: 5px 7px; font-size: var(--fs-body); line-height: 1.45; min-width: 0;
+    }
+    .diag-line.error { border-color: var(--bad-border); background: var(--bad-bg); }
+    .diag-line.warning { border-color: var(--warn-border); background: var(--warn-bg); }
+    .diag-line .head { color: var(--muted); font-size: var(--fs-body); }
+    .diag-line .text { color: var(--text); white-space: pre-wrap; word-break: break-word; }
     .replay-modal { max-width: 360px; }
     .replay-task {
       width: 100%; height: 30px; margin-top: 10px; padding: 0 8px;
@@ -828,6 +847,7 @@
     .artifact-meta,
     .artifact-icon,
     .artifact-ext,
+    .download-action,
     .replay-empty,
     .replay-meta,
     .result-title,
@@ -986,6 +1006,19 @@
     <section data-section="artifacts">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>产物</span><span class="count" id="artifact-count">0</span></div>
       <div class="section-body"><div class="artifact-actions"><button class="login-import-all" id="refresh-artifacts">刷新产物</button><button class="login-import-all" id="artifact-clear" hidden title="清空本分区里的全部文件（下载产物与步骤截图）">清空产物</button></div><div class="artifact-filters"><input id="artifact-search" type="search" placeholder="搜索名称或备注" aria-label="搜索产物名称或备注"><select id="artifact-kind" aria-label="按类型筛选产物"><option value="">全部类型</option><option value="产物">产物</option><option value="步骤截图">步骤截图</option></select><select id="artifact-time" aria-label="按时间筛选产物"><option value="">全部时间</option><option value="today">今天</option><option value="7d">近 7 天</option><option value="30d">近 30 天</option></select><select id="artifact-tag" aria-label="按标签筛选产物"><option value="">全部标签</option></select></div><div id="artifacts"><div class="empty">暂无产物</div></div></div>
+    </section>
+    <section data-section="diagnostics">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>诊断</span><span class="section-meta"><span class="count" id="diag-worker">—</span><button class="section-action" id="diag-refresh">刷新</button><button class="section-action" id="diag-export" title="导出脱敏后的诊断报告">导出</button></span></div>
+      <div class="section-body">
+        <div class="section-note">只显示当前页最近 100 条 console / network 事件；内容已脱敏，不含 Cookie、Authorization 或密钥。</div>
+        <div class="diag-summary" id="diag-summary">读取中…</div>
+        <div class="diag-filter"><select id="diag-level" aria-label="按日志级别筛选"><option value="">全部级别</option><option value="error">错误</option><option value="warning">警告</option><option value="log">普通</option></select></div>
+        <div class="diag-events" id="diag-events"><div class="empty">暂无诊断事件</div></div>
+      </div>
+    </section>
+    <section data-section="trash">
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>回收站</span><span class="section-meta"><span class="count" id="trash-count">0</span><button class="section-action" id="trash-clear" hidden>清空</button></span></div>
+      <div class="section-body"><div class="section-note">删除的产物、书签、工作区和方案会在这里保留 30 天，恢复后才重新进入列表与检索。</div><div id="trash"><div class="empty">回收站为空</div></div></div>
     </section>
     <section data-section="trail">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>操作轨迹</span><span class="section-meta"><span class="count" id="trail-count">0</span><button class="section-action" id="replay-trail">回放</button><button class="section-action" id="export-trail" hidden>导出</button><button class="section-action" id="clear-trail" hidden>清空</button></span></div>
@@ -1149,6 +1182,7 @@
         <button id="toggle-ai-panel">AI 面板：显示</button>
         <button id="toggle-vertical-tabs">垂直标签：关</button>
         <button id="toggle-deep-index" title="开启后会把打开过的页面正文写入本机检索索引">深度索引：关</button>
+        <button id="toggle-model-pinpoint" title="定位失败时让当前会话模型看截图给位置建议；点击仍走站点策略与硬确认">模型指认：关</button>
         <button id="clear-deep-index" title="只清除历史索引里的页面正文，保留网址与标题">清空正文索引</button>
         <button data-more-action="devtools">开发者工具</button>
         <div class="sep"></div>

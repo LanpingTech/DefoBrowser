@@ -18,7 +18,7 @@ const option = (name, fallback = '') => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback
 }
 const flag = name => args.includes(name)
-const FROM_VERSIONS = ['0.0.5', '0.0.6', '0.0.7']
+const FROM_VERSIONS = ['0.0.5', '0.0.6', '0.0.7', '0.0.8']
 const TO_VERSION = option('--to', '0.0.8')
 const WORK_ROOT = resolve(option('--root', join(ROOT, '..', 'qa-upgrade-matrix')))
 const KEEP = flag('--keep')

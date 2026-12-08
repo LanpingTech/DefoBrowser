@@ -41,10 +41,10 @@ test('the agent falls back to a human pinpoint and caches the result', () => {
   assert.match(cache, /record\.point/)
 })
 
-test('the rail labels pinpoint entries and exports the flag', () => {
+test('the rail labels pinpoint entries and exports the source', () => {
   const rail = read('electron/rail.js')
-  assert.match(rail, /pinpoint: '人工指认元素'/)
+  assert.match(rail, /entry\.pinpoint\.source === 'model' \? '模型指认' : '人工指认'/)
   assert.match(rail, /entry\.pinpoint/)
   const filter = read('electron/audit-filter.js')
-  assert.match(filter, /pinpoint: entry\?\.pinpoint \? '是' : ''/)
+  assert.match(filter, /entry\.pinpoint\.source === 'model' \? '模型' : '人工'/)
 })

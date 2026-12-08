@@ -1,8 +1,8 @@
 {
-  "version": "0.0.8",
-  "catalogVersion": 2,
-  "at": "2026-12-08T00:04:51.725Z",
-  "fixture": "http://127.0.0.1:54985/",
+  "version": "0.0.9",
+  "catalogVersion": 3,
+  "at": "2026-12-08T02:24:47.199Z",
+  "fixture": "http://127.0.0.1:55480/",
   "live": true,
   "passed": 40,
   "total": 40,
@@ -12,26 +12,26 @@
   "manualOnly": false,
   "latency": {
     "n": 40,
-    "p50": 781,
-    "p95": 1895,
-    "max": 3051
+    "p50": 687,
+    "p95": 1833,
+    "max": 4342
   },
   "timeoutMs": 45000,
   "results": [
     {
       "name": "订单筛选与异步结果",
       "ok": true,
-      "ms": 2659
+      "ms": 1833
     },
     {
       "name": "悬停双击与下拉",
       "ok": true,
-      "ms": 818
+      "ms": 832
     },
     {
       "name": "角色定位与自然语言断言",
       "ok": true,
-      "ms": 700,
+      "ms": 766,
       "checks": {
         "aiTitle": "Defo Real Benchmark",
         "aiAssert": true,
@@ -41,7 +41,7 @@
     {
       "name": "上传校验",
       "ok": true,
-      "ms": 656,
+      "ms": 584,
       "checks": {
         "upload": "defo-real-bench-upload.txt"
       }
@@ -49,10 +49,10 @@
     {
       "name": "下载对账单",
       "ok": true,
-      "ms": 1133,
+      "ms": 1092,
       "checks": {
         "download": {
-          "path": "D:\\智能浏览器\\qa-run-008-bench\\agent\\artifacts\\file.txt",
+          "path": "C:\\Users\\LANPIN~1\\AppData\\Local\\Temp\\defo-bench-auto-Kk0Hd0\\sandbox\\downloads\\artifacts\\file.txt",
           "bytes": 18
         }
       }
@@ -60,14 +60,14 @@
     {
       "name": "诊断与对话框",
       "ok": true,
-      "ms": 847,
+      "ms": 687,
       "checks": {
         "console": 1,
         "network": [
           {
             "method": "GET",
             "status": 500,
-            "url": "http://127.0.0.1:54985/missing"
+            "url": "http://127.0.0.1:55480/missing"
           }
         ],
         "dialog": {
@@ -80,97 +80,97 @@
     {
       "name": "打开页面并断言标题表达式",
       "ok": true,
-      "ms": 709
+      "ms": 636
     },
     {
       "name": "标题标签与主标题文本",
       "ok": true,
-      "ms": 623
+      "ms": 538
     },
     {
       "name": "关键词输入与值断言",
       "ok": true,
-      "ms": 819
+      "ms": 731
     },
     {
       "name": "键盘输入与回车提交",
       "ok": true,
-      "ms": 917
+      "ms": 1018
     },
     {
       "name": "下拉选项全量切换",
       "ok": true,
-      "ms": 644
+      "ms": 555
     },
     {
       "name": "点击筛选按钮并断言可见",
       "ok": true,
-      "ms": 695
+      "ms": 639
     },
     {
       "name": "按文本定位点击",
       "ok": true,
-      "ms": 620
+      "ms": 603
     },
     {
       "name": "悬停反馈断言",
       "ok": true,
-      "ms": 750
+      "ms": 683
     },
     {
       "name": "双击反馈断言",
       "ok": true,
-      "ms": 781
+      "ms": 632
     },
     {
       "name": "页面滚动与位置断言",
       "ok": true,
-      "ms": 650
+      "ms": 618
     },
     {
       "name": "等待异步元素出现",
       "ok": true,
-      "ms": 1493
+      "ms": 1436
     },
     {
       "name": "等待函数条件成立",
       "ok": true,
-      "ms": 1481
+      "ms": 1420
     },
     {
       "name": "URL 变化与等待 URL",
       "ok": true,
-      "ms": 581
+      "ms": 572
     },
     {
       "name": "前进后退与刷新",
       "ok": true,
-      "ms": 1567
+      "ms": 1544
     },
     {
       "name": "快照与差异快照",
       "ok": true,
-      "ms": 602
+      "ms": 559
     },
     {
       "name": "页面内容读取",
       "ok": true,
-      "ms": 586
+      "ms": 576
     },
     {
       "name": "整页与可视区截图",
       "ok": true,
-      "ms": 831
+      "ms": 799
     },
     {
       "name": "导出页面 PDF",
       "ok": true,
-      "ms": 1895
+      "ms": 1819
     },
     {
       "name": "控制台错误采集",
       "ok": true,
-      "ms": 648,
+      "ms": 587,
       "checks": {
         "console": 1
       }
@@ -178,13 +178,13 @@
     {
       "name": "网络请求采集",
       "ok": true,
-      "ms": 590,
+      "ms": 545,
       "checks": {
         "network": [
           {
             "method": "GET",
             "status": 500,
-            "url": "http://127.0.0.1:54985/missing"
+            "url": "http://127.0.0.1:55480/missing"
           }
         ]
       }
@@ -192,7 +192,7 @@
     {
       "name": "对话框检查",
       "ok": true,
-      "ms": 680,
+      "ms": 671,
       "checks": {
         "dialog": {
           "type": "confirm",
@@ -204,12 +204,12 @@
     {
       "name": "对话框策略后继续操作",
       "ok": true,
-      "ms": 719
+      "ms": 655
     },
     {
       "name": "上传文件名校验",
       "ok": true,
-      "ms": 836,
+      "ms": 592,
       "checks": {
         "upload": "defo-real-bench-upload.txt"
       }
@@ -217,10 +217,10 @@
     {
       "name": "下载内容与大小校验",
       "ok": true,
-      "ms": 760,
+      "ms": 765,
       "checks": {
         "download": {
-          "path": "D:\\智能浏览器\\qa-run-008-bench\\agent\\artifacts\\file-1.txt",
+          "path": "C:\\Users\\LANPIN~1\\AppData\\Local\\Temp\\defo-bench-auto-Kk0Hd0\\sandbox\\downloads\\artifacts\\file-1.txt",
           "bytes": 18
         }
       }
@@ -228,17 +228,17 @@
     {
       "name": "批量操作表单",
       "ok": true,
-      "ms": 864
+      "ms": 764
     },
     {
       "name": "批量容错断言",
       "ok": true,
-      "ms": 1088
+      "ms": 1102
     },
     {
       "name": "检查点历史",
       "ok": true,
-      "ms": 730,
+      "ms": 657,
       "checks": {
         "checkpoint": 2
       }
@@ -246,7 +246,7 @@
     {
       "name": "错误状态断言",
       "ok": true,
-      "ms": 624,
+      "ms": 545,
       "checks": {
         "console": 1
       }
@@ -254,32 +254,32 @@
     {
       "name": "多标签列表",
       "ok": true,
-      "ms": 1224
+      "ms": 1101
     },
     {
       "name": "角色定位异步加载",
       "ok": true,
-      "ms": 1469
+      "ms": 1446
     },
     {
       "name": "线上示例页",
       "ok": true,
-      "ms": 1024
+      "ms": 848
     },
     {
       "name": "线上搜索页",
       "ok": true,
-      "ms": 1786
+      "ms": 1117
     },
     {
       "name": "线上百科页面",
       "ok": true,
-      "ms": 3051
+      "ms": 2634
     },
     {
       "name": "线上开发文档",
       "ok": true,
-      "ms": 1675
+      "ms": 4342
     }
   ]
 }

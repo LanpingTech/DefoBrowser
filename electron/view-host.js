@@ -957,4 +957,25 @@ export class WorkbenchViewHost {
     this.publishTasks()
     return this.taskInfo(key)
   }
+
+  // 崩溃恢复只重建 Agent 任务卡与归属；浏览标签由会话标签文件恢复，
+  // 这里不创建视图，也不重放任何写操作。
+  restoreTaskStates(tasks = []) {
+    let restored = 0
+    for (const task of Array.isArray(tasks) ? tasks : []) {
+      if (!task || typeof task.key !== 'string' || !task.key || task.kind === 'human') continue
+      const state = this.ensureTask(task.key, String(task.label ?? ''), 'agent')
+      if (isTaskStatus(task.status)) state.status = task.status
+      if (task.control === 'agent' || task.control === 'human') state.control = task.control
+      if (typeof task.paused === 'boolean') state.paused = task.paused
+      if (typeof task.workspaceId === 'string' && task.workspaceId) state.workspaceId = task.workspaceId
+      if (typeof task.latestAction === 'string') state.latestAction = task.latestAction
+      if (typeof task.error === 'string') state.error = task.error
+      if (Array.isArray(task.todos)) state.todos = normalizeTaskTodos(task.todos)
+      if (Number.isFinite(Number(task.updatedAt)) && Number(task.updatedAt) > 0) state.updatedAt = Number(task.updatedAt)
+      restored += 1
+    }
+    if (restored > 0) this.publishTasks()
+    return restored
+  }
 }

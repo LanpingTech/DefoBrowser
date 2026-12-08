@@ -1,4 +1,4 @@
-import { desktopCapturer, webContents } from 'electron'
+import { desktopCapturer, screen, webContents } from 'electron'
 import { createServer } from 'node:http'
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -117,6 +117,9 @@ function layoutProbeScript() {
       ['refresh-artifacts', '刷新产物'],
       ['agent-policy', '站点权限'],
       ['agent-clear-approvals', '清除站点授权'],
+      ['diag-refresh', '刷新'],
+      ['diag-export', '导出'],
+      ['trash-clear', '清空'],
     ]
     const buttons = {}
     for (const [id, label] of specs) {
@@ -183,10 +186,42 @@ async function captureWindow({ win, file }) {
     thumbnailSize: { width: Math.max(800, width * 2), height: Math.max(600, height * 2) },
     fetchWindowIcons: false,
   })
-  const source = sources.find(item => /Defo/i.test(item.name)) ?? sources[0]
-  if (!source || source.thumbnail.isEmpty()) throw new Error('window capture returned an empty image')
-  writeFileSync(file, source.thumbnail.toPNG())
-  return { width: source.thumbnail.getSize().width, height: source.thumbnail.getSize().height, name: source.name }
+  const mediaSourceId = typeof win.getMediaSourceId === 'function' ? win.getMediaSourceId() : ''
+  const title = typeof win.getTitle === 'function' ? win.getTitle() : ''
+  let source = (mediaSourceId ? sources.find(item => item.id === mediaSourceId) : undefined)
+    ?? sources.find(item => /Defo|智能浏览器/i.test(item.name))
+    ?? sources.find(item => title && item.name === title)
+  if (source && !source.thumbnail.isEmpty()) {
+    writeFileSync(file, source.thumbnail.toPNG())
+    return { width: source.thumbnail.getSize().width, height: source.thumbnail.getSize().height, name: source.name }
+  }
+  // 无边框 BaseWindow 不一定出现在窗口捕获列表里，退化为整屏截图后按窗口边界裁剪。
+  win.show()
+  win.focus()
+  await delay(250)
+  const display = screen.getPrimaryDisplay()
+  const screenSources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: {
+      width: Math.round(display.bounds.width * (display.scaleFactor || 1)),
+      height: Math.round(display.bounds.height * (display.scaleFactor || 1)),
+    },
+  })
+  const screenSource = screenSources.find(item => item.display_id === String(display.id)) ?? screenSources[0]
+  if (!screenSource || screenSource.thumbnail.isEmpty()) throw new Error('screen capture returned an empty image')
+  const image = screenSource.thumbnail
+  const content = win.getContentBounds()
+  const scaleX = image.getSize().width / display.bounds.width
+  const scaleY = image.getSize().height / display.bounds.height
+  const cropped = image.crop({
+    x: Math.max(0, Math.round((content.x - display.bounds.x) * scaleX)),
+    y: Math.max(0, Math.round((content.y - display.bounds.y) * scaleY)),
+    width: Math.max(1, Math.round(content.width * scaleX)),
+    height: Math.max(1, Math.round(content.height * scaleY)),
+  })
+  if (cropped.isEmpty()) throw new Error('screen crop returned an empty image')
+  writeFileSync(file, cropped.toPNG())
+  return { width: cropped.getSize().width, height: cropped.getSize().height, name: 'screen-crop' }
 }
 
 async function captureContents(contents, file, rect) {
@@ -323,10 +358,27 @@ export async function runUiEvidence(ctx) {
     })()`)
     await delay(200)
     const hintAfter = await railEval(ctx.railView, `(() => {
+      const main = document.querySelector('main')
       const hint = document.getElementById('scroll-hint')
-      return { hidden: hint.hidden }
+      return { hidden: hint.hidden, scrollHeight: main.scrollHeight, clientHeight: main.clientHeight }
     })()`)
-    report.scrollHint = { before: hintBefore, after: hintAfter, pass: hintBefore.scrollHeight > hintBefore.clientHeight ? hintAfter.hidden === true : null }
+    const afterOverflow = hintAfter.scrollHeight - hintAfter.clientHeight
+    let hintAtBottom = null
+    if (afterOverflow > 24) {
+      await railEval(ctx.railView, `(() => { const main = document.querySelector('main'); main.scrollTop = main.scrollHeight; return true })()`)
+      await delay(200)
+      hintAtBottom = await railEval(ctx.railView, `document.getElementById('scroll-hint').hidden`)
+      await railEval(ctx.railView, `(() => { const main = document.querySelector('main'); main.scrollTop = 0; return true })()`)
+    }
+    const beforeOverflow = hintBefore.scrollHeight - hintBefore.clientHeight
+    report.scrollHint = {
+      before: hintBefore,
+      after: { ...hintAfter, overflow: afterOverflow },
+      ...(hintAtBottom !== null ? { atBottom: { hidden: hintAtBottom } } : {}),
+      pass: beforeOverflow > 24
+        ? (afterOverflow > 24 ? hintAtBottom === true : hintAfter.hidden === true)
+        : null,
+    }
     await railEval(ctx.railView, `(() => {
       for (const section of document.querySelectorAll('section[data-section]')) {
         section.classList.remove('collapsed')
@@ -381,6 +433,30 @@ export async function runUiEvidence(ctx) {
       await delay(150)
     } catch (error) {
       report.siteToolkits = { error: String(error?.message || error) }
+    }
+
+    // 诊断与回收站分区：滚动到分区后截图，同时复测这一屏的排版。
+    for (const sectionName of ['diagnostics', 'trash']) {
+      try {
+        const scrolled = await railEval(ctx.railView, `(() => {
+          const section = document.querySelector('section[data-section="${sectionName}"]')
+          if (!section) return false
+          section.classList.remove('collapsed')
+          const main = document.querySelector('main')
+          if (!main) return false
+          main.scrollTop = section.getBoundingClientRect().top + main.scrollTop - 8
+          return true
+        })()`)
+        if (scrolled) {
+          await delay(350)
+          report.layout[sectionName] = await railEval(ctx.railView, layoutProbeScript())
+          report.screenshots[`rail-${sectionName}`] = await captureContents(ctx.railView.webContents, join(outDir, `rail-${sectionName}.png`))
+        }
+        await railEval(ctx.railView, `(() => { const main = document.querySelector('main'); if (main) main.scrollTop = 0; return true })()`)
+        await delay(150)
+      } catch (error) {
+        report[sectionName] = { error: String(error?.message || error) }
+      }
     }
 
     // 模型设置窗口：预设卡片 + 本地探测状态 + 测试连接按钮（浅色）。

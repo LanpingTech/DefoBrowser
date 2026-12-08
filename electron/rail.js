@@ -41,6 +41,7 @@ const toggleSelectionBtn = document.getElementById('toggle-selection')
 const toggleAiPanelBtn = document.getElementById('toggle-ai-panel')
 const toggleVerticalTabsBtn = document.getElementById('toggle-vertical-tabs')
 const toggleDeepIndexBtn = document.getElementById('toggle-deep-index')
+const toggleModelPinpointBtn = document.getElementById('toggle-model-pinpoint')
 const clearDeepIndexBtn = document.getElementById('clear-deep-index')
 const workspacesEl = document.getElementById('workspaces')
 const workspaceCount = document.getElementById('workspace-count')
@@ -134,6 +135,15 @@ const trailCount = document.getElementById('trail-count')
 const artifactsEl = document.getElementById('artifacts')
 const artifactCount = document.getElementById('artifact-count')
 const artifactClear = document.getElementById('artifact-clear')
+const trashEl = document.getElementById('trash')
+const trashCount = document.getElementById('trash-count')
+const trashClear = document.getElementById('trash-clear')
+const diagSummary = document.getElementById('diag-summary')
+const diagWorker = document.getElementById('diag-worker')
+const diagEvents = document.getElementById('diag-events')
+const diagLevel = document.getElementById('diag-level')
+const diagRefresh = document.getElementById('diag-refresh')
+const diagExport = document.getElementById('diag-export')
 const refreshArtifactsBtn = document.getElementById('refresh-artifacts')
 const downloadsEl = document.getElementById('downloads')
 const downloadCount = document.getElementById('download-count')
@@ -334,7 +344,7 @@ let currentTasks = []
 let bookmarkItems = []
 let bookmarkLimit = 80
 let bookmarkSearchMode = false
-let uiSettingsState = { selectionEntry: true, aiPanel: true, railVisible: true }
+let uiSettingsState = { selectionEntry: true, aiPanel: true, railVisible: true, modelPinpoint: false }
 let workspaceState = { activeId: 'default', items: [] }
 let tabGroupState = { workspaceId: 'default', groups: [] }
 let tabGroupRenderKey = ''
@@ -1298,7 +1308,7 @@ function renderWorkflows(error = '') {
   for (const button of workflowsEl.querySelectorAll('[data-workflow-delete]')) {
     button.addEventListener('click', async () => {
       const name = button.dataset.workflowDelete
-      if (!(await showConfirm(`删除妙招「${name}」？`, { title: '删除妙招', okText: '删除', danger: true }))) return
+      if (!(await showConfirm(`删除妙招「${name}」？会移入回收站，30 天内可恢复。`, { title: '删除妙招', okText: '删除', danger: true }))) return
       const result = await window.workbench.deleteWorkflow(name)
       if (!result?.ok) {
         await showAlert(result?.error ?? '删除失败', '妙招')
@@ -1369,7 +1379,7 @@ function renderSiteToolkits(error = '') {
     button.addEventListener('click', async () => {
       const item = siteToolkits.find(entry => entry.id === button.dataset.siteToolkitRemove)
       if (!item) return
-      if (!(await showConfirm(`删除「${item.name}」站点工具包？`, { title: '删除站点工具包', okText: '删除', danger: true }))) return
+      if (!(await showConfirm(`删除「${item.name}」站点工具包？会移入回收站，30 天内可恢复。`, { title: '删除站点工具包', okText: '删除', danger: true }))) return
       button.disabled = true
       const result = await window.workbench.removeSiteToolkit(item.id)
       if (!result?.ok) {
@@ -1557,13 +1567,15 @@ function renderAgentAccess() {
       ? `可疑指令 ${entry.injectionCount} 处${Array.isArray(entry.injectionCategories) && entry.injectionCategories.length ? `（${entry.injectionCategories.join('、')}）` : ''}`
       : ''
     const site = entry.site ? `${entry.site} · ` : ''
-    const pinpoint = entry.pinpoint ? `人工指认${entry.pinpoint.label ? `：${entry.pinpoint.label}` : ''}` : ''
+    const pinpoint = entry.pinpoint ? `${entry.pinpoint.source === 'model' ? '模型指认' : '人工指认'}${entry.pinpoint.label ? `：${entry.pinpoint.label}` : ''}` : ''
+    const pinpointFail = entry.pinpointFailure ? '定位失败需人工' : ''
+    const retry = Number(entry.retry?.attempts) > 1 ? `重试 ${entry.retry.attempts} 次` : ''
     const imported = entry.imported ? '来自导入方案' : ''
     return `<div class="agent-audit-row">
       <span class="at">${escapeHtml(at)}</span>
       <span class="${entry.ok ? 'ok' : 'bad'}">${entry.ok ? '成功' : '失败'}</span>
       <span class="space">${escapeHtml(entry.space || 'default')}</span>
-      <span class="tool">${escapeHtml(site + String(entry.tool || ''))}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}${pinpoint ? ` · ${escapeHtml(pinpoint)}` : ''}${imported ? ` · ${escapeHtml(imported)}` : ''}</span>
+      <span class="tool">${escapeHtml(site + String(entry.tool || ''))}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}${pinpoint ? ` · ${escapeHtml(pinpoint)}` : ''}${pinpointFail ? ` · ${escapeHtml(pinpointFail)}` : ''}${retry ? ` · ${escapeHtml(retry)}` : ''}${imported ? ` · ${escapeHtml(imported)}` : ''}</span>
     </div>`
   }).join('')
 }
@@ -2453,6 +2465,8 @@ document.getElementById('export-trail')?.addEventListener('click', async () => {
 })
 
 let artifactItems = []
+let trashItems = []
+let diagnosticsReport = null
 let artifactRefreshTimer
 const artifactFilters = { query: '', kind: '', time: '', tag: '' }
 let artifactMetaPath = ''
@@ -2638,7 +2652,7 @@ function renderArtifacts() {
       const item = visibleItems[Number(button.dataset.artifactRemove)]
       if (!item) return
       const kind = item.kind || '产物'
-      if (!(await showConfirm(`删除${kind}「${item.name}」？不可恢复。`, { title: `删除${kind}`, okText: '删除', danger: true }))) return
+      if (!(await showConfirm(`删除${kind}「${item.name}」？会移入回收站，30 天内可恢复。`, { title: `删除${kind}`, okText: '删除', danger: true }))) return
       const result = await window.workbench.removeArtifact(item.path)
       if (!result?.ok) {
         await showAlert(result?.error ?? '删除失败', `删除${kind}`)
@@ -2719,6 +2733,147 @@ async function refreshArtifacts() {
   } catch {}
 }
 
+const TRASH_TYPE_LABELS = {
+  artifact: '产物',
+  bookmark: '书签',
+  workspace: '工作区',
+  workflow: '妙招',
+  toolkit: '工具包',
+}
+
+function renderTrash() {
+  if (!trashEl) return
+  setText(trashCount, String(trashItems.length))
+  if (trashClear) trashClear.hidden = trashItems.length === 0
+  if (trashItems.length === 0) {
+    trashEl.innerHTML = '<div class="empty">回收站为空</div>'
+    return
+  }
+  trashEl.innerHTML = trashItems.slice(0, 80).map((item, index) => `
+    <div class="artifact-row" data-trash-index="${index}">
+      <span class="artifact-icon">${escapeHtml(TRASH_TYPE_LABELS[item.type] || '条目')}</span>
+      <div class="artifact-main">
+        <div class="artifact-name">${escapeHtml(item.name || '未命名')}</div>
+        <div class="artifact-meta">${escapeHtml([TRASH_TYPE_LABELS[item.type] || item.type, new Date(item.at).toLocaleString('zh-CN', { hour12: false })].join(' · '))}</div>
+      </div>
+      <button class="download-action artifact-action" data-trash-restore="${escapeHtml(item.id)}" title="恢复">恢复</button>
+    </div>
+  `).join('')
+  for (const button of trashEl.querySelectorAll('[data-trash-restore]')) {
+    button.addEventListener('click', async () => {
+      const id = button.dataset.trashRestore
+      button.disabled = true
+      const result = await window.workbench.restoreTrash(id)
+      button.disabled = false
+      if (!result?.ok) {
+        await showAlert(result?.error ?? '恢复失败', '回收站')
+        return
+      }
+      await refreshTrash()
+      flashStatus('已从回收站恢复')
+    })
+  }
+}
+
+async function refreshTrash() {
+  try {
+    const result = await window.workbench.trashList()
+    if (!result?.ok) return
+    trashItems = Array.isArray(result.items) ? result.items : []
+    renderTrash()
+  } catch {}
+}
+
+trashClear?.addEventListener('click', async () => {
+  if (!(await showConfirm('清空回收站？里面的内容将永久删除。', { title: '清空回收站', okText: '清空', danger: true }))) return
+  const result = await window.workbench.clearTrash()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空回收站失败', '回收站')
+    return
+  }
+  await refreshTrash()
+  flashStatus(`已清空回收站（${result.removed ?? 0} 项）`)
+})
+
+function formatBytes(value) {
+  const bytes = Number(value) || 0
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${bytes} B`
+}
+
+function renderDiagnostics() {
+  if (!diagEvents || !diagSummary) return
+  const report = diagnosticsReport
+  if (!report) {
+    diagSummary.textContent = '读取中…'
+    diagEvents.innerHTML = '<div class="empty">暂无诊断事件</div>'
+    return
+  }
+  const worker = report.worker ?? {}
+  if (diagWorker) diagWorker.textContent = worker.running ? '运行中' : '已降级'
+  const memory = report.memory ?? {}
+  const indexes = Array.isArray(report.indexes) ? report.indexes : []
+  diagSummary.innerHTML = [
+    `检索 ${worker.running ? 'worker 正常' : '回退主进程'} · 最近 ${worker.lastMs ?? 0} ms`,
+    `内存 ${formatBytes(memory.rss)}（堆 ${formatBytes(memory.heapUsed)}）`,
+    ...indexes.map(item => `${escapeHtml(item.name)} ${formatBytes(item.bytes)}`),
+  ].map(text => `<span>${text}</span>`).join('')
+  const wanted = String(diagLevel?.value ?? '')
+  const consoleEvents = (Array.isArray(report.console) ? report.console : []).map(entry => ({
+    at: entry.at,
+    level: String(entry.level || 'log'),
+    text: `[console:${entry.level || 'log'}] ${entry.text || ''}`,
+  }))
+  const networkEvents = (Array.isArray(report.network) ? report.network : []).map(entry => ({
+    at: entry.at,
+    level: entry.status >= 500 ? 'error' : entry.status >= 400 ? 'warning' : 'log',
+    text: `${entry.method || 'GET'} ${entry.status || 0} ${entry.url || ''}`,
+  }))
+  const lines = [...consoleEvents, ...networkEvents]
+    .filter(item => !wanted || item.level === wanted)
+    .sort((a, b) => String(a.at).localeCompare(String(b.at)))
+    .slice(-100)
+  if (lines.length === 0) {
+    diagEvents.innerHTML = '<div class="empty">没有符合筛选的事件</div>'
+    return
+  }
+  diagEvents.innerHTML = lines.map((item) => {
+    const level = item.level === 'error' ? 'error' : item.level === 'warning' ? 'warning' : ''
+    return `<div class="diag-line ${level}">
+      <div class="head">${escapeHtml([item.at, item.level].filter(Boolean).join(' · '))}</div>
+      <div class="text">${escapeHtml(item.text)}</div>
+    </div>`
+  }).join('')
+}
+
+async function refreshDiagnostics() {
+  try {
+    const result = await window.workbench.diagnostics()
+    if (!result?.ok) {
+      diagSummary.textContent = result?.error || '诊断读取失败'
+      return
+    }
+    diagnosticsReport = result.report
+    renderDiagnostics()
+  } catch {
+    diagSummary.textContent = '诊断读取失败'
+  }
+}
+
+diagRefresh?.addEventListener('click', () => { void refreshDiagnostics() })
+diagLevel?.addEventListener('change', renderDiagnostics)
+diagExport?.addEventListener('click', async () => {
+  diagExport.disabled = true
+  const result = await window.workbench.exportDiagnostics()
+  diagExport.disabled = false
+  if (!result?.ok) {
+    if (!result?.canceled) await showAlert(result?.error ?? '导出诊断报告失败', '诊断')
+    return
+  }
+  flashStatus('已导出脱敏诊断报告')
+})
+
 function scheduleArtifactRefresh() {
   clearTimeout(artifactRefreshTimer)
   artifactRefreshTimer = setTimeout(() => { void refreshArtifacts() }, 800)
@@ -2734,7 +2889,7 @@ artifactsEl?.addEventListener('click', async (event) => {
   if (!result?.ok) await showAlert(result?.error ?? '打开产物目录失败', '产物')
 })
 artifactClear?.addEventListener('click', async () => {
-  const confirmText = '清空本分区里的全部文件？包括下载产物和步骤截图，且不可恢复。'
+  const confirmText = '清空本分区里的全部文件？包括下载产物和步骤截图，会移入回收站，30 天内可恢复。'
   if (!(await showConfirm(confirmText, { title: '清空产物', okText: '清空', danger: true }))) return
   artifactClear.disabled = true
   const previousText = artifactClear.textContent
@@ -3010,7 +3165,7 @@ function renderBookmarks() {
 }
 
 bookmarkClear?.addEventListener('click', async () => {
-  if (!(await showConfirm('清空全部书签？此操作不可恢复，导入按钮仍可继续使用。', { title: '清空书签', okText: '清空', danger: true }))) return
+  if (!(await showConfirm('清空全部书签？会移入回收站，30 天内可恢复；导入按钮仍可继续使用。', { title: '清空书签', okText: '清空', danger: true }))) return
   const result = await window.workbench.clearBookmarks()
   if (!result?.ok) {
     await showAlert(result?.error ?? '清空书签失败', '清空书签')
@@ -3116,7 +3271,7 @@ function renderWorkspaces() {
       const id = button.dataset.workspaceRemove
       const item = (workspaceState.items ?? []).find(entry => entry.id === id)
       if (!item) return
-      if (!(await showConfirm(`删除工作区「${item.name}」？其中的标签会移到默认工作区。`, { title: '删除工作区', okText: '删除', danger: true }))) return
+      if (!(await showConfirm(`删除工作区「${item.name}」？其中的标签会移到默认工作区；工作区会移入回收站，30 天内可恢复。`, { title: '删除工作区', okText: '删除', danger: true }))) return
       button.disabled = true
       const result = await window.workbench.removeWorkspace(id)
       if (!result?.ok) {
@@ -3197,7 +3352,7 @@ workspaceRemoveBtn?.addEventListener('click', async () => {
   }
   const active = (workspaceState.items ?? []).find(item => item.id === workspaceState.activeId)
   if (!active) return
-  if (!(await showConfirm(`删除工作区「${active.name}」？其中的标签会移到默认工作区。`, { title: '删除工作区', okText: '删除', danger: true }))) return
+  if (!(await showConfirm(`删除工作区「${active.name}」？其中的标签会移到默认工作区；工作区会移入回收站，30 天内可恢复。`, { title: '删除工作区', okText: '删除', danger: true }))) return
   workspaceRemoveBtn.disabled = true
   try {
     const result = await window.workbench.removeWorkspace(active.id)
@@ -3550,6 +3705,7 @@ function applyUiSettingsLabels() {
   if (toggleAiPanelBtn) toggleAiPanelBtn.textContent = `AI 面板：${uiSettingsState.aiPanel === false ? '隐藏' : '显示'}`
   if (toggleVerticalTabsBtn) toggleVerticalTabsBtn.textContent = `垂直标签：${uiSettingsState.verticalTabs === true ? '开' : '关'}`
   if (toggleDeepIndexBtn) toggleDeepIndexBtn.textContent = `深度索引：${uiSettingsState.deepIndex === true ? '开' : '关'}`
+  if (toggleModelPinpointBtn) toggleModelPinpointBtn.textContent = `模型指认：${uiSettingsState.modelPinpoint === true ? '开' : '关'}`
   if (verticalTabsSection) verticalTabsSection.hidden = uiSettingsState.verticalTabs !== true
 }
 
@@ -3583,6 +3739,7 @@ toggleSelectionBtn?.addEventListener('click', () => { void toggleUiSetting('sele
 toggleAiPanelBtn?.addEventListener('click', () => { void toggleUiSetting('aiPanel') })
 toggleVerticalTabsBtn?.addEventListener('click', () => { void toggleUiSetting('verticalTabs') })
 toggleDeepIndexBtn?.addEventListener('click', () => { void toggleUiSetting('deepIndex') })
+toggleModelPinpointBtn?.addEventListener('click', () => { void toggleUiSetting('modelPinpoint') })
 clearDeepIndexBtn?.addEventListener('click', async () => {
   const result = await window.workbench.clearDeepIndex()
   if (!result?.ok) {
@@ -3608,6 +3765,7 @@ window.workbench.onRailRefresh?.((topic) => {
     artifacts: () => { void refreshArtifacts(); void refreshTrail() },
     bookmarks: () => { void loadBookmarks() },
     'data-flow': () => { void refreshDataFlow() },
+    diagnostics: () => { void refreshDiagnostics() },
     downloads: () => { void refreshDownloads() },
     login: () => { void refreshLoginProfiles(); void refreshLoginHealth() },
     passwords: () => { void refreshPasswords() },
@@ -3615,6 +3773,7 @@ window.workbench.onRailRefresh?.((topic) => {
     'site-toolkits': () => { void refreshSiteToolkits() },
     'tab-groups': () => { void loadTabGroups() },
     trail: () => { void refreshTrail() },
+    trash: () => { void refreshTrash() },
     workflows: () => { void refreshWorkflows() },
     workspaces: () => { void loadWorkspaces() },
   }
@@ -3634,4 +3793,6 @@ void refreshWorkflows()
 void refreshSiteToolkits()
 void refreshSchedules()
 void refreshArtifacts()
+void refreshTrash()
+void refreshDiagnostics()
 void refreshDownloads()

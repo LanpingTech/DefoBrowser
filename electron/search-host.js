@@ -13,6 +13,7 @@ export class SearchHost {
     this.pending = new Map()
     this.worker = null
     this.workerError = ''
+    this.metrics = { requests: 0, failures: 0, fallbacks: 0, lastMs: 0 }
     this.spawn()
   }
 
@@ -52,12 +53,25 @@ export class SearchHost {
     const file = this.files[kind]
     if (!file) return Promise.reject(new Error(`unknown search index: ${kind}`))
     const id = ++this.sequence
+    const startedAt = Date.now()
+    this.metrics.requests += 1
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        this.metrics.failures += 1
         reject(new Error('search worker timed out'))
       }, QUERY_TIMEOUT_MS)
-      this.pending.set(id, { resolve, reject, timer })
+      this.pending.set(id, {
+        resolve: (value) => {
+          this.metrics.lastMs = Date.now() - startedAt
+          resolve(value)
+        },
+        reject: (error) => {
+          this.metrics.failures += 1
+          reject(error)
+        },
+        timer,
+      })
       this.worker.postMessage({ id, kind, file, query, options })
     })
   }
@@ -66,7 +80,16 @@ export class SearchHost {
     try {
       return await this.search(kind, query, options)
     } catch {
+      this.metrics.fallbacks += 1
       return this.fallback?.(kind, query, options) ?? []
+    }
+  }
+
+  stats() {
+    return {
+      running: Boolean(this.worker),
+      error: this.workerError,
+      ...this.metrics,
     }
   }
 

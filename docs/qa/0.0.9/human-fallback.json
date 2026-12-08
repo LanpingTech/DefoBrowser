@@ -1,0 +1,70 @@
+{
+  "version": "0.0.9",
+  "startedAt": "2026-12-08T02:25:52.734Z",
+  "finishedAt": "2026-12-08T02:26:11.771Z",
+  "error": "",
+  "mode": "qa-human-fallback",
+  "catalogVersion": 3,
+  "passed": 10,
+  "total": 10,
+  "ok": true,
+  "latency": {
+    "n": 10,
+    "p50": 696,
+    "p95": 787,
+    "max": 787
+  },
+  "results": [
+    {
+      "name": "视觉兜底 · 画布左上",
+      "ok": true,
+      "ms": 787
+    },
+    {
+      "name": "视觉兜底 · 画布中上",
+      "ok": true,
+      "ms": 697
+    },
+    {
+      "name": "视觉兜底 · 画布右上",
+      "ok": true,
+      "ms": 696
+    },
+    {
+      "name": "视觉兜底 · 画布左下",
+      "ok": true,
+      "ms": 743
+    },
+    {
+      "name": "视觉兜底 · 画布中下",
+      "ok": true,
+      "ms": 688
+    },
+    {
+      "name": "视觉兜底 · 画布右下",
+      "ok": true,
+      "ms": 731
+    },
+    {
+      "name": "视觉兜底 · 图形图标 A",
+      "ok": true,
+      "ms": 713
+    },
+    {
+      "name": "视觉兜底 · 图形图标 B",
+      "ok": true,
+      "ms": 643
+    },
+    {
+      "name": "视觉兜底 · SVG 图标",
+      "ok": true,
+      "ms": 634
+    },
+    {
+      "name": "视觉兜底 · 图片热点",
+      "ok": true,
+      "ms": 633
+    }
+  ],
+  "appLogTail": "\r\n[2026-12-08T02:25:53.448Z] agent skill updated: C:\\Users\\lanping_tech\\.agents\\skills\\defo-browser\n[2026-12-08T02:25:53.536Z] display workArea={\"width\":2560,\"height\":1392} scale=1.5 window={\"x\":414,\"y\":230,\"width\":1734,\"height\":933}\n[2026-12-08T02:25:54.441Z] bridge listening at http://127.0.0.1:57419\n[2026-12-08T02:25:54.526Z] agent bridge listening at http://127.0.0.1:57420\n[2026-12-08T02:25:54.529Z] running profile setup: D:\\智能浏览器\\workbench\\scripts\\setup.mjs\n[2026-12-08T02:25:54.712Z] [setup] profile 已存在，保留现有文件：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\n[2026-12-08T02:25:54.714Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\dsh-browser-plus\n[2026-12-08T02:25:54.715Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\workbench-platform\n[2026-12-08T02:25:54.715Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\1688-adapter\n[2026-12-08T02:25:54.715Z] [setup] 保留已存在的链接：C:\\Users\\lanping_tech\\.dsh\\profiles\\workbench\\node_modules\\example-adapter\n[2026-12-08T02:25:54.716Z] [setup] \n下一步：\n  1) 确认 dsh 模型凭据已在 C:\\Users\\lanping_tech\\.dsh 配置好（复用现有 .credentials.yaml）\n[2026-12-08T02:25:54.717Z] [setup]   2) 在项目目录运行：npm start\n  3) 在右侧 dsh 对话框里让 Agent 打开公开页并调用业务工具\n[2026-12-08T02:25:55.048Z] spawn dsh: D:\\智能浏览器\\workbench\\node_modules\\electron\\dist\\electron.exe D:\\智能浏览器\\workbench\\node_modules\\@deepseek-ai\\dsh\\lib\\bin.js --profile workbench --patch D:\\智能浏览器\\workbench\\patch\\workbench.cordis.yml --patch D:\\智能浏览器\\workbench\\adapters\\1688\\patch.yml --patch D:\\智能浏览器\\workbench\\adapters\\example\\patch.yml --no-open --port 0 (adapters=2)\n[2026-12-08T02:26:00.002Z] [dsh stderr] [workbench-platform] mounted bridge=http://127.0.0.1:57419\n[2026-12-08T02:26:00.002Z] [dsh stderr] [workbench-platform] siteAdapters ready\n[2026-12-08T02:26:00.015Z] [dsh stderr] [workbench-browser] ElectronBrowserProvider registered\n[2026-12-08T02:26:00.016Z] [dsh stderr] [workbench-platform] tool registered: example.extract -> example_extract\n[2026-12-08T02:26:00.016Z] [dsh stderr] [example-adapter] registered\n[2026-12-08T02:26:00.017Z] [dsh stderr] [workbench-platform] tool registered: 1688.search -> 1688_search\n[2026-12-08T02:26:00.017Z] [dsh stderr] [workbench-platform] tool registered: 1688.extract -> 1688_extract\n[2026-12-08T02:26:00.017Z] [dsh stderr] [1688-adapter] registered\n[2026-12-08T02:26:00.727Z] [dsh stdout] dsh web: http://127.0.0.1:54075/?token=[redacted]\n[2026-12-08T02:26:00.728Z] dsh web url received from stdout: http://127.0.0.1:54075/?token=[redacted]\n[2026-12-08T02:26:00.831Z] dsh stale cookies cleared before first load\n"
+}

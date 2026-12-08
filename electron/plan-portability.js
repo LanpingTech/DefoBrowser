@@ -152,3 +152,8 @@ export function decodePlanFile(text) {
 export function planConflictKey(plan) {
   return `${plan.type}:${plan.type === 'toolkit' ? plan.site : ''}:${plan.name}`
 }
+
+// 回收站恢复也走同一套白名单，避免被篡改的旧文件绕过方案校验。
+export function sanitizePlanSteps(value, path = 'steps') {
+  return normalizeSteps(value, path)
+}

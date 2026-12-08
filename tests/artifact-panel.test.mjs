@@ -31,10 +31,10 @@ test('the main process lets the rail delete step screenshots too', () => {
   assert.doesNotMatch(mainJs, /只能删除下载产物；步骤截图请通过操作轨迹清空/)
 })
 
-test('clearing artifacts removes both downloads and step screenshots', () => {
+test('clearing artifacts moves both downloads and step screenshots to trash', () => {
   assert.match(mainJs, /const trailShots = listFilesInDirectory\(TRAIL_DIR\)/)
-  assert.match(mainJs, /clearFilesInDirectoryAsync\(ARTIFACTS_DIR\)/)
-  assert.match(mainJs, /clearFilesInDirectoryAsync\(TRAIL_DIR\)/)
+  assert.match(mainJs, /moveToTrash\(ARTIFACTS_DIR, 'download'\)/)
+  assert.match(mainJs, /moveToTrash\(TRAIL_DIR, 'trail'\)/)
   assert.match(mainJs, /dropTrailEntriesForScreenshots\(trailHistory, trailShots\)/)
 })
 

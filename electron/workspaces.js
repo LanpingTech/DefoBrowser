@@ -86,6 +86,18 @@ export class WorkspaceStore {
     return item
   }
 
+  restore(item) {
+    const id = String(item?.id ?? '').trim().slice(0, 80)
+    const name = cleanName(item?.name)
+    if (!id || id === DEFAULT_WORKSPACE_ID || !name) throw new Error('工作区数据无效')
+    const existing = this.items.find(entry => entry.id === id)
+    if (existing) return existing
+    const next = { id, name }
+    this.items.push(next)
+    this.save()
+    return { ...next }
+  }
+
   rename(id, name) {
     const value = cleanName(name)
     if (!value) throw new Error('工作区名称不能为空')

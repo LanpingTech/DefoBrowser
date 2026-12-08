@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, watch, writeFileSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, extname, join, relative, resolve } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WorkbenchViewHost } from './view-host.js'
 import { startBridge } from './bridge-server.js'
@@ -14,7 +14,7 @@ import { DownloadManager } from './download-manager.js'
 import { FindController } from './find-controller.js'
 import { SearchHost } from './search-host.js'
 import { ArtifactMetaStore } from './artifact-meta.js'
-import { PLAN_CONFLICT_STRATEGIES, decodePlanFile, encodePlanFile } from './plan-portability.js'
+import { PLAN_CONFLICT_STRATEGIES, decodePlanFile, encodePlanFile, sanitizePlanSteps } from './plan-portability.js'
 import { LoginProfileStore } from './login-profiles.js'
 import { writeCsv, writeXlsx } from './export.js'
 import {
@@ -34,7 +34,7 @@ import { auditCsvRows, auditResult, filterAuditEntries } from './audit-filter.js
 import { buildInjectionNotice, detectPromptInjection } from './untrusted-content.js'
 import { ActionLimit } from './action-limit.js'
 import { selectDismissableTaskKeys } from './task-status.js'
-import { clearFilesInDirectoryAsync, clearTrailState, dropTrailEntriesForScreenshots, isPathInside, listFilesInDirectory, removeFileInside } from './artifact-cleanup.js'
+import { clearTrailState, dropTrailEntriesForScreenshots, isPathInside, listFilesInDirectory } from './artifact-cleanup.js'
 import { BookmarkStore } from './bookmarks.js'
 import { BookmarkIndex } from './bookmark-index.js'
 import { UiSettingsStore } from './ui-settings.js'
@@ -51,10 +51,15 @@ import { createPowerShellDpapi, importPasswordsToVault, isChromiumPasswordImport
 import { PasswordVault, VAULT_UNAVAILABLE_MESSAGE, groupVaultEntries } from './password-vault.js'
 import { buildSessionReferenceText, extractLastAssistantText, extractLastUserText, findSessionFile, readSessionEvents } from './session-log.js'
 import { HistoryIndex } from './history-index.js'
+import { LocalTrash } from './local-trash.js'
+import { buildDiagnosticsReport, diagnosticsText, findSensitiveLeaks } from './diagnostics.js'
+import { RecoverySnapshotStore } from './recovery-snapshot.js'
 import { SessionModelStore, describeModelCatalog, hasModel, normalizeModelCatalog, resolveModelSelection } from './model-selection.js'
 import { findModelPreset, listModelPresets, presetToProvider } from './model-presets.js'
 import { discoverLocalModels, mergeDiscoveredModels } from './local-model-discovery.js'
 import { testModelConnection } from './model-connection-test.js'
+import { suggestPoint } from './model-pinpoint.js'
+import { readCredentialRef } from './credentials-file.js'
 import { DataFlowLog, estimateTokens, isLocalProvider } from './data-flow.js'
 import {
   POLICY_CATEGORIES,
@@ -191,8 +196,13 @@ const TAB_GROUPS_FILE = process.env.DEFO_TAB_GROUPS_FILE || join(app.getPath('us
 const SITE_LEARNINGS_FILE = process.env.DEFO_SITE_LEARNINGS_FILE || join(app.getPath('userData'), 'site-learnings.json')
 const HUMAN_TABS_FILE = process.env.DEFO_HUMAN_TABS_FILE || join(app.getPath('userData'), 'human-tabs.json')
 const DATA_FLOW_FILE = process.env.DEFO_DATA_FLOW_FILE || join(app.getPath('userData'), 'data-flow.json')
+const RECOVERY_SNAPSHOT_FILE = process.env.DEFO_RECOVERY_SNAPSHOT || join(app.getPath('userData'), 'recovery-snapshot.json')
+const TRASH_FILE = process.env.DEFO_TRASH_FILE || join(app.getPath('userData'), 'local-trash.json')
+const TRASH_DIR = process.env.DEFO_TRASH_DIR || join(app.getPath('userData'), 'trash')
 const artifactMeta = new ArtifactMetaStore(join(app.getPath('userData'), 'artifact-meta.json'))
 const historyIndex = new HistoryIndex(HISTORY_INDEX_FILE)
+const recoverySnapshot = new RecoverySnapshotStore(RECOVERY_SNAPSHOT_FILE)
+const localTrash = new LocalTrash({ file: TRASH_FILE, dir: TRASH_DIR })
 const bookmarkStore = new BookmarkStore(BOOKMARKS_FILE)
 const bookmarkIndex = new BookmarkIndex({ file: BOOKMARK_INDEX_FILE })
 try { bookmarkIndex.upsert(bookmarkStore.list()) } catch {}
@@ -233,6 +243,45 @@ function discoverExtensions() {
     if (!existing || compareVersions(item.version, existing.version) > 0) byId.set(item.id, item)
   }
   return { roots, ...result, extensions: [...byId.values()] }
+}
+
+function diagnosticsIndexState() {
+  const describe = (name, file) => {
+    try {
+      const info = statSync(file)
+      return { name, bytes: info.size, exists: true }
+    } catch {
+      return { name, bytes: 0, exists: false }
+    }
+  }
+  return [
+    describe('历史索引', HISTORY_INDEX_FILE),
+    describe('书签索引', BOOKMARK_INDEX_FILE),
+    describe('产物元数据', join(app.getPath('userData'), 'artifact-meta.json')),
+    describe('回收站', TRASH_FILE),
+  ]
+}
+
+function diagnosticsState() {
+  const record = viewHost?.activeRecord?.()
+  const page = record
+    ? {
+      title: record.view?.webContents?.getTitle?.() || record.label || '',
+      url: record.url || record.view?.webContents?.getURL?.() || '',
+      viewId: record.id || '',
+      kind: record.kind || '',
+    }
+    : {}
+  const memory = process.memoryUsage()
+  return buildDiagnosticsReport({
+    appVersion: APP_VERSION,
+    page,
+    consoleEvents: Array.isArray(record?.console) ? record.console : [],
+    networkEvents: Array.isArray(record?.network) ? record.network : [],
+    worker: searchHost?.stats?.() ?? {},
+    indexes: diagnosticsIndexState(),
+    memory,
+  })
 }
 
 async function unifiedSearch(query) {
@@ -699,6 +748,7 @@ function pumpAgentApprovals() {
     ...(entry.reason ? { reason: entry.reason } : {}),
     level: 'ask',
   })
+  scheduleRecoverySnapshot()
 }
 
 function finishAgentApproval(id, allow, always, notifyCancel = false, global = false) {
@@ -721,6 +771,7 @@ function finishAgentApproval(id, allow, always, notifyCancel = false, global = f
   }
   entry.resolve(allow === true)
   pumpAgentApprovals()
+  scheduleRecoverySnapshot()
 }
 
 function failPendingAgentApprovals() {
@@ -771,6 +822,7 @@ function requestAgentApproval(info) {
       timer: undefined,
     })
     pumpAgentApprovals()
+    scheduleRecoverySnapshot()
   })
 }
 
@@ -779,6 +831,10 @@ let dshRetryCount = 0
 let dshStderrTail = ''
 let logStream
 let shuttingDown = false
+let recoverySnapshotTimer
+let recoverySnapshotInterval
+let recoveryReady = false
+let lastRecoveryInfo = null
 let lastResult = null
 let lastContextSources = []
 let pendingAutoCitation = null
@@ -821,6 +877,92 @@ function sendStatus(phase, text, detail = '') {
   if (process.env.WORKBENCH_VERBOSE === '1') console.log(`[workbench] ${phase}: ${redactSensitive(text)}`)
 }
 
+function recoveryTaskStates() {
+  if (!viewHost) return []
+  return [...viewHost.taskStates.values()]
+    .filter(state => state.kind !== 'human')
+    .map(state => ({
+      key: state.key,
+      label: state.label,
+      kind: 'agent',
+      status: state.status,
+      control: state.control,
+      paused: state.paused === true,
+      workspaceId: state.workspaceId,
+      latestAction: state.latestAction,
+      error: state.error,
+      todos: state.todos,
+      updatedAt: state.updatedAt,
+    }))
+}
+
+function recoveryApprovalStates() {
+  const pending = []
+  const active = activeAgentApprovalId ? agentApprovals.get(activeAgentApprovalId) : undefined
+  if (active) pending.push(active)
+  pending.push(...agentApprovalQueue)
+  return pending.map(entry => ({
+    id: entry.id,
+    site: entry.site,
+    tool: entry.tool,
+    space: entry.space,
+    category: entry.category,
+    categories: entry.categories,
+    hardConfirm: entry.hardConfirm,
+  }))
+}
+
+function writeRecoverySnapshot({ cleanExit = false } = {}) {
+  if (recoverySnapshotTimer) clearTimeout(recoverySnapshotTimer)
+  recoverySnapshotTimer = undefined
+  return recoverySnapshot.write({
+    tasks: recoveryTaskStates(),
+    approvals: recoveryApprovalStates(),
+    activeApprovalId: activeAgentApprovalId,
+    cleanExit,
+    appVersion: APP_VERSION,
+  })
+}
+
+function scheduleRecoverySnapshot(delay = 600) {
+  if (shuttingDown || !recoveryReady || recoverySnapshotTimer) return
+  recoverySnapshotTimer = setTimeout(() => {
+    recoverySnapshotTimer = undefined
+    writeRecoverySnapshot()
+  }, delay)
+  recoverySnapshotTimer.unref?.()
+}
+
+function recoverApplicationState() {
+  recoverySnapshot.prune()
+  const snapshot = recoverySnapshot.read()
+  recoveryReady = true
+  if (!snapshot) {
+    lastRecoveryInfo = { abnormal: false, restored: 0, abandonedApprovals: 0, text: '' }
+    scheduleRecoverySnapshot(1500)
+    return 0
+  }
+  if (snapshot.cleanExit) {
+    lastRecoveryInfo = { abnormal: false, restored: 0, abandonedApprovals: 0, text: '' }
+    scheduleRecoverySnapshot(1500)
+    return 0
+  }
+  const restored = viewHost?.restoreTaskStates(snapshot.tasks) ?? 0
+  const abandonedApprovals = snapshot.approvals.length
+  const parts = []
+  if (restored > 0) parts.push(`已恢复 ${restored} 个任务状态`)
+  if (abandonedApprovals > 0) parts.push(`${abandonedApprovals} 个未提交审批已作废，不会重复弹出`)
+  const text = `上次异常退出，${parts.length > 0 ? parts.join('，') : '已恢复界面状态'}`
+  lastRecoveryInfo = { abnormal: true, restored, abandonedApprovals, text }
+  log(`recovery: ${text}`)
+  sendStatus('recovered', text, '崩溃恢复只恢复状态，不重放已执行的操作')
+  if (topbarView && !topbarView.webContents.isDestroyed()) {
+    topbarView.webContents.send('workbench:topbar-toast', { text })
+  }
+  scheduleRecoverySnapshot(1500)
+  return restored
+}
+
 function scheduleHumanTabsSave() {
   if (restoringHumanTabs) return
   if (humanTabsSaveTimer) clearTimeout(humanTabsSaveTimer)
@@ -859,6 +1001,7 @@ function sendTasks(tasks) {
       .map(withTabGroup))
   }
   scheduleHumanTabsSave()
+  scheduleRecoverySnapshot()
 }
 
 function sendTrail(item) {
@@ -1366,8 +1509,40 @@ function failPendingConfirms() {
   while (confirmQueue.length > 0) confirmQueue.shift().resolve(false)
 }
 
+function qaPinpointTargetId(target) {
+  const text = String(target ?? '')
+  const direct = /pinpoint-(\d+)/i.exec(text)
+  if (direct) return `pinpoint-${direct[1]}`
+  if (/图形\s*A/i.test(text)) return 'pinpoint-7'
+  if (/图形\s*B/i.test(text)) return 'pinpoint-8'
+  if (/椭圆|SVG/i.test(text)) return 'pinpoint-9'
+  if (/热点|图片/i.test(text)) return 'pinpoint-10'
+  return ''
+}
+
+// 仅用于自动化回归：按夹具页公开的目标坐标模拟人工点选，验证回退链路。
+async function qaAutoPinpoint(payload) {
+  if (!viewHost) return null
+  const id = qaPinpointTargetId(payload?.target)
+  if (!id) return null
+  const record = viewHost.activeRecord()
+  if (!record || record.view.webContents.isDestroyed()) return null
+  try {
+    const targets = await record.view.webContents.executeJavaScript('window.__pinpointTargets?.() ?? []', true)
+    const hit = Array.isArray(targets) ? targets.find(item => item?.id === id) : undefined
+    if (!hit || !Number.isFinite(Number(hit.x)) || !Number.isFinite(Number(hit.y))) return null
+    return { x: Number(hit.x), y: Number(hit.y) }
+  } catch {
+    return null
+  }
+}
+
 async function requestPinpoint(payload = {}) {
   if (process.env.DEFO_AGENT_AUTO_APPROVE === '1') return null
+  if (process.env.DEFO_QA_AUTO_PINPOINT === '1') {
+    const auto = await qaAutoPinpoint(payload)
+    if (auto) return auto
+  }
   if (!win || win.isDestroyed() || win.isVisible() !== true) return null
   if (!pinpointView || pinpointView.webContents.isDestroyed()) return null
   if (pinpointPending) return null
@@ -1598,6 +1773,7 @@ async function startAgentAccess() {
     toolkitStore: siteLearningStore,
     onToolkitChange: () => notifyRailRefresh('site-toolkits'),
     onPinpoint: (payload) => requestPinpoint(payload),
+    onModelPinpoint: (payload) => requestModelPinpoint(payload),
     onAudit: (entry) => {
       agentAudit.push(entry)
       if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
@@ -2512,6 +2688,68 @@ async function modelSettingsState() {
         keyConfigured: Boolean(credentials?.[keyRef]?.configured),
       }
     }),
+  }
+}
+
+async function resolveVisionTarget() {
+  const saved = currentSession.id ? sessionModels.get(currentSession.id) : undefined
+  let selection = saved
+  if (!selection) {
+    const state = await sessionModelState()
+    if (!state?.ok || !state.current) return null
+    selection = state.current
+  }
+  if (!selection?.provider || !selection?.model) return null
+  const settings = await modelSettingsState()
+  const provider = settings.providers.find(item => item.route === selection.provider)
+  if (!provider || !provider.api || !provider.baseURL) return null
+  const apiKey = readCredentialRef({
+    file: join(DSH_HOME, '.credentials.yaml'),
+    ref: provider.keyRef,
+    env: process.env,
+  })
+  return {
+    protocol: provider.api,
+    baseURL: provider.baseURL,
+    model: selection.model,
+    apiKey,
+    route: provider.route,
+  }
+}
+
+// 模型指认只给坐标建议；不点击、不提升权限。失败或没配置时静默回退到人工指认。
+async function requestModelPinpoint(payload = {}) {
+  if (uiSettings.get().modelPinpoint !== true) return null
+  if (typeof payload.image !== 'string' || !payload.image) return null
+  try {
+    const target = await resolveVisionTarget()
+    if (!target) {
+      log('model pinpoint skipped: no configured multimodal session model')
+      return null
+    }
+    const result = await suggestPoint({
+      protocol: target.protocol,
+      baseURL: target.baseURL,
+      model: target.model,
+      apiKey: target.apiKey,
+      image: payload.image,
+      tool: payload.tool,
+      locator: payload.locator,
+      reason: payload.reason,
+      target: payload.target,
+      viewport: { width: payload.viewportWidth, height: payload.viewportHeight },
+      timeoutMs: 12_000,
+      minConfidence: 0.35,
+    })
+    if (!result.ok) {
+      log(`model pinpoint rejected: ${result.error}`)
+      return null
+    }
+    log(`model pinpoint suggested: model=${target.model} site=${String(payload.site ?? '').slice(0, 120)} confidence=${result.point.confidence}`)
+    return { point: result.point, confidence: result.point.confidence, model: `${target.route}/${target.model}` }
+  } catch (error) {
+    log(`model pinpoint failed: ${String(error?.message || error)}`)
+    return null
   }
 }
 
@@ -3484,7 +3722,21 @@ async function createWindow() {
   function removeWorkspaceById(id) {
     const workspaceId = String(id ?? '')
     if (workspaceId === 'default') return { ok: false, error: '默认工作区不能删除' }
-    if (!workspaceStore.get().items.some(item => item.id === workspaceId)) return { ok: false, error: '工作区不存在' }
+    const item = workspaceStore.get().items.find(entry => entry.id === workspaceId)
+    if (!item) return { ok: false, error: '工作区不存在' }
+    const groups = tabGroupStore.list(workspaceId)
+    const tabs = (viewHost?.listHumanTabs() ?? [])
+      .filter(task => (task.workspaceId || 'default') === workspaceId)
+      .map(task => ({ key: task.key, groupId: task.groupId || '' }))
+    try {
+      localTrash.add({
+        type: 'workspace',
+        name: item.name,
+        data: { item: { id: item.id, name: item.name }, groups, tabs },
+      })
+    } catch (error) {
+      return { ok: false, error: `移入回收站失败：${String(error?.message || error)}` }
+    }
     const wasActive = workspaceStore.get().activeId === workspaceId
     for (const task of viewHost.listHumanTabs()) {
       if ((task.workspaceId || 'default') === workspaceId) viewHost.setHumanWorkspace(task.key, 'default')
@@ -3500,6 +3752,7 @@ async function createWindow() {
       sendWorkspaceState()
       scheduleHumanTabsSave()
     }
+    notifyRailRefresh('trash')
     return { ok: true, ...workspaceSummaries() }
   }
 
@@ -4780,37 +5033,57 @@ async function createWindow() {
     if (!inArtifacts && !inTrail) {
       return { ok: false, error: '只能删除下载产物与步骤截图' }
     }
-    const result = removeFileInside(filePath, inArtifacts ? ARTIFACTS_DIR : TRAIL_DIR)
-    if (!result.ok) {
-      return {
-        ok: false,
-        error: result.error === 'outside'
-          ? '只能删除下载产物与步骤截图'
-          : `文件删不掉：${result.error}`,
-      }
+    const meta = artifactMeta.get(target)
+    const hasMeta = meta.tags.length > 0 || meta.note !== '' || meta.archive !== ''
+    try {
+      localTrash.add({
+        type: 'artifact',
+        name: basename(target),
+        filePath: target,
+        data: {
+          kind: inArtifacts ? 'download' : 'trail',
+          ...(hasMeta ? { meta } : {}),
+        },
+      })
+    } catch (error) {
+      return { ok: false, error: `文件移入回收站失败：${String(error?.message || error)}` }
     }
     // 步骤截图被删后，引用它的轨迹条目会变成打不开的记录，一并去掉。
     const removedEntries = inTrail ? dropTrailEntriesForScreenshots(trailHistory, [target]) : 0
     artifactMeta.remove(target)
-    log(`artifact removed: kind=${inArtifacts ? 'download' : 'trail'} trailEntries=${removedEntries}`)
+    log(`artifact moved to trash: kind=${inArtifacts ? 'download' : 'trail'} trailEntries=${removedEntries}`)
     notifyRailRefresh('artifacts')
     notifyRailRefresh('trail')
     return { ok: true, kind: inArtifacts ? 'download' : 'trail', removedEntries }
   })
   ipcMain.handle('workbench:artifacts-clear', async (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    // 先记下要删的截图路径，清空后把引用它们的轨迹条目一并去掉。
+    // 逐个移入回收站；失败的留在原目录，返回数量让左栏提示。
+    const moveToTrash = (dir, kind) => {
+      const records = listFilesInDirectory(dir).map((file) => {
+        const meta = artifactMeta.get(file)
+        const hasMeta = meta.tags.length > 0 || meta.note !== '' || meta.archive !== ''
+        return {
+          type: 'artifact',
+          name: basename(file),
+          filePath: file,
+          data: { kind, ...(hasMeta ? { meta } : {}) },
+        }
+      })
+      const result = localTrash.addMany(records)
+      return { removed: result.items.length, failed: result.failed, error: result.error || '文件移入回收站失败' }
+    }
     const trailShots = listFilesInDirectory(TRAIL_DIR)
-    const downloads = await clearFilesInDirectoryAsync(ARTIFACTS_DIR)
-    const trailFiles = await clearFilesInDirectoryAsync(TRAIL_DIR)
+    const downloads = moveToTrash(ARTIFACTS_DIR, 'download')
+    const trailFiles = moveToTrash(TRAIL_DIR, 'trail')
     const removedEntries = dropTrailEntriesForScreenshots(trailHistory, trailShots)
     artifactMeta.prune([...listFilesInDirectory(ARTIFACTS_DIR), ...listFilesInDirectory(TRAIL_DIR)])
-    log(`artifacts cleared: downloads=${downloads.removed} screenshots=${trailFiles.removed} trailEntries=${removedEntries} failed=${downloads.failed + trailFiles.failed}`)
+    log(`artifacts moved to trash: downloads=${downloads.removed} screenshots=${trailFiles.removed} trailEntries=${removedEntries} failed=${downloads.failed + trailFiles.failed}`)
     const failed = downloads.failed + trailFiles.failed
     if (failed) {
       return {
         ok: false,
-        error: `有 ${failed} 个文件删不掉（${trailFiles.error || downloads.error || '未知原因'}）`,
+        error: `有 ${failed} 个文件移入回收站失败（${trailFiles.error || downloads.error || '未知原因'}）`,
         removed: downloads.removed + trailFiles.removed,
         downloads: downloads.removed,
         screenshots: trailFiles.removed,
@@ -4827,6 +5100,133 @@ async function createWindow() {
       screenshots: trailFiles.removed,
       trailEntries: removedEntries,
     }
+  })
+  ipcMain.handle('workbench:diagnostics', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, report: diagnosticsState() }
+  })
+  ipcMain.handle('workbench:diagnostics-export', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const report = diagnosticsState()
+    const leaks = findSensitiveLeaks(report)
+    if (leaks.length > 0) {
+      log(`diagnostics export refused: sensitive=${leaks.join(',')}`)
+      return { ok: false, error: `诊断报告仍含敏感字段（${leaks.join('、')}），已拒绝导出` }
+    }
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+      const result = await dialog.showSaveDialog({
+        title: '导出诊断报告',
+        defaultPath: join(app.getPath('downloads'), `defo-diagnostics-${stamp}.json`),
+        filters: [{ name: 'JSON 文件', extensions: ['json'] }],
+      })
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true, error: '已取消导出' }
+      const text = diagnosticsText(report)
+      const finalLeaks = findSensitiveLeaks(text)
+      if (finalLeaks.length > 0) return { ok: false, error: `诊断报告仍含敏感字段（${finalLeaks.join('、')}），已拒绝导出` }
+      writeFileSync(result.filePath, text, 'utf8')
+      return { ok: true, path: result.filePath }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:trash-list', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    localTrash.prune()
+    const items = localTrash.list()
+    return { ok: true, items, count: items.length }
+  })
+  ipcMain.handle('workbench:trash-empty', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const removed = localTrash.clear()
+    notifyRailRefresh('trash')
+    log(`trash emptied: removed=${removed}`)
+    return { ok: true, removed }
+  })
+  ipcMain.handle('workbench:trash-restore', (event, id) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const item = localTrash.get(id)
+    if (!item) return { ok: false, error: '回收站条目不存在' }
+    try {
+      if (item.type === 'artifact') {
+        const target = localTrash.restoreFile(item.id)
+        if (!target) return { ok: false, error: '回收站里的文件已丢失' }
+        if (item.data?.meta) artifactMeta.set(target, item.data.meta)
+        localTrash.drop(item.id)
+        notifyRailRefresh('artifacts')
+        notifyRailRefresh('trail')
+      } else if (item.type === 'bookmark') {
+        const source = item.data?.item
+        const result = bookmarkStore.importItems(source ? [source] : [])
+        if (result.imported === 0) return { ok: false, error: '书签已存在或数据无效' }
+        syncBookmarkIndex()
+        localTrash.drop(item.id)
+        notifyRailRefresh('bookmarks')
+      } else if (item.type === 'workspace') {
+        const info = item.data?.item
+        if (!info) return { ok: false, error: '工作区数据无效' }
+        const restored = workspaceStore.restore(info)
+        for (const group of Array.isArray(item.data?.groups) ? item.data.groups : []) {
+          try { tabGroupStore.restore({ ...group, workspaceId: restored.id }) } catch {}
+        }
+        for (const tab of Array.isArray(item.data?.tabs) ? item.data.tabs : []) {
+          if (!tab?.key) continue
+          viewHost?.setHumanWorkspace(tab.key, restored.id)
+          if (tab.groupId) viewHost?.setHumanGroup(tab.key, tab.groupId)
+        }
+        localTrash.drop(item.id)
+        sendWorkspaceState()
+        scheduleHumanTabsSave()
+        notifyRailRefresh('workspaces')
+        notifyRailRefresh('tab-groups')
+      } else if (item.type === 'workflow') {
+        const data = item.data ?? {}
+        const name = String(data.name ?? item.name ?? '')
+        const file = join(AGENT_WORKFLOW_DIR, workflowFileName(name))
+        if (existsSync(file)) return { ok: false, error: '同名妙招已存在，请先处理后再恢复' }
+        let workflow
+        try { workflow = JSON.parse(String(data.content ?? '')) } catch { return { ok: false, error: '妙招内容不是合法 JSON' } }
+        if (!workflow || typeof workflow !== 'object' || Array.isArray(workflow)) return { ok: false, error: '妙招内容不完整' }
+        workflow.steps = sanitizePlanSteps(workflow.steps, 'workflow.steps')
+        writeFileSync(file, `${JSON.stringify(workflow, null, 2)}\n`, 'utf8')
+        const schedules = loadWorkflowSchedules()
+        const existing = new Set(schedules.map(entry => `${entry.name}::${entry.mode ?? ''}::${entry.at ?? ''}`))
+        for (const schedule of Array.isArray(data.schedules) ? data.schedules : []) {
+          if (!schedule?.name) continue
+          const key = `${schedule.name}::${schedule.mode ?? ''}::${schedule.at ?? ''}`
+          if (existing.has(key)) continue
+          schedules.push(schedule)
+          existing.add(key)
+        }
+        saveWorkflowSchedules(schedules)
+        localTrash.drop(item.id)
+        notifyRailRefresh('workflows')
+        notifyWorkflowSchedules()
+      } else if (item.type === 'toolkit') {
+        const source = item.data?.item
+        if (!source) return { ok: false, error: '工具包数据无效' }
+        if (siteLearningStore.list(source.site).some(entry => entry.name === source.name)) {
+          return { ok: false, error: '同名站点工具包已存在，请先处理后再恢复' }
+        }
+        siteLearningStore.save({
+          site: source.site,
+          name: source.name,
+          steps: sanitizePlanSteps(source.steps, 'toolkit.steps'),
+          notes: source.notes,
+          sourceWorkflow: source.sourceWorkflow,
+          enabled: source.enabled,
+        })
+        localTrash.drop(item.id)
+        notifyRailRefresh('site-toolkits')
+      } else {
+        return { ok: false, error: '不支持的回收站类型' }
+      }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+    notifyRailRefresh('trash')
+    log(`trash restored: type=${item.type}`)
+    return { ok: true, type: item.type }
   })
   ipcMain.handle('workbench:trail-clear', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -4936,11 +5336,19 @@ async function createWindow() {
   ipcMain.handle('workbench:workflow-delete', (event, name) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
-      unlinkSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name)))
+      const file = join(AGENT_WORKFLOW_DIR, workflowFileName(name))
+      const content = readFileSync(file, 'utf8')
       const schedules = loadWorkflowSchedules().filter(item => item.name !== name)
+      localTrash.add({
+        type: 'workflow',
+        name: String(name ?? ''),
+        data: { name: String(name ?? ''), content, schedules },
+      })
+      unlinkSync(file)
       saveWorkflowSchedules(schedules)
       notifyWorkflowSchedules()
       notifyRailRefresh('workflows')
+      notifyRailRefresh('trash')
       return { ok: true }
     } catch (error) {
       return { ok: false, error: String(error?.message || error) }
@@ -5006,8 +5414,16 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:site-toolkit-remove', (event, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const item = siteLearningStore.get(id)
+    if (!item) return { ok: false, error: '站点工具包不存在' }
+    try {
+      localTrash.add({ type: 'toolkit', name: item.name, data: { item } })
+    } catch (error) {
+      return { ok: false, error: `移入回收站失败：${String(error?.message || error)}` }
+    }
     const removed = siteLearningStore.remove(id)
     if (removed) notifyRailRefresh('site-toolkits')
+    if (removed) notifyRailRefresh('trash')
     return removed ? { ok: true, items: siteLearningStore.list() } : { ok: false, error: '站点工具包不存在' }
   })
   ipcMain.handle('workbench:workflow-schedules', (event) => {
@@ -5472,17 +5888,28 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:bookmarks-remove', (event, id) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const item = bookmarkStore.get(id)
+    if (!item) return { ok: false, error: '书签不存在' }
+    try {
+      localTrash.add({ type: 'bookmark', name: item.title || item.url, data: { item } })
+    } catch (error) {
+      return { ok: false, error: `移入回收站失败：${String(error?.message || error)}` }
+    }
     const ok = bookmarkStore.remove(id)
     if (ok) syncBookmarkIndex()
     if (ok) notifyRailRefresh('bookmarks')
+    if (ok) notifyRailRefresh('trash')
     return ok ? { ok: true } : { ok: false, error: '书签不存在' }
   })
   ipcMain.handle('workbench:bookmarks-clear', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const trashed = localTrash.addMany(bookmarkStore.list().map(item => ({ type: 'bookmark', name: item.title || item.url, data: { item } })))
+    if (trashed.failed > 0) return { ok: false, error: `有 ${trashed.failed} 个书签移入回收站失败，已保留原列表` }
     const result = bookmarkStore.clear()
     syncBookmarkIndex()
     log(`bookmarks cleared: removed=${result.removed}`)
     notifyRailRefresh('bookmarks')
+    notifyRailRefresh('trash')
     return { ok: true, ...result }
   })
   ipcMain.handle('workbench:history-import', (event) => {
@@ -5742,6 +6169,11 @@ async function createWindow() {
   topbarView.webContents.send('workbench:address-state', viewHost.addressState())
   sendWindowState()
   layout()
+  recoverApplicationState()
+  if (!recoverySnapshotInterval) {
+    recoverySnapshotInterval = setInterval(() => { scheduleRecoverySnapshot(0) }, 60_000)
+    recoverySnapshotInterval.unref?.()
+  }
 
   const token = randomBytes(24).toString('hex')
   bridge = await startBridge({
@@ -5789,7 +6221,7 @@ async function createWindow() {
 
   void startDsh(bridge.url, token)
 
-  if (process.env.DEFO_QA_EVIDENCE === '1' || process.env.DEFO_QA_RAIL === '1') {
+  if (process.env.DEFO_QA_EVIDENCE === '1' || process.env.DEFO_QA_RAIL === '1' || process.env.DEFO_QA_CRASH === '1') {
     const qaContext = {
       root: ROOT,
       version: APP_VERSION,
@@ -5799,6 +6231,8 @@ async function createWindow() {
       win,
       viewHost,
       workspaceStore,
+      recoverySnapshotFile: RECOVERY_SNAPSHOT_FILE,
+      getRecoveryInfo: () => lastRecoveryInfo,
       showContextPanel,
       closeContextPanel,
       getContextPanelWindow: () => contextPanelWindow,
@@ -5996,6 +6430,11 @@ async function createWindow() {
         .then(({ runRailRegression }) => runRailRegression(qaContext))
         .catch((error) => log(`QA rail regression failed: ${String(error?.message || error)}`))
     }
+    if (process.env.DEFO_QA_CRASH === '1') {
+      void import('../scripts/qa-crash-recovery.mjs')
+        .then(({ runCrashRecoveryQa }) => runCrashRecoveryQa(qaContext))
+        .catch((error) => log(`QA crash recovery failed: ${String(error?.message || error)}`))
+    }
   }
 }
 
@@ -6004,6 +6443,9 @@ async function shutdown(code) {
   shuttingDown = true
   failPendingConfirms()
   failPendingAgentApprovals()
+  try { clearInterval(recoverySnapshotInterval) } catch {}
+  recoverySnapshotInterval = undefined
+  try { writeRecoverySnapshot({ cleanExit: true }) } catch {}
   try { clearInterval(dshSessionsTimer) } catch {}
   try { clearInterval(dataFlowTimer) } catch {}
   if (pinpointPending) finishPinpoint(pinpointPending.id, null)

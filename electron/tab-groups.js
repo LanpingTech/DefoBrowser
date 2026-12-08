@@ -115,6 +115,24 @@ export class TabGroupStore {
     return { ...item }
   }
 
+  restore(item) {
+    const id = String(item?.id ?? '').trim().slice(0, 80)
+    const name = cleanName(item?.name)
+    if (!id || !name) throw new Error('分组数据无效')
+    const existing = this.items.find(entry => entry.id === id)
+    if (existing) return { ...existing }
+    if (this.items.length >= MAX_TAB_GROUPS) throw new Error('分组数量已达上限')
+    const restored = {
+      id,
+      name,
+      color: isTabGroupColor(item?.color) ? String(item.color) : TAB_GROUP_COLORS[0],
+      workspaceId: cleanWorkspaceId(item?.workspaceId),
+    }
+    this.items.push(restored)
+    this.save()
+    return { ...restored }
+  }
+
   rename(id, name, color = undefined) {
     const value = cleanName(name)
     if (!value) throw new Error('分组名称不能为空')

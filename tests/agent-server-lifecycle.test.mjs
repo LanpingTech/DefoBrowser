@@ -80,6 +80,47 @@ test('settles a request receipt with the execution result', async () => {
   assert.equal(entry.resolved, entry)
 })
 
+test('deduplicates a request id across a server restart', { timeout: 10000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'defo-agent-ledger-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const endpointFile = join(dir, 'endpoint.json')
+  let listCalls = 0
+  const common = {
+    endpointFile,
+    log: () => {},
+    fileRoots: { write: [join(dir, 'artifacts')], read: [join(dir, 'artifacts')] },
+    memoryDir: join(dir, 'memory'),
+    selectorCacheDir: join(dir, 'selectors'),
+    checkpointDir: join(dir, 'checkpoints'),
+  }
+  const first = await startAgentServer({
+    ...common,
+    viewHost: fakeViewHost({ listTasks() { listCalls += 1; return [{ name: 'first' }] } }),
+  })
+  const endpoint1 = JSON.parse(readFileSync(endpointFile, 'utf8'))
+  const call = async (endpoint) => {
+    const response = await fetch(`${endpoint.url}/call`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${endpoint.token}` },
+      body: JSON.stringify({ space: 'ledger', tool: 'browser_list_tasks', requestId: 'same-request' }),
+    })
+    return { status: response.status, body: await response.json() }
+  }
+  const firstResult = await call(endpoint1)
+  assert.equal(firstResult.body.value.tasks[0].name, 'first')
+  await first.close()
+
+  const second = await startAgentServer({
+    ...common,
+    viewHost: fakeViewHost({ listTasks() { listCalls += 1; return [{ name: 'second' }] } }),
+  })
+  t.after(async () => { await second.close().catch(() => {}) })
+  const endpoint2 = JSON.parse(readFileSync(endpointFile, 'utf8'))
+  const secondResult = await call(endpoint2)
+  assert.equal(secondResult.body.value.tasks[0].name, 'first')
+  assert.equal(listCalls, 1)
+})
+
 test('deduplicates an in-flight request id and caches the settled receipt', { timeout: 5000 }, async (t) => {
   let release
   let startedResolve

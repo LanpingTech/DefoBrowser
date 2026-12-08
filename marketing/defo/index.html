@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="description" content="Defo智能浏览器 0.0.8：面向真实网页任务的单窗口智能浏览器，新增方案导出/导入、产物整理、检索线程化、深度索引开关与覆盖安装矩阵。" />
+  <meta name="description" content="Defo智能浏览器 0.0.9：Windows 专用、面向真实网页任务的单窗口智能浏览器，新增崩溃恢复、可选模型指认、安全重试、删除回收站与诊断面板。" />
   <title>Defo智能浏览器</title>
   <style>
     :root {
@@ -144,7 +144,7 @@
       <a class="brand" href="/defo/"><img src="./assets/app-icon-128.png" alt="" />Defo智能浏览器</a>
       <nav class="nav-links">
         <a href="#features">功能</a>
-        <a href="#whats-new">0.0.8 新增</a>
+        <a href="#whats-new">0.0.9 新增</a>
         <a href="#external">Agent 接入</a>
         <a href="#download">下载</a>
         <a class="nav-cta" href="https://github.com/LanpingTech/DefoBrowser" target="_blank" rel="noreferrer">GitHub</a>
@@ -158,7 +158,7 @@
         <div class="hero-head">
           <div class="eyebrow">WINDOWS · AGENT BROWSER</div>
           <h1>把真实网页，<br />交给智能体。</h1>
-          <p class="hero-lead">Defo 把会话、真实网页和 Agent 放在同一个窗口。0.0.8 让工具包与妙招能导出/导入，产物能打标签找回，检索不再卡主进程，并用三条覆盖安装路径核对升级不丢数据。</p>
+          <p class="hero-lead">Defo 把会话、真实网页和 Agent 放在同一个窗口。0.0.9 补的是“敢长期托付”：强杀能恢复、定位失败可交给可选视觉模型、删错能找回、现场问题能在诊断面板里看清。本版仅支持 Windows 10 / 11 x64。</p>
           <div class="hero-actions">
             <a class="button primary" id="hero-download" href="https://github.com/LanpingTech/DefoBrowser/releases/latest">下载安装</a>
             <a class="button secondary" href="https://github.com/LanpingTech/DefoBrowser" target="_blank" rel="noreferrer">查看源码</a>
@@ -168,7 +168,7 @@
             <span><i></i>真实 WebContentsView</span>
             <span><i></i>人工接管</span>
             <span><i></i>外部 Agent 可接入</span>
-            <span><i></i>0.0.8 · 方案可带走 / 升级可放心</span>
+            <span><i></i>0.0.9 · Windows-only · 断了能续 / 删错能找回</span>
           </div>
         </div>
         <div class="hero-shot">
@@ -215,41 +215,41 @@
       <div class="wrap">
         <div class="section-head">
           <div>
-            <p class="section-kicker">WHAT'S NEW IN 0.0.8</p>
-            <h2>积累带得走，升级放得心</h2>
-            <p class="section-desc">0.0.8 补的是长期使用：方案可携带、产物可整理、检索不卡、正文索引可控，并把覆盖安装做成逐项数据核对。</p>
+            <p class="section-kicker">WHAT'S NEW IN 0.0.9</p>
+            <h2>断了能续，删错能找回</h2>
+            <p class="section-desc">0.0.9 补的是信任：崩溃恢复、长任务托管、误删恢复与诊断面板；Windows 10 / 11 x64 是唯一发布平台。</p>
           </div>
         </div>
         <div class="features features-6">
           <article class="card">
-            <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v10H4zM13 7h7v10h-7z"/><path d="M11 12h2"/></svg></div>
-            <h3>方案文件导出 / 导入</h3>
-            <p>工具包与妙招导出为 <code>.defo-plan.json</code>；导入过工具白名单、站点归属与硬确认，同名冲突可选覆盖 / 改名 / 跳过。</p>
-          </article>
-          <article class="card">
-            <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v5H4zM13 12h7v5h-7z"/><path d="M11 9h2v5h-2"/></svg></div>
-            <h3>产物整理</h3>
-            <p>每个产物可加标签、备注与任务归档；支持名称 / 类型 / 时间 / 标签过滤和中文搜索，元数据独立存放，不改下载文件本身。</p>
-          </article>
-          <article class="card">
-            <div class="icon amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 5h14v14H5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></div>
-            <h3>检索线程化</h3>
-            <p>书签 / 历史查询搬到 worker，主进程只保留写索引与降级兜底；索引变化按 mtime 自动重载，查询超时不拖住界面。</p>
-          </article>
-          <article class="card">
-            <div class="icon dark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
-            <h3>深度索引开关</h3>
-            <p>页面正文入索引默认关闭；打开前说明存什么、存在哪、怎么清，关闭后清除正文但保留网址与标题。</p>
-          </article>
-          <article class="card">
             <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16v12H4z"/><path d="M8 10h8M8 14h5"/></svg></div>
-            <h3>升级矩阵</h3>
-            <p>0.0.5 / 0.0.6 / 0.0.7 → 0.0.8 三条覆盖安装路径逐项核对配置、会话、登录态、保险箱、书签历史与产物，升级前备份可回滚。</p>
+            <h3>崩溃恢复与会话续跑</h3>
+            <p>任务、审批、浏览标签与产物索引定期快照；强杀后重启提示“上次异常退出”，未提交审批不重复弹，已执行写操作靠 request-id 收据去重。</p>
           </article>
           <article class="card">
-            <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 7h12M9 7V5h6v2M8 7l1 13h6l1-13"/><path d="M10 11v5M14 11v5"/></svg></div>
-            <h3>0.0.7 能力保留</h3>
-            <p>页内查找、下载管理、定位失败人工指认、基准口径、审计筛选与两处实测修复继续保留；0.0.8 不撤回这些入口。</p>
+            <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg></div>
+            <h3>可选模型指认 + 安全重试</h3>
+            <p>定位失败可让当前会话的视觉模型看截图给坐标建议；点击仍走站点策略与硬确认。只对网络 / 超时重试，点击、下载、提交、上传不自动重试。</p>
+          </article>
+          <article class="card">
+            <div class="icon amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 7h12M9 7V5h6v2M8 7l1 13h6l1-13"/><path d="M10 11v5M14 11v5"/></svg></div>
+            <h3>删除回收站</h3>
+            <p>产物、书签、工作区、妙招与工具包删除先移入回收站，保留 30 天；支持单项恢复与一键清空，已删项不进搜索、列表或导出。</p>
+          </article>
+          <article class="card">
+            <div class="icon dark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v14H4z"/><path d="m8 10 2 2-2 2M13 14h3"/></svg></div>
+            <h3>诊断与性能面板</h3>
+            <p>最近 100 条 console / network、worker 状态、检索耗时、索引大小与内存一屏看清；全部脱敏，导出前再扫一遍敏感模式。</p>
+          </article>
+          <article class="card">
+            <div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 5h14v14H5z"/><path d="m8 12 2.5 2.5L16 9"/></svg></div>
+            <h3>1.0 工具面冻结</h3>
+            <p>40 个 <code>browser_*</code> 工具与 MCP 别名在 0.0.9 冻结；1.0 前不新增、不改名、不删除，妙招与方案校验有稳定基线。</p>
+          </article>
+          <article class="card">
+            <div class="icon green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h7v10H4zM13 7h7v10h-7z"/><path d="M11 12h2"/></svg></div>
+            <h3>Windows-only 发布</h3>
+            <p>0.0.9 只承诺 Windows 10 / 11 x64：安装包、覆盖升级与核心流程全部实测。macOS / Linux 构建配置保留，但本版不提供下载。</p>
           </article>
         </div>
       </div>
