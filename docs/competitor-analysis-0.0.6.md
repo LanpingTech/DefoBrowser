@@ -111,7 +111,21 @@
 - 自动付款、长链条代办、未经请求的 AI 建议。
 - 妙招 / 工具包的云端共享广场（本地导出 / 导入文件可以，平台不做）。
 
-## 七、来源
+## 七、0.0.8 增补（2026-12-08）
+
+0.0.8 没有扩张平台边界，而是把 0.0.6 / 0.0.7 已暴露的长期使用缺口补成可验证能力：
+
+| 缺口 | 0.0.8 处理 | 证据 |
+| --- | --- | --- |
+| 方案带不走 | 工具包 / 妙招导出为 `.defo-plan.json`，导入过工具白名单、站点归属与硬确认 | `tests/plan-portability.test.mjs`、`docs/qa/0.0.8/rail-regression.json` |
+| 产物找不回 | 标签、备注、任务归档与名称 / 类型 / 时间 / 标签过滤、中文搜索 | `tests/artifact-meta.test.mjs`、左栏回归 |
+| 升级不放心 | 0.0.5 / 0.0.6 / 0.0.7 → 0.0.8 三条覆盖安装路径，15 项数据与备份逐项核对 | `docs/qa/0.0.8/upgrade-matrix.json` |
+| 大索引卡主进程 | 书签 / 历史查询搬进 worker，索引按 mtime 重载，失败降级 | `tests/search-worker.test.mjs` |
+| 深度索引隐私 | 页面正文入索引默认关闭，关闭后清正文；清空入口明确 | 左栏回归、发布说明 |
+
+本节不新增对 Tabbit、ego lite 或 browser-use 的能力判断；竞争对照仍以 0.0.6 的公开资料与本地实测为准。
+
+## 八、来源
 
 - Tabbit 入门指南：https://www.tabbit.com/guide/usage
 - Tabbit CLI 工程实践：https://www.tabbit.com/blog/2026-10-27-tabbit-cli-engineering

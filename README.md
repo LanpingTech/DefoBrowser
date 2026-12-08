@@ -4,7 +4,7 @@
 
 > 一个面向真实网页任务的单窗口桌面智能浏览器：顶栏切换浏览标签与会话标签，中间是真实网页视图，右侧是 Agent 对话区，左侧管理登录态、结果与产物；两侧分隔线可拖拽调整。
 
-[![Release 0.0.7](https://img.shields.io/badge/release-0.0.7-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.7)
+[![Release 0.0.8](https://img.shields.io/badge/release-0.0.8-2ea44f)](https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.8)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-2f6fdf)](#系统要求)
 
 ![Defo智能浏览器界面](docs/screenshot.png)
@@ -28,6 +28,7 @@
 - **自然语言查询与断言**：页面问答和语句校验先走本地规则（标题、URL、包含文本、数量）；需要模型判断时明确返回 `needsModel`，不伪造结论。
 - **Agent 空间与外部接入**：外部 Agent 通过本机 loopback token 接入，每个任务独立空间；提供 CLI、Skill 和 MCP stdio；空间有标签数与空闲回收上限，增量快照只返回变化元素；支持标准模式与 PTC（批量工具调用）模式。
 - **站点工具包**：把一个站点上跑通过的操作序列保存成工具包，之后让 Agent 或自己一键重放；每一步仍走站点权限与人工审批，工具包不跨站执行。
+- **方案文件导出 / 导入**：工具包与妙招可导出为 `.defo-plan.json`，导入时过工具白名单、站点归属与硬确认三道闸；同名冲突支持覆盖 / 改名 / 跳过。
 - **定位失败的人工兜底**：DOM 定位失败时给出当前页面截图，人在截图里点一下目标，应用反解为选择器或坐标并继续任务；同一目标会写入站点缓存，下次不再指认。无人应答 30 秒后按原路径失败，回执带截图路径。
 - **妙招与任务步骤**：把重复任务保存为妙招，支持手动或定时运行；任务卡片展示已完成 / 当前 / 下一步，点击步骤可回看当时的截图与参数。
 
@@ -39,6 +40,8 @@
 - **按会话切换模型**：从已配置提供商中选择模型，选择随会话持久化并在重启后恢复；无可用模型时给出明确提示。
 - **模型预设与本地模型**：设置窗口内置 DeepSeek / OpenAI / Anthropic / Gemini / Ollama / LM Studio 预设，选中即填好协议、Base URL 与模型；自动探测本机 Ollama、LM Studio 是否在跑并列出已装模型；填完可以先「测试连接」，失败时直接说明是密钥不对、地址不对还是连不上。
 - **数据去向可见**：左栏「数据去向」分区逐次记录"这次用了哪个模型、数据发到本机还是远端、引用了哪些来源、约多少 token"，可导出 JSON / CSV，也可一键清空；不记录提示词原文。
+- **产物整理**：产物可加标签、备注与任务归档，左栏支持名称 / 类型 / 时间 / 标签过滤和中文备注搜索；元数据独立存放，不改下载文件本身。
+- **深度索引开关**：把打开过的页面正文加入检索默认关闭；关闭后清除已有正文但保留网址与标题。全文检索查询放到 worker 线程，索引变更按 mtime 自动重载，失败时降级回主进程。
 
 **安全与权限**
 
@@ -62,12 +65,13 @@
 - **可访问性与 AI 说明**：首次使用在左栏展示 AI 能力与限制说明，上下文面板提示「回答由 AI 生成，请核对出处」；跟随系统深色模式，支持键盘焦点陷阱、减少动态效果和网页缩放。
 - **API-only 模型配置**：设置 → 模型设置直接读写 dsh 的模型提供商与凭据，不需要 DeepSeek 账号登录。
 - **桌面安装与在线更新**：Windows 中文安装包；客户端只接受官方 HTTPS 更新源，下载后校验版本、sha256 与一次性票据，经用户确认再启动安装程序。
+- **升级可靠性**：升级前备份关键配置与加密保险箱（权限仅当前用户），失败时保留现场并给出回滚路径；`scripts/qa-upgrade-matrix.mjs` 用三条覆盖安装路径核对数据字节。
 
 ## 竞品对照
 
-截至 2026-12-06，基于公开资料与本地实测；对方能力可能随版本变化。`—` 表示未提供或需自行搭建。
+截至 2026-12-08，基于公开资料与本地实测；对方能力可能随版本变化。`—` 表示未提供或需自行搭建。
 
-| 能力 | Defo 0.0.7 | Tabbit | ego lite | browser-use |
+| 能力 | Defo 0.0.8 | Tabbit | ego lite | browser-use |
 | --- | --- | --- | --- | --- |
 | 形态 | 单窗口 Electron 真视图 + Agent 面板 | AI 原生 Chromium 浏览器 | Agent 专用浏览器 + SDK | Python 浏览器自动化库 |
 | 人 / Agent 隔离 | 我的浏览与外部空间隔离，8 空间 / 8 标签 / 空闲回收 | 任务标签归属与回收 | 人 / Agent Space 隔离 | 由调用方管理 |
@@ -87,13 +91,13 @@
 
 ## 系统要求
 
-- Windows 10 / 11 x64（0.0.7 正式验证范围；macOS / Linux 构建配置保留，但本版本未验证）
+- Windows 10 / 11 x64（0.0.8 正式验证范围；macOS / Linux 构建配置保留，但本版本未验证）
 - 首次启动会自动创建运行环境，需要能写入用户目录
 - 使用 Agent 功能前需要配置一个支持 OpenAI / Anthropic / Gemini 协议的模型 API（设置窗口内置预设，也支持本机 Ollama / LM Studio）
 
 ## 安装
 
-更新说明见 [`docs/release-notes-0.0.7.md`](docs/release-notes-0.0.7.md)。
+更新说明见 [`docs/release-notes-0.0.8.md`](docs/release-notes-0.0.8.md)。
 
 从 [Releases](https://github.com/LanpingTech/DefoBrowser/releases) 下载最新安装包，或直接使用更新源：
 
@@ -165,8 +169,8 @@ npm run dist
 
 ```json
 {
-  "version": "0.0.7",
-  "url": "https://lanping.tech/defo/Defo-Setup-0.0.7.exe",
+  "version": "0.0.8",
+  "url": "https://lanping.tech/defo/Defo-Setup-0.0.8.exe",
   "sha256": "<安装包 sha256>",
   "notes": "更新说明"
 }
@@ -217,7 +221,7 @@ DEFO_QA_RAIL=1 npx electron . --user-data-dir=.qa-run
 
 结果写入 `docs/qa/<版本>/rail-regression.json`。跑这套自测时产物与轨迹目录会被指向独立沙箱（`.qa-run/qa-sandbox`），不会碰到真正的下载文件。
 
-0.0.7 基线：`npm run check` 172 个文件通过语法检查，`npm test` 396 项单元测试全部通过，左栏回归自测 19/19 通过，40 条自动真实任务基准 40/40 通过。
+0.0.8 基线：`npm run check` 182 个文件通过语法检查，`npm test` 410 项单元测试全部通过，左栏回归自测 22/22 通过；升级矩阵 3/3、40 条自动真实任务基准 40/40 通过。
 
 ## 已知限制
 

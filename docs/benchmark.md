@@ -107,6 +107,10 @@
 
 0.0.7 候选版按同一口径复跑 40 条自动任务：**40/40 通过**，p50 **728 ms** / p95 **1,734 ms** / max **3,758 ms**。原始结果 `benchmarks/real-results.json` 记录 `version: 0.0.7`、`catalogVersion: 2`、`taskCount: 50`、`runCount: 40`、`manualSkipped: 10`；10 条人工指认任务只在 `--manual-only` 下执行，不混入无人值守基线。
 
+### 0.0.8 复跑（2026-12-08）
+
+0.0.8 候选版按同一口径复跑 40 条自动任务：**40/40 通过**，p50 **781 ms** / p95 **1,895 ms** / max **3,051 ms**。原始结果 `benchmarks/real-results.json` 记录 `version: 0.0.8`、`catalogVersion: 2`、`taskCount: 50`、`runCount: 40`、`manualSkipped: 10`；10 条人工指认任务仍只在 `--manual-only` 下执行，不混入无人值守基线。
+
 ### 分档看
 
 - 本地夹具单点任务稳定在 550–900 ms，四轮一致；p95 主要由等待类任务（1,447 ms）、PDF 导出和"前进后退与刷新"（1,406 ms）拉高。

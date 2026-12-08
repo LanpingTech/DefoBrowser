@@ -40,6 +40,8 @@ const approvalGlobal = document.getElementById('approval-global')
 const toggleSelectionBtn = document.getElementById('toggle-selection')
 const toggleAiPanelBtn = document.getElementById('toggle-ai-panel')
 const toggleVerticalTabsBtn = document.getElementById('toggle-vertical-tabs')
+const toggleDeepIndexBtn = document.getElementById('toggle-deep-index')
+const clearDeepIndexBtn = document.getElementById('clear-deep-index')
 const workspacesEl = document.getElementById('workspaces')
 const workspaceCount = document.getElementById('workspace-count')
 const workspaceAddBtn = document.getElementById('workspace-add')
@@ -103,9 +105,11 @@ const POLICY_LEVEL_TEXT = { allow: '允许', ask: '询问', block: '禁止' }
 const workflowsEl = document.getElementById('workflows')
 const workflowCount = document.getElementById('workflow-count')
 const refreshWorkflowsBtn = document.getElementById('refresh-workflows')
+const workflowImportBtn = document.getElementById('workflow-import')
 const siteToolkitsEl = document.getElementById('site-toolkits')
 const siteToolkitCount = document.getElementById('site-toolkit-count')
 const refreshSiteToolkitsBtn = document.getElementById('refresh-site-toolkits')
+const siteToolkitImportBtn = document.getElementById('site-toolkit-import')
 const workflowClearUnscheduledBtn = document.getElementById('workflow-clear-unscheduled')
 const scheduleModal = document.getElementById('schedule-modal')
 const scheduleNameEl = document.getElementById('schedule-name')
@@ -134,6 +138,16 @@ const refreshArtifactsBtn = document.getElementById('refresh-artifacts')
 const downloadsEl = document.getElementById('downloads')
 const downloadCount = document.getElementById('download-count')
 const downloadClear = document.getElementById('download-clear')
+const artifactSearch = document.getElementById('artifact-search')
+const artifactKind = document.getElementById('artifact-kind')
+const artifactTime = document.getElementById('artifact-time')
+const artifactTag = document.getElementById('artifact-tag')
+const artifactMetaModal = document.getElementById('artifact-meta-modal')
+const artifactMetaTags = document.getElementById('artifact-meta-tags')
+const artifactMetaNote = document.getElementById('artifact-meta-note')
+const artifactMetaArchive = document.getElementById('artifact-meta-archive')
+const artifactMetaCancel = document.getElementById('artifact-meta-cancel')
+const artifactMetaSave = document.getElementById('artifact-meta-save')
 const replayModal = document.getElementById('replay-modal')
 const replayTaskSelect = document.getElementById('replay-task')
 const replayShot = document.getElementById('replay-shot')
@@ -168,6 +182,7 @@ const modalTitleEl = document.getElementById('rail-modal-title')
 const modalMessageEl = document.getElementById('rail-modal-message')
 const modalOk = document.getElementById('rail-modal-ok')
 const modalCancel = document.getElementById('rail-modal-cancel')
+const modalExtra = document.getElementById('rail-modal-extra')
 const modalQueue = []
 let modalActive
 let modalPreviousFocus
@@ -179,9 +194,9 @@ function cleanUIText(value) {
     .replace(/electron/gi, '应用')
 }
 
-function showModal({ title = '提示', message = '', okText = '确定', cancelText, danger = false }) {
+function showModal({ title = '提示', message = '', okText = '确定', cancelText, danger = false, extraText, extraValue }) {
   return new Promise((resolve) => {
-    modalQueue.push({ title, message, okText, cancelText, danger, resolve })
+    modalQueue.push({ title, message, okText, cancelText, danger, extraText, extraValue, resolve })
     showNextModal()
   })
 }
@@ -195,6 +210,10 @@ function showNextModal() {
   modalOk.className = 'modal-btn ' + (modalActive.danger ? 'danger' : 'primary')
   modalCancel.hidden = modalActive.cancelText === undefined
   if (modalActive.cancelText !== undefined) modalCancel.textContent = modalActive.cancelText
+  if (modalExtra) {
+    modalExtra.hidden = !modalActive.extraText
+    if (modalActive.extraText) modalExtra.textContent = modalActive.extraText
+  }
   modalPreviousFocus = document.activeElement
   modalEl.hidden = false
   ;(modalActive.cancelText === undefined ? modalOk : modalCancel).focus()
@@ -218,8 +237,55 @@ function showConfirm(message, { title = '请确认', okText = '确定', danger =
   return showModal({ title, message, okText, cancelText: '取消', danger })
 }
 
+async function showPlanChoice(count) {
+  const value = await showModal({
+    title: '发现同名方案',
+    message: `有 ${count} 个方案与本机同名。覆盖会替换现有方案，改名导入会保留两份，跳过则不导入重名项。`,
+    okText: '覆盖',
+    cancelText: '跳过',
+    extraText: '改名导入',
+    extraValue: 'rename',
+    danger: true,
+  })
+  if (value === true) return 'overwrite'
+  if (value === 'rename') return 'rename'
+  return 'skip'
+}
+
+async function exportPlan(payload, label) {
+  const result = await window.workbench.exportPlan(payload)
+  if (result?.canceled) return
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '导出方案失败', '导出方案')
+    return
+  }
+  flashStatus(`已导出 ${result.count} 个方案`)
+  await showAlert(`已导出「${label}」到\n${result.path}`, '导出方案')
+}
+
+async function importPlans() {
+  const picked = await window.workbench.pickPlanImport()
+  if (picked?.canceled) return
+  if (!picked?.ok) {
+    await showAlert(picked?.error ?? '导入方案失败', '导入方案')
+    return
+  }
+  const strategy = picked.conflicts > 0 ? await showPlanChoice(picked.conflicts) : 'rename'
+  const result = await window.workbench.applyPlanImport({ importId: picked.importId, strategy })
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '导入方案失败', '导入方案')
+    return
+  }
+  await refreshWorkflows()
+  await refreshSiteToolkits()
+  await refreshSchedules()
+  flashStatus(`导入完成：新增 ${result.imported} · 覆盖 ${result.overwritten} · 改名 ${result.renamed} · 跳过 ${result.skipped}`)
+  await showAlert(`导入完成\n新增 ${result.imported} · 覆盖 ${result.overwritten} · 改名 ${result.renamed} · 跳过 ${result.skipped}`, '导入方案')
+}
+
 modalOk.addEventListener('click', () => closeModal(true))
 modalCancel.addEventListener('click', () => closeModal(false))
+modalExtra?.addEventListener('click', () => closeModal(modalActive?.extraValue))
 modalEl.addEventListener('click', (event) => {
   if (event.target === modalEl) closeModal(false)
 })
@@ -1182,6 +1248,7 @@ function renderWorkflows(error = '') {
         <button data-workflow-run="${escapeHtml(item.name)}">运行</button>
         <button data-workflow-schedule="${escapeHtml(item.name)}" title="设置定时">定时</button>
         <button data-workflow-toolkit="${escapeHtml(item.name)}" title="存为站点工具包">工具包</button>
+        <button data-workflow-export="${escapeHtml(item.name)}" title="导出为方案文件">导出</button>
         <button class="row-remove" data-workflow-delete="${escapeHtml(item.name)}" title="删除妙招">×</button>
       </div>
     </div>`
@@ -1225,6 +1292,9 @@ function renderWorkflows(error = '') {
       }
     })
   }
+  for (const button of workflowsEl.querySelectorAll('[data-workflow-export]')) {
+    button.addEventListener('click', () => { void exportPlan({ type: 'workflow', name: button.dataset.workflowExport }, button.dataset.workflowExport) })
+  }
   for (const button of workflowsEl.querySelectorAll('[data-workflow-delete]')) {
     button.addEventListener('click', async () => {
       const name = button.dataset.workflowDelete
@@ -1258,6 +1328,7 @@ function renderSiteToolkits(error = '') {
     <div class="workflow-actions">
       ${item.enabled === false ? '' : `<button data-site-toolkit-run="${escapeHtml(item.id)}" title="按工具包步骤执行一次">运行</button>`}
       <button data-site-toolkit-toggle="${escapeHtml(item.id)}" data-enabled="${item.enabled === false ? 'false' : 'true'}">${item.enabled === false ? '启用' : '停用'}</button>
+      <button data-site-toolkit-export="${escapeHtml(item.id)}" title="导出为方案文件">导出</button>
       <button class="row-remove" data-site-toolkit-remove="${escapeHtml(item.id)}" title="删除站点工具包">×</button>
     </div>
   </div>`).join('')
@@ -1290,6 +1361,9 @@ function renderSiteToolkits(error = '') {
       siteToolkits = Array.isArray(result.items) ? result.items : siteToolkits
       renderSiteToolkits()
     })
+  }
+  for (const button of siteToolkitsEl.querySelectorAll('[data-site-toolkit-export]')) {
+    button.addEventListener('click', () => { void exportPlan({ type: 'toolkit', id: button.dataset.siteToolkitExport }, button.dataset.siteToolkitExport) })
   }
   for (const button of siteToolkitsEl.querySelectorAll('[data-site-toolkit-remove]')) {
     button.addEventListener('click', async () => {
@@ -1412,6 +1486,8 @@ refreshWorkflowsBtn?.addEventListener('click', () => {
   void refreshWorkflows()
   void refreshSchedules()
 })
+workflowImportBtn?.addEventListener('click', () => { void importPlans() })
+siteToolkitImportBtn?.addEventListener('click', () => { void importPlans() })
 
 let agentAccess = { enabled: false, audit: [] }
 const auditFilters = { site: '', category: '', result: '' }
@@ -1482,11 +1558,12 @@ function renderAgentAccess() {
       : ''
     const site = entry.site ? `${entry.site} · ` : ''
     const pinpoint = entry.pinpoint ? `人工指认${entry.pinpoint.label ? `：${entry.pinpoint.label}` : ''}` : ''
+    const imported = entry.imported ? '来自导入方案' : ''
     return `<div class="agent-audit-row">
       <span class="at">${escapeHtml(at)}</span>
       <span class="${entry.ok ? 'ok' : 'bad'}">${entry.ok ? '成功' : '失败'}</span>
       <span class="space">${escapeHtml(entry.space || 'default')}</span>
-      <span class="tool">${escapeHtml(site + String(entry.tool || ''))}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}${pinpoint ? ` · ${escapeHtml(pinpoint)}` : ''}</span>
+      <span class="tool">${escapeHtml(site + String(entry.tool || ''))}${risk ? ` · ${escapeHtml(risk)}` : ''}${injection ? ` · ${escapeHtml(injection)}` : ''}${pinpoint ? ` · ${escapeHtml(pinpoint)}` : ''}${imported ? ` · ${escapeHtml(imported)}` : ''}</span>
     </div>`
   }).join('')
 }
@@ -2377,12 +2454,43 @@ document.getElementById('export-trail')?.addEventListener('click', async () => {
 
 let artifactItems = []
 let artifactRefreshTimer
+const artifactFilters = { query: '', kind: '', time: '', tag: '' }
+let artifactMetaPath = ''
+let artifactMetaPreviousFocus
 
 function artifactSize(bytes) {
   const value = Number(bytes) || 0
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
   return `${(value / 1024 / 1024).toFixed(1)} MB`
+}
+
+function artifactMatches(item) {
+  const meta = item.meta ?? {}
+  const query = artifactFilters.query.toLowerCase()
+  if (query) {
+    const haystack = [item.name, meta.note, meta.archive].filter(Boolean).join(' ').toLowerCase()
+    if (!haystack.includes(query)) return false
+  }
+  if (artifactFilters.kind && item.kind !== artifactFilters.kind) return false
+  if (artifactFilters.tag && !(meta.tags ?? []).includes(artifactFilters.tag)) return false
+  if (artifactFilters.time) {
+    const at = new Date(item.at).getTime()
+    const now = Date.now()
+    const days = artifactFilters.time === 'today' ? 1 : artifactFilters.time === '7d' ? 7 : 30
+    if (!Number.isFinite(at) || at < now - days * 86400000) return false
+  }
+  return true
+}
+
+function renderArtifactTagOptions() {
+  if (!artifactTag) return
+  const tags = [...new Set(artifactItems.flatMap(item => item.meta?.tags ?? []))].sort()
+  if (artifactFilters.tag && !tags.includes(artifactFilters.tag)) artifactFilters.tag = ''
+  artifactTag.innerHTML = '<option value="">全部标签</option>' + tags
+    .map(tag => `<option value="${escapeHtml(tag)}">${escapeHtml(tag)}</option>`)
+    .join('')
+  artifactTag.value = artifactFilters.tag
 }
 
 let downloadItems = []
@@ -2478,37 +2586,56 @@ window.workbench.onDownloads?.((items) => {
 
 function renderArtifacts() {
   if (!artifactsEl) return
-  setText(artifactCount, String(artifactItems.length))
+  renderArtifactTagOptions()
+  const visibleItems = artifactItems.filter(artifactMatches)
+  setText(artifactCount, String(visibleItems.length))
   if (artifactClear) artifactClear.hidden = artifactItems.length === 0
   if (artifactItems.length === 0) {
     artifactsEl.innerHTML = '<div class="empty">暂无产物<button class="empty-action" data-empty-action="artifacts-dir">打开产物目录</button></div>'
     return
   }
-  artifactsEl.innerHTML = artifactItems.slice(0, 60).map((item, index) => {
+  if (visibleItems.length === 0) {
+    artifactsEl.innerHTML = '<div class="empty">没有符合筛选的产物</div>'
+    return
+  }
+  artifactsEl.innerHTML = visibleItems.slice(0, 60).map((item, index) => {
     // 预览地址由主进程给，图片解码在渲染进程里完成，不占主进程。
     const preview = typeof item.previewUrl === 'string' && item.previewUrl.startsWith('defo-local://')
       ? item.previewUrl
       : ''
     const ext = String(item.ext || 'file').toUpperCase().slice(0, 4)
+    const meta = item.meta ?? {}
+    const tags = Array.isArray(meta.tags) ? meta.tags : []
     return `<div class="artifact-row" data-artifact-index="${index}">
       ${preview ? `<img class="artifact-thumb" src="${escapeHtml(preview)}" alt="" loading="lazy">` : `<span class="artifact-icon">${escapeHtml(ext)}</span>`}
       <div class="artifact-main">
         <div class="artifact-name">${escapeHtml(item.name || '')}</div>
         <div class="artifact-meta">${escapeHtml([item.kind, artifactSize(item.bytes), timeOf(item.at)].filter(Boolean).join(' · '))}</div>
+        ${meta.note ? `<div class="artifact-meta">备注：${escapeHtml(meta.note)}</div>` : ''}
+        ${meta.archive ? `<div class="artifact-meta">归档：${escapeHtml(meta.archive)}</div>` : ''}
+        ${tags.length > 0 ? `<div class="artifact-tags">${tags.map(tag => `<span class="artifact-tag">${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
+        <button class="download-action artifact-action" data-artifact-meta="${index}" title="编辑标签与备注">标签</button>
       </div>
       <button class="artifact-remove row-remove" data-artifact-remove="${index}" title="删除${escapeHtml(item.kind || '产物')}">×</button>
     </div>`
   }).join('')
   for (const row of artifactsEl.querySelectorAll('[data-artifact-index]')) {
     row.addEventListener('click', () => {
-      const item = artifactItems[Number(row.dataset.artifactIndex)]
+      const item = visibleItems[Number(row.dataset.artifactIndex)]
       if (item?.path) void window.workbench.openArtifact(item.path)
+    })
+  }
+  for (const button of artifactsEl.querySelectorAll('[data-artifact-meta]')) {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation()
+      const item = visibleItems[Number(button.dataset.artifactMeta)]
+      if (item) openArtifactMeta(item)
     })
   }
   for (const button of artifactsEl.querySelectorAll('[data-artifact-remove]')) {
     button.addEventListener('click', async (event) => {
       event.stopPropagation()
-      const item = artifactItems[Number(button.dataset.artifactRemove)]
+      const item = visibleItems[Number(button.dataset.artifactRemove)]
       if (!item) return
       const kind = item.kind || '产物'
       if (!(await showConfirm(`删除${kind}「${item.name}」？不可恢复。`, { title: `删除${kind}`, okText: '删除', danger: true }))) return
@@ -2522,6 +2649,65 @@ function renderArtifacts() {
       flashStatus(`已删除${kind}`)
     })
   }
+}
+
+function openArtifactMeta(item) {
+  artifactMetaPath = item.path
+  artifactMetaPreviousFocus = document.activeElement
+  artifactMetaTags.value = (item.meta?.tags ?? []).join(', ')
+  artifactMetaNote.value = item.meta?.note ?? ''
+  artifactMetaArchive.value = item.meta?.archive ?? ''
+  artifactMetaModal.hidden = false
+  artifactMetaTags.focus()
+}
+
+function closeArtifactMeta() {
+  artifactMetaModal.hidden = true
+  artifactMetaPath = ''
+  artifactMetaPreviousFocus?.focus?.()
+}
+
+artifactMetaCancel?.addEventListener('click', closeArtifactMeta)
+artifactMetaModal?.addEventListener('click', (event) => {
+  if (event.target === artifactMetaModal) closeArtifactMeta()
+})
+artifactMetaSave?.addEventListener('click', async () => {
+  if (!artifactMetaPath) return
+  const result = await window.workbench.setArtifactMeta(artifactMetaPath, {
+    tags: artifactMetaTags.value,
+    note: artifactMetaNote.value,
+    archive: artifactMetaArchive.value,
+  })
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '保存产物标签失败', '产物标签')
+    return
+  }
+  closeArtifactMeta()
+  await refreshArtifacts()
+  flashStatus('已保存产物标签')
+})
+document.addEventListener('keydown', (event) => {
+  if (artifactMetaModal?.hidden) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeArtifactMeta()
+  }
+}, true)
+
+for (const [element, key] of [
+  [artifactSearch, 'query'],
+  [artifactKind, 'kind'],
+  [artifactTime, 'time'],
+  [artifactTag, 'tag'],
+]) {
+  element?.addEventListener('input', () => {
+    artifactFilters[key] = element.value
+    renderArtifacts()
+  })
+  element?.addEventListener('change', () => {
+    artifactFilters[key] = element.value
+    renderArtifacts()
+  })
 }
 
 async function refreshArtifacts() {
@@ -3363,6 +3549,7 @@ function applyUiSettingsLabels() {
   if (toggleSelectionBtn) toggleSelectionBtn.textContent = `划词问 AI：${uiSettingsState.selectionEntry === false ? '关' : '开'}`
   if (toggleAiPanelBtn) toggleAiPanelBtn.textContent = `AI 面板：${uiSettingsState.aiPanel === false ? '隐藏' : '显示'}`
   if (toggleVerticalTabsBtn) toggleVerticalTabsBtn.textContent = `垂直标签：${uiSettingsState.verticalTabs === true ? '开' : '关'}`
+  if (toggleDeepIndexBtn) toggleDeepIndexBtn.textContent = `深度索引：${uiSettingsState.deepIndex === true ? '开' : '关'}`
   if (verticalTabsSection) verticalTabsSection.hidden = uiSettingsState.verticalTabs !== true
 }
 
@@ -3395,6 +3582,15 @@ async function toggleUiSetting(key) {
 toggleSelectionBtn?.addEventListener('click', () => { void toggleUiSetting('selectionEntry') })
 toggleAiPanelBtn?.addEventListener('click', () => { void toggleUiSetting('aiPanel') })
 toggleVerticalTabsBtn?.addEventListener('click', () => { void toggleUiSetting('verticalTabs') })
+toggleDeepIndexBtn?.addEventListener('click', () => { void toggleUiSetting('deepIndex') })
+clearDeepIndexBtn?.addEventListener('click', async () => {
+  const result = await window.workbench.clearDeepIndex()
+  if (!result?.ok) {
+    await showAlert(result?.error ?? '清空正文索引失败', '深度索引')
+    return
+  }
+  flashStatus(`已清除 ${result.removed ?? 0} 条正文`)
+})
 window.workbench.onUiSettings?.((settings) => {
   uiSettingsState = { ...uiSettingsState, ...(settings ?? {}) }
   applyUiSettingsLabels()

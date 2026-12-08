@@ -184,6 +184,16 @@ test('多词匹配优先覆盖更多概念，limit 生效且顺序稳定', (t) =
   assert.deepEqual(index.search('调剂 复试').map(item => item.id), all.map(item => item.id))
 })
 
+test('scrubs page body text without dropping history entries', (t) => {
+  const index = fixture(t)
+  const first = index.record({ url: 'https://example.com/a', title: '页面 A', text: '正文 A' })
+  const second = index.record({ url: 'https://example.com/b', title: '页面 B', text: '正文 B' })
+  assert.equal(index.scrubText(), 2)
+  assert.equal(index.get(first.id).text, '')
+  assert.equal(index.get(second.id).text, '')
+  assert.equal(index.search('页面').length, 2)
+})
+
 test('snippet 按命中位置截取并标记命中词', (t) => {
   const index = fixture(t)
   const text = `${'背景说明。'.repeat(40)}调剂名额已经公布，请及时查看。`

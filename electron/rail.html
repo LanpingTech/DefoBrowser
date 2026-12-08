@@ -652,6 +652,26 @@
     }
     .download-action:hover { background: var(--hover); }
     .download-remove { position: absolute; top: 50%; right: 5px; transform: translateY(-50%); }
+    .artifact-meta { margin-top: 3px; color: var(--muted); font-size: var(--fs-caption); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .artifact-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+    .artifact-tag { border-radius: 999px; padding: 1px 6px; background: rgba(47,111,223,.1); color: var(--accent); font-size: var(--fs-micro); }
+    .artifact-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .artifact-filters input, .artifact-filters select {
+      flex: 1 1 110px; min-width: 0; height: 28px; padding: 0 7px;
+      border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2);
+      color: var(--text); font: inherit; font-size: var(--fs-caption); outline: none;
+    }
+    .artifact-filters input:focus, .artifact-filters select:focus { border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
+    .artifact-meta-modal { max-width: 320px; }
+    .artifact-meta-modal label { display: grid; gap: 4px; margin-top: 9px; color: var(--muted); font-size: var(--fs-caption); }
+    .artifact-meta-modal input, .artifact-meta-modal textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2);
+      color: var(--text); font: inherit; font-size: var(--fs-body); padding: 5px 7px; outline: none;
+    }
+    .artifact-meta-modal textarea { min-height: 70px; resize: vertical; }
+    .artifact-meta-modal input:focus, .artifact-meta-modal textarea:focus { border-color: rgba(47,111,223,.55); box-shadow: 0 0 0 2px rgba(47,111,223,.1); }
+    .artifact-row .artifact-action { flex: none; }
+    .artifact-row .artifact-action:hover { background: var(--hover); }
     .replay-modal { max-width: 360px; }
     .replay-task {
       width: 100%; height: 30px; margin-top: 10px; padding: 0 8px;
@@ -948,11 +968,11 @@
       </div>
     </section>
     <section data-section="workflows">
-      <div class="section-head"><span class="section-label"><i class="chevron"></i>妙招</span><span class="section-meta"><span class="count" id="workflow-count">0</span><button class="mini" id="refresh-workflows" title="刷新妙招">↻</button></span></div>
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>妙招</span><span class="section-meta"><span class="count" id="workflow-count">0</span><button class="section-action" id="workflow-import" title="导入方案文件">导入方案</button><button class="mini" id="refresh-workflows" title="刷新妙招">↻</button></span></div>
       <div class="section-body"><div class="section-note">妙招是保存下来的自动流程，可一键运行或定时。</div><button class="login-import-all" id="workflow-clear-unscheduled" hidden>清理未定时的妙招（0）</button><div id="workflows"><div class="empty">暂无妙招</div></div></div>
     </section>
     <section data-section="site-toolkits">
-      <div class="section-head"><span class="section-label"><i class="chevron"></i>站点工具包</span><span class="section-meta"><span class="count" id="site-toolkit-count">0</span><button class="mini" id="refresh-site-toolkits" title="刷新站点工具包">↻</button></span></div>
+      <div class="section-head"><span class="section-label"><i class="chevron"></i>站点工具包</span><span class="section-meta"><span class="count" id="site-toolkit-count">0</span><button class="section-action" id="site-toolkit-import" title="导入方案文件">导入方案</button><button class="mini" id="refresh-site-toolkits" title="刷新站点工具包">↻</button></span></div>
       <div class="section-body"><div class="section-note">从妙招沉淀的站点步骤，启用后可供 Agent 复用。</div><div id="site-toolkits"><div class="empty">暂无站点工具包</div></div></div>
     </section>
     <section data-section="results">
@@ -965,7 +985,7 @@
     </section>
     <section data-section="artifacts">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>产物</span><span class="count" id="artifact-count">0</span></div>
-      <div class="section-body"><div class="artifact-actions"><button class="login-import-all" id="refresh-artifacts">刷新产物</button><button class="login-import-all" id="artifact-clear" hidden title="清空本分区里的全部文件（下载产物与步骤截图）">清空产物</button></div><div id="artifacts"><div class="empty">暂无产物</div></div></div>
+      <div class="section-body"><div class="artifact-actions"><button class="login-import-all" id="refresh-artifacts">刷新产物</button><button class="login-import-all" id="artifact-clear" hidden title="清空本分区里的全部文件（下载产物与步骤截图）">清空产物</button></div><div class="artifact-filters"><input id="artifact-search" type="search" placeholder="搜索名称或备注" aria-label="搜索产物名称或备注"><select id="artifact-kind" aria-label="按类型筛选产物"><option value="">全部类型</option><option value="产物">产物</option><option value="步骤截图">步骤截图</option></select><select id="artifact-time" aria-label="按时间筛选产物"><option value="">全部时间</option><option value="today">今天</option><option value="7d">近 7 天</option><option value="30d">近 30 天</option></select><select id="artifact-tag" aria-label="按标签筛选产物"><option value="">全部标签</option></select></div><div id="artifacts"><div class="empty">暂无产物</div></div></div>
     </section>
     <section data-section="trail">
       <div class="section-head"><span class="section-label"><i class="chevron"></i>操作轨迹</span><span class="section-meta"><span class="count" id="trail-count">0</span><button class="section-action" id="replay-trail">回放</button><button class="section-action" id="export-trail" hidden>导出</button><button class="section-action" id="clear-trail" hidden>清空</button></span></div>
@@ -981,7 +1001,20 @@
       <div class="modal-message" id="rail-modal-message"></div>
       <div class="modal-actions">
         <button class="modal-btn" id="rail-modal-cancel">取消</button>
+        <button class="modal-btn" id="rail-modal-extra" hidden>改名导入</button>
         <button class="modal-btn primary" id="rail-modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="artifact-meta-modal" hidden>
+    <div class="modal artifact-meta-modal" role="dialog" aria-modal="true" aria-labelledby="artifact-meta-title">
+      <div class="modal-title" id="artifact-meta-title">产物标签与备注</div>
+      <label>标签（逗号分隔）<input id="artifact-meta-tags" autocomplete="off" spellcheck="false"></label>
+      <label>备注<textarea id="artifact-meta-note" spellcheck="false"></textarea></label>
+      <label>归档到任务<input id="artifact-meta-archive" autocomplete="off" spellcheck="false"></label>
+      <div class="modal-actions">
+        <button class="modal-btn" id="artifact-meta-cancel">取消</button>
+        <button class="modal-btn primary" id="artifact-meta-save">保存</button>
       </div>
     </div>
   </div>
@@ -1115,6 +1148,8 @@
         <button id="toggle-selection">划词问 AI：开</button>
         <button id="toggle-ai-panel">AI 面板：显示</button>
         <button id="toggle-vertical-tabs">垂直标签：关</button>
+        <button id="toggle-deep-index" title="开启后会把打开过的页面正文写入本机检索索引">深度索引：关</button>
+        <button id="clear-deep-index" title="只清除历史索引里的页面正文，保留网址与标题">清空正文索引</button>
         <button data-more-action="devtools">开发者工具</button>
         <div class="sep"></div>
         <button data-more-action="models">模型设置</button>

@@ -333,6 +333,18 @@ export class HistoryIndex {
     this.flush()
   }
 
+  // 关闭深度索引时只清正文，不丢历史条目与标题。
+  scrubText() {
+    let changed = 0
+    for (const entry of this.entries) {
+      if (!entry.text) continue
+      entry.text = ''
+      changed += 1
+    }
+    if (changed > 0) this.flush()
+    return changed
+  }
+
   search(query, { limit = 20, now = new Date() } = {}) {
     const { text, from, to } = parseTimeRange(query, now)
     const concepts = buildConcepts(text)

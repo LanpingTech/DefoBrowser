@@ -12,6 +12,9 @@ import { startBridge } from './bridge-server.js'
 import { startAgentServer } from './agent-server.js'
 import { DownloadManager } from './download-manager.js'
 import { FindController } from './find-controller.js'
+import { SearchHost } from './search-host.js'
+import { ArtifactMetaStore } from './artifact-meta.js'
+import { PLAN_CONFLICT_STRATEGIES, decodePlanFile, encodePlanFile } from './plan-portability.js'
 import { LoginProfileStore } from './login-profiles.js'
 import { writeCsv, writeXlsx } from './export.js'
 import {
@@ -188,10 +191,16 @@ const TAB_GROUPS_FILE = process.env.DEFO_TAB_GROUPS_FILE || join(app.getPath('us
 const SITE_LEARNINGS_FILE = process.env.DEFO_SITE_LEARNINGS_FILE || join(app.getPath('userData'), 'site-learnings.json')
 const HUMAN_TABS_FILE = process.env.DEFO_HUMAN_TABS_FILE || join(app.getPath('userData'), 'human-tabs.json')
 const DATA_FLOW_FILE = process.env.DEFO_DATA_FLOW_FILE || join(app.getPath('userData'), 'data-flow.json')
+const artifactMeta = new ArtifactMetaStore(join(app.getPath('userData'), 'artifact-meta.json'))
 const historyIndex = new HistoryIndex(HISTORY_INDEX_FILE)
 const bookmarkStore = new BookmarkStore(BOOKMARKS_FILE)
 const bookmarkIndex = new BookmarkIndex({ file: BOOKMARK_INDEX_FILE })
 try { bookmarkIndex.upsert(bookmarkStore.list()) } catch {}
+const searchHost = new SearchHost({
+  bookmarkFile: BOOKMARK_INDEX_FILE,
+  historyFile: HISTORY_INDEX_FILE,
+  fallback: (kind, query, options) => (kind === 'bookmarks' ? bookmarkIndex.search(query, options) : historyIndex.search(query, options)),
+})
 function syncBookmarkIndex() {
   try {
     bookmarkIndex.clear()
@@ -226,17 +235,21 @@ function discoverExtensions() {
   return { roots, ...result, extensions: [...byId.values()] }
 }
 
-function unifiedSearch(query) {
+async function unifiedSearch(query) {
   const text = String(query ?? '').trim().slice(0, 200)
   if (!text) return { query: text, bookmarks: [], history: [], sessions: [] }
   const lower = text.toLowerCase()
-  const bookmarks = bookmarkIndex.search(text, { limit: 8 }).map(item => ({
+  const [bookmarkHits, historyHits] = await Promise.all([
+    searchHost.searchWithFallback('bookmarks', text, { limit: 8 }),
+    searchHost.searchWithFallback('history', text, { limit: 8 }),
+  ])
+  const bookmarks = bookmarkHits.map(item => ({
     id: item.id,
     title: item.title || item.url,
     url: item.url,
     snippet: item.snippet,
   }))
-  const history = historyIndex.search(text, { limit: 8 }).map(item => ({
+  const history = historyHits.map(item => ({
     id: item.id,
     title: item.title || item.url,
     url: item.url,
@@ -381,6 +394,9 @@ function listAgentWorkflows() {
   return items.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
 }
 
+const pendingPlanImports = new Map()
+const PLAN_IMPORT_TTL_MS = 10 * 60 * 1000
+
 function readAgentWorkflow(name) {
   const value = String(name ?? '').trim()
   if (!value) throw new Error('妙招名称不能为空')
@@ -389,6 +405,125 @@ function readAgentWorkflow(name) {
   const workflow = JSON.parse(readFileSync(file, 'utf8'))
   if (!workflow || !Array.isArray(workflow.steps)) throw new Error('妙招内容不完整')
   return workflow
+}
+
+function planFromToolkit(item) {
+  if (!item) throw new Error('站点工具包不存在')
+  return {
+    type: 'toolkit',
+    site: item.site,
+    name: item.name,
+    enabled: item.enabled !== false,
+    steps: item.steps,
+    ...(item.notes ? { notes: item.notes } : {}),
+  }
+}
+
+function planFromWorkflow(name) {
+  const workflow = readAgentWorkflow(name)
+  return {
+    type: 'workflow',
+    ...(workflow.site ? { site: workflow.site } : {}),
+    name: workflow.name || String(name),
+    enabled: true,
+    steps: workflow.steps,
+  }
+}
+
+function planExportPlans(payload) {
+  const type = String(payload?.type ?? '')
+  if (type === 'toolkit') return [planFromToolkit(siteLearningStore.get(String(payload?.id ?? '')))]
+  if (type === 'workflow') return [planFromWorkflow(payload?.name)]
+  throw new Error('方案类型必须是 toolkit 或 workflow')
+}
+
+function planConflictMap(plans) {
+  const toolkits = new Set(siteLearningStore.list().map(item => `${item.site}:${item.name}`))
+  const workflows = new Set(listAgentWorkflows().map(item => item.name))
+  return plans.map(plan => ({
+    ...plan,
+    conflict: plan.type === 'toolkit'
+      ? toolkits.has(`${plan.site}:${plan.name}`)
+      : workflows.has(plan.name),
+  }))
+}
+
+function planNameExists(plan, name) {
+  if (plan.type === 'toolkit') return siteLearningStore.list().some(item => item.site === plan.site && item.name === name)
+  return existsSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name)))
+}
+
+function renamedPlanName(plan) {
+  let candidate = `${plan.name}（导入）`
+  let index = 2
+  while (planNameExists(plan, candidate)) {
+    candidate = `${plan.name}（导入${index}）`
+    index += 1
+  }
+  return candidate
+}
+
+function applyImportedPlans(plans, strategy) {
+  const counts = { imported: 0, overwritten: 0, renamed: 0, skipped: 0 }
+  for (const plan of plans) {
+    const existing = plan.type === 'toolkit'
+      ? siteLearningStore.list().find(item => item.site === plan.site && item.name === plan.name)
+      : undefined
+    const conflict = plan.type === 'toolkit' ? Boolean(existing) : planNameExists(plan, plan.name)
+    if (conflict && strategy === 'skip') {
+      counts.skipped += 1
+      continue
+    }
+    let name = plan.name
+    let id
+    if (conflict && strategy === 'rename') {
+      name = renamedPlanName(plan)
+      counts.renamed += 1
+    } else if (conflict && strategy === 'overwrite') {
+      id = existing?.id
+      counts.overwritten += 1
+    } else {
+      counts.imported += 1
+    }
+    if (plan.type === 'toolkit') {
+      siteLearningStore.save({
+        ...(id ? { id } : {}),
+        site: plan.site,
+        name,
+        steps: plan.steps,
+        enabled: plan.enabled,
+        notes: plan.notes ?? '',
+        sourceWorkflow: '导入方案',
+      })
+      continue
+    }
+    mkdirSync(AGENT_WORKFLOW_DIR, { recursive: true })
+    writeFileSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name)), `${JSON.stringify({
+      version: 1,
+      name,
+      site: plan.site ?? '',
+      updatedAt: new Date().toISOString(),
+      steps: plan.steps,
+      source: 'import',
+    }, null, 2)}\n`, 'utf8')
+  }
+  return counts
+}
+
+function recordPlanImportAudit(counts) {
+  const entry = {
+    at: new Date().toISOString(),
+    space: '导入方案',
+    tool: 'plan_import',
+    ok: true,
+    category: 'read',
+    policy: 'allow',
+    imported: true,
+    ...counts,
+  }
+  agentAudit.push(entry)
+  if (agentAudit.length > 30) agentAudit.splice(0, agentAudit.length - 30)
+  if (railView && !railView.webContents.isDestroyed()) railView.webContents.send('workbench:agent-audit', entry)
 }
 
 function normalizeWorkflowSchedule(value) {  const name = String(value?.name ?? '').trim().slice(0, 80)
@@ -798,6 +933,7 @@ async function listArtifacts() {
     { dir: TRAIL_DIR, kind: '步骤截图' },
   ]
   const items = []
+  const allPaths = new Set()
   for (const source of sources) {
     let entries = []
     try { entries = await readdir(source.dir, { withFileTypes: true }) } catch { continue }
@@ -807,6 +943,7 @@ async function listArtifacts() {
       let info
       try { info = await stat(file) } catch { continue }
       const ext = extname(entry.name).slice(1).toLowerCase()
+      allPaths.add(file)
       items.push({
         name: entry.name,
         path: file,
@@ -818,7 +955,9 @@ async function listArtifacts() {
       })
     }
   }
-  const latest = items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 120)
+  artifactMeta.prune(allPaths)
+  const latest = items.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 300)
+  for (const item of latest) item.meta = artifactMeta.get(item.path)
   // 缩略图不在主进程解码：只给渲染进程一个本地地址，
   // 图片解码发生在渲染进程那条线程上，主进程不再卡。
   for (const item of latest) {
@@ -3213,6 +3352,7 @@ async function createWindow() {
   })
 
   applyUiSettings()
+  if (uiSettings.get().deepIndex !== true) historyIndex.scrubText()
   layout()
   dshSessionsTimer = setInterval(() => { void refreshDshSessions() }, 3000)
   dataFlowTimer = setInterval(() => { void pollDataFlowTurn() }, 4000)
@@ -3643,12 +3783,14 @@ async function createWindow() {
       let title = ''
       let text = ''
       try { title = current.getTitle() } catch {}
-      try {
-        text = current.executeJavaScript(`(() => {
-          const value = String(document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim()
-          return value.slice(0, 1200)
-        })()`, true)
-      } catch {}
+      if (uiSettings.get().deepIndex === true) {
+        try {
+          text = current.executeJavaScript(`(() => {
+            const value = String(document.body?.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim()
+            return value.slice(0, 1200)
+          })()`, true)
+        } catch {}
+      }
       Promise.resolve(text).then((value) => {
         historyIndex.record({ url, title, text: String(value ?? ''), visitedAt: now })
       }).catch(() => historyIndex.record({ url, title, text: '', visitedAt: now }))
@@ -4518,6 +4660,7 @@ async function createWindow() {
             { key: 'requestId', label: '请求 ID' },
             { key: 'injectionCount', label: '可疑指令' },
             { key: 'pinpoint', label: '人工指认' },
+            { key: 'imported', label: '导入方案' },
           ],
           rows: auditCsvRows(entries),
         })
@@ -4602,6 +4745,19 @@ async function createWindow() {
     notifyRailRefresh('policy')
     return agentPolicyState()
   })
+  ipcMain.handle('workbench:artifact-meta-set', (event, filePath, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    if (!isAllowedArtifactPath(filePath)) return { ok: false, error: '文件不在产物目录中' }
+    const meta = artifactMeta.set(filePath, payload && typeof payload === 'object' ? payload : {})
+    notifyRailRefresh('artifacts')
+    return { ok: true, meta }
+  })
+  ipcMain.handle('workbench:artifact-meta-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const removed = artifactMeta.clear()
+    notifyRailRefresh('artifacts')
+    return { ok: true, removed }
+  })
   ipcMain.handle('workbench:open-artifact', async (event, filePath) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     if (!isAllowedArtifactPath(filePath)) return { ok: false, error: '文件不在产物目录中' }
@@ -4635,6 +4791,7 @@ async function createWindow() {
     }
     // 步骤截图被删后，引用它的轨迹条目会变成打不开的记录，一并去掉。
     const removedEntries = inTrail ? dropTrailEntriesForScreenshots(trailHistory, [target]) : 0
+    artifactMeta.remove(target)
     log(`artifact removed: kind=${inArtifacts ? 'download' : 'trail'} trailEntries=${removedEntries}`)
     notifyRailRefresh('artifacts')
     notifyRailRefresh('trail')
@@ -4647,6 +4804,7 @@ async function createWindow() {
     const downloads = await clearFilesInDirectoryAsync(ARTIFACTS_DIR)
     const trailFiles = await clearFilesInDirectoryAsync(TRAIL_DIR)
     const removedEntries = dropTrailEntriesForScreenshots(trailHistory, trailShots)
+    artifactMeta.prune([...listFilesInDirectory(ARTIFACTS_DIR), ...listFilesInDirectory(TRAIL_DIR)])
     log(`artifacts cleared: downloads=${downloads.removed} screenshots=${trailFiles.removed} trailEntries=${removedEntries} failed=${downloads.failed + trailFiles.failed}`)
     const failed = downloads.failed + trailFiles.failed
     if (failed) {
@@ -4699,6 +4857,71 @@ async function createWindow() {
   ipcMain.handle('workbench:workflows', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, workflows: listAgentWorkflows() }
+  })
+  ipcMain.handle('workbench:plan-export', async (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const plans = planExportPlans(payload)
+      const text = encodePlanFile(plans, { appVersion: APP_VERSION })
+      const name = plans.length === 1 ? plans[0].name : `defo-plans-${new Date().toISOString().slice(0, 10)}`
+      const selection = await dialog.showSaveDialog({
+        title: '导出方案文件',
+        defaultPath: join(app.getPath('downloads'), `${String(name).replace(/[\\/:*?"<>|]+/g, '-')}.defo-plan.json`),
+        filters: [{ name: 'Defo 方案文件', extensions: ['json'] }],
+      })
+      if (selection.canceled || !selection.filePath) return { ok: false, canceled: true, error: '已取消导出' }
+      writeFileSync(selection.filePath, text, 'utf8')
+      return { ok: true, path: selection.filePath, count: plans.length }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:plan-import-pick', async (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    try {
+      const selection = await dialog.showOpenDialog({
+        title: '导入方案文件',
+        properties: ['openFile'],
+        filters: [{ name: 'Defo 方案文件', extensions: ['json'] }],
+      })
+      if (selection.canceled || selection.filePaths.length === 0) return { ok: false, canceled: true, error: '已取消导入' }
+      const decoded = decodePlanFile(readFileSync(selection.filePaths[0], 'utf8'))
+      const importId = `plan-import-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+      const plans = planConflictMap(decoded.plans)
+      pendingPlanImports.set(importId, { plans, createdAt: Date.now(), path: selection.filePaths[0] })
+      return {
+        ok: true,
+        importId,
+        path: selection.filePaths[0],
+        plans: plans.map(plan => ({ type: plan.type, site: plan.site ?? '', name: plan.name, conflict: plan.conflict })),
+        conflicts: plans.filter(plan => plan.conflict).length,
+      }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
+  })
+  ipcMain.handle('workbench:plan-import-apply', (event, payload) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    const importId = String(payload?.importId ?? '')
+    const strategy = String(payload?.strategy ?? '')
+    const pending = pendingPlanImports.get(importId)
+    if (!pending) return { ok: false, error: '导入会话已失效，请重新选择文件' }
+    if (Date.now() - pending.createdAt > PLAN_IMPORT_TTL_MS) {
+      pendingPlanImports.delete(importId)
+      return { ok: false, error: '导入会话已过期，请重新选择文件' }
+    }
+    if (!PLAN_CONFLICT_STRATEGIES.includes(strategy)) return { ok: false, error: '冲突处理方式无效' }
+    try {
+      const counts = applyImportedPlans(pending.plans, strategy)
+      pendingPlanImports.delete(importId)
+      recordPlanImportAudit(counts)
+      notifyRailRefresh('site-toolkits')
+      notifyRailRefresh('workflows')
+      notifyWorkflowSchedules()
+      return { ok: true, ...counts }
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) }
+    }
   })
   ipcMain.handle('workbench:workflow-run', async (event, name, params) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
@@ -5158,19 +5381,24 @@ async function createWindow() {
   })
   ipcMain.handle('workbench:ui-setting-set', (event, key, value) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
-    if (!['selectionEntry', 'aiPanel', 'railVisible', 'verticalTabs'].includes(key)) return { ok: false, error: '未知设置' }
+    if (!['selectionEntry', 'aiPanel', 'railVisible', 'verticalTabs', 'deepIndex'].includes(key)) return { ok: false, error: '未知设置' }
     const settings = uiSettings.set(key, value === true)
+    if (key === 'deepIndex' && value !== true) historyIndex.scrubText()
     applyUiSettings()
     return { ok: true, settings }
+  })
+  ipcMain.handle('workbench:deep-index-clear', (event) => {
+    if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
+    return { ok: true, removed: historyIndex.scrubText() }
   })
   ipcMain.handle('workbench:bookmarks-list', (event) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     return { ok: true, bookmarks: bookmarkStore.list() }
   })
-  ipcMain.handle('workbench:unified-search', (event, query) => {
+  ipcMain.handle('workbench:unified-search', async (event, query) => {
     if (event.sender !== railView.webContents) return { ok: false, error: 'unauthorized' }
     try {
-      return { ok: true, ...unifiedSearch(query) }
+      return { ok: true, ...(await unifiedSearch(query)) }
     } catch (error) {
       return { ok: false, error: String(error?.message || error), query: '', bookmarks: [], history: [], sessions: [] }
     }
@@ -5620,6 +5848,50 @@ async function createWindow() {
       removeWorkflowFile: (name) => {
         try { unlinkSync(join(AGENT_WORKFLOW_DIR, workflowFileName(name))) } catch {}
       },
+      seedToolkit: (item) => {
+        const saved = siteLearningStore.save(item)
+        notifyRailRefresh('site-toolkits')
+        return saved
+      },
+      removeToolkit: (id) => {
+        const removed = siteLearningStore.remove(id)
+        notifyRailRefresh('site-toolkits')
+        return removed
+      },
+      planExportToPath: (payload, filePath) => {
+        const plans = planExportPlans(payload)
+        writeFileSync(filePath, encodePlanFile(plans, { appVersion: APP_VERSION }), 'utf8')
+        return { ok: true, count: plans.length, path: filePath }
+      },
+      planImportFromPath: (filePath, strategy = 'rename') => {
+        try {
+          const decoded = decodePlanFile(readFileSync(filePath, 'utf8'))
+          const plans = planConflictMap(decoded.plans)
+          if (!PLAN_CONFLICT_STRATEGIES.includes(strategy)) return { ok: false, error: '冲突处理方式无效' }
+          const counts = applyImportedPlans(plans, strategy)
+          recordPlanImportAudit(counts)
+          notifyRailRefresh('site-toolkits')
+          notifyRailRefresh('workflows')
+          notifyWorkflowSchedules()
+          return { ok: true, ...counts }
+        } catch (error) {
+          return { ok: false, error: String(error?.message || error) }
+        }
+      },
+      setArtifactMeta: (filePath, payload) => {
+        const meta = artifactMeta.set(filePath, payload)
+        notifyRailRefresh('artifacts')
+        return meta
+      },
+      getArtifactMeta: (filePath) => artifactMeta.get(filePath),
+      setDeepIndex: (value) => {
+        const settings = uiSettings.set('deepIndex', value === true)
+        if (value !== true) historyIndex.scrubText()
+        applyUiSettings()
+        return settings
+      },
+      recordHistory: (entry) => historyIndex.record(entry),
+      historyEntry: (url) => historyIndex.entries.find(entry => entry.url === url),
       seedPassword: (entry) => {
         const result = getPasswordVault().upsert([entry])
         notifyRailRefresh('passwords')
@@ -5737,6 +6009,7 @@ async function shutdown(code) {
   if (pinpointPending) finishPinpoint(pinpointPending.id, null)
   try { if (humanTabsSaveTimer) { clearTimeout(humanTabsSaveTimer); humanTabsSaveTimer = undefined } if (viewHost) saveHumanTabs(HUMAN_TABS_FILE, humanTabsFromRecords([...viewHost.views.values()], workspaceStore.get().activeId)) } catch {}
   try { historyIndex.close() } catch {}
+  try { searchHost?.close() } catch {}
   try { downloadManager?.dispose() } catch {}
   try { closeContextPanel() } catch {}
   try { dshChild?.kill() } catch {}

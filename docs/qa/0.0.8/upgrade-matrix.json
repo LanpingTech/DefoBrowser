@@ -1,0 +1,466 @@
+{
+  "version": "0.0.8",
+  "at": "2026-12-08T00:13:17.838Z",
+  "allPassed": true,
+  "paths": [
+    {
+      "from": "0.0.5",
+      "to": "0.0.8",
+      "root": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8",
+      "appDir": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\app",
+      "userData": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\userdata",
+      "dshHome": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\dsh",
+      "installer": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.5.exe",
+      "upgradeInstaller": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.8.exe",
+      "seedMarker": "4093baa8-96d9-4cd6-a0b5-ee4da751aa39",
+      "backup": {
+        "ui-settings.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\ui-settings.json",
+          "bytes": 122,
+          "sha256": "f7b612e99b7e464122fdf8fd8b01202fa4b1a0203d9eecfe3e85f450dee3dc92"
+        },
+        "workspaces.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\workspaces.json",
+          "bytes": 172,
+          "sha256": "405aa5d56a26d5e2d60fa07b48a7588f960d0667a17208e6e3577091f6d0b86a"
+        },
+        "tab-groups.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\tab-groups.json",
+          "bytes": 87,
+          "sha256": "6c46c5b24ab2d89cff03e061c5d1caabfa6cdaa4a7ff9c72ae37e18a83b117c0"
+        },
+        "bookmarks.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\bookmarks.json",
+          "bytes": 145,
+          "sha256": "3b43a8248fb41af5fec011d6ded5ce7b328adc34ba95f9fcb285ff8523500062"
+        },
+        "history-index.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\history-index.json",
+          "bytes": 88,
+          "sha256": "79eff2b857c14ef1ba47047e2b64a5f1e5865571b16e587d37000f893f5093df"
+        },
+        "login-profiles.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\login-profiles.json",
+          "bytes": 89,
+          "sha256": "1672e2b0cf093b63d62e10d2c907d46c78c604040b59fac3846046da107813e6"
+        },
+        "session-tabs.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\session-tabs.json",
+          "bytes": 85,
+          "sha256": "0c94c3f8d9f72b5baf1c0b00bd4ef7628c230fdd866526d0b7a37f7e4698f5ad"
+        },
+        "human-tabs.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\human-tabs.json",
+          "bytes": 85,
+          "sha256": "0c94c3f8d9f72b5baf1c0b00bd4ef7628c230fdd866526d0b7a37f7e4698f5ad"
+        },
+        "site-learnings.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\site-learnings.json",
+          "bytes": 86,
+          "sha256": "b71f5b34eb00d7444e544def96ceccf3f5f126388ef29456ff30aabea0fa5c93"
+        },
+        "data-flow.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\data-flow.json",
+          "bytes": 88,
+          "sha256": "79eff2b857c14ef1ba47047e2b64a5f1e5865571b16e587d37000f893f5093df"
+        },
+        "password-vault.bin": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\password-vault.bin",
+          "bytes": 51,
+          "sha256": "7de27adb9ce039d03cbb9771d7c0b8c02217d8a5ce2b5105fedb92bb026e44cd"
+        },
+        "artifact": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\artifact",
+          "bytes": 46,
+          "sha256": "3643559b9695454160736eeddd671ff0a497979075372a9b300bf1a41bab1745"
+        },
+        "trail": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\trail",
+          "bytes": 43,
+          "sha256": "05fc514c66f6799585dfa2515300fc274cb214108780f924116d7560c67b32c3"
+        },
+        "partition-cookies": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\partition-cookies",
+          "bytes": 45,
+          "sha256": "a8e566bad96f3f5cf0584050c9215a4534700e286a72e6e375c5107e6e1309ea"
+        },
+        "dsh-session": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.5-to-0.0.8\\backup\\dsh-session",
+          "bytes": 72,
+          "sha256": "6a37050ebc780049b5889275a4a6d1ffbebc2324235ed000e22bad2046f0bb07"
+        }
+      },
+      "oldVersion": "0.0.5",
+      "newVersion": "0.0.8",
+      "preserved": {
+        "ui-settings.json": {
+          "ok": true,
+          "sha256": "f7b612e99b7e464122fdf8fd8b01202fa4b1a0203d9eecfe3e85f450dee3dc92"
+        },
+        "workspaces.json": {
+          "ok": true,
+          "sha256": "405aa5d56a26d5e2d60fa07b48a7588f960d0667a17208e6e3577091f6d0b86a"
+        },
+        "tab-groups.json": {
+          "ok": true,
+          "sha256": "6c46c5b24ab2d89cff03e061c5d1caabfa6cdaa4a7ff9c72ae37e18a83b117c0"
+        },
+        "bookmarks.json": {
+          "ok": true,
+          "sha256": "3b43a8248fb41af5fec011d6ded5ce7b328adc34ba95f9fcb285ff8523500062"
+        },
+        "history-index.json": {
+          "ok": true,
+          "sha256": "79eff2b857c14ef1ba47047e2b64a5f1e5865571b16e587d37000f893f5093df"
+        },
+        "login-profiles.json": {
+          "ok": true,
+          "sha256": "1672e2b0cf093b63d62e10d2c907d46c78c604040b59fac3846046da107813e6"
+        },
+        "session-tabs.json": {
+          "ok": true,
+          "sha256": "0c94c3f8d9f72b5baf1c0b00bd4ef7628c230fdd866526d0b7a37f7e4698f5ad"
+        },
+        "human-tabs.json": {
+          "ok": true,
+          "sha256": "0c94c3f8d9f72b5baf1c0b00bd4ef7628c230fdd866526d0b7a37f7e4698f5ad"
+        },
+        "site-learnings.json": {
+          "ok": true,
+          "sha256": "b71f5b34eb00d7444e544def96ceccf3f5f126388ef29456ff30aabea0fa5c93"
+        },
+        "data-flow.json": {
+          "ok": true,
+          "sha256": "79eff2b857c14ef1ba47047e2b64a5f1e5865571b16e587d37000f893f5093df"
+        },
+        "password-vault.bin": {
+          "ok": true,
+          "sha256": "7de27adb9ce039d03cbb9771d7c0b8c02217d8a5ce2b5105fedb92bb026e44cd"
+        },
+        "artifact": {
+          "ok": true,
+          "sha256": "3643559b9695454160736eeddd671ff0a497979075372a9b300bf1a41bab1745"
+        },
+        "trail": {
+          "ok": true,
+          "sha256": "05fc514c66f6799585dfa2515300fc274cb214108780f924116d7560c67b32c3"
+        },
+        "partition-cookies": {
+          "ok": true,
+          "sha256": "a8e566bad96f3f5cf0584050c9215a4534700e286a72e6e375c5107e6e1309ea"
+        },
+        "dsh-session": {
+          "ok": true,
+          "sha256": "6a37050ebc780049b5889275a4a6d1ffbebc2324235ed000e22bad2046f0bb07"
+        }
+      },
+      "ok": true
+    },
+    {
+      "from": "0.0.6",
+      "to": "0.0.8",
+      "root": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8",
+      "appDir": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\app",
+      "userData": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\userdata",
+      "dshHome": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\dsh",
+      "installer": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.6.exe",
+      "upgradeInstaller": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.8.exe",
+      "seedMarker": "1dbf2909-5bb8-4ad2-b389-cf27ae1e8a33",
+      "backup": {
+        "ui-settings.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\ui-settings.json",
+          "bytes": 122,
+          "sha256": "5b8005ec6ffe68ebc0e4f69792ebd7fdf582cea384929c79ec49ca82502b59ec"
+        },
+        "workspaces.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\workspaces.json",
+          "bytes": 172,
+          "sha256": "dd7554dd95971912d6ec272d1fc223c3e0412806e8c27f2d38ddd1b682e39317"
+        },
+        "tab-groups.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\tab-groups.json",
+          "bytes": 87,
+          "sha256": "289eab1bfaf8b16ae633acfd201048160ef4624abccdd06310dea37e3786e4ed"
+        },
+        "bookmarks.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\bookmarks.json",
+          "bytes": 145,
+          "sha256": "59de29a1d7b3da4db1afd3f747c73e0361c2f4d7a00c879b961e793fa3830f62"
+        },
+        "history-index.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\history-index.json",
+          "bytes": 88,
+          "sha256": "2029b118d0a7459f2b03591b1f3d6c66ffc3abad57a23846bf477f5ec9a84714"
+        },
+        "login-profiles.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\login-profiles.json",
+          "bytes": 89,
+          "sha256": "772f0b6a50742cd802296466e908c5fd7aa7b312c17da19b597d823366df5098"
+        },
+        "session-tabs.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\session-tabs.json",
+          "bytes": 85,
+          "sha256": "3d1bc738ebd405d898f29e843d24bc6f4889a01786fe9cefd86ed12493bf359d"
+        },
+        "human-tabs.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\human-tabs.json",
+          "bytes": 85,
+          "sha256": "3d1bc738ebd405d898f29e843d24bc6f4889a01786fe9cefd86ed12493bf359d"
+        },
+        "site-learnings.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\site-learnings.json",
+          "bytes": 86,
+          "sha256": "d8d953c1d02d3db00731d9275de19ea43daecd429a19e58df64ec38d730ad70f"
+        },
+        "data-flow.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\data-flow.json",
+          "bytes": 88,
+          "sha256": "2029b118d0a7459f2b03591b1f3d6c66ffc3abad57a23846bf477f5ec9a84714"
+        },
+        "password-vault.bin": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\password-vault.bin",
+          "bytes": 51,
+          "sha256": "f226d67850bc4bb0aee8b8b9b45c41c8f8a19bf26b1bc168689541be07444e3b"
+        },
+        "artifact": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\artifact",
+          "bytes": 46,
+          "sha256": "f6282e88273c3f54d6345928dc557afc546fad4109790f0b451dddb268243ee6"
+        },
+        "trail": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\trail",
+          "bytes": 43,
+          "sha256": "d34559e051de86c0d30643af148f5faaa2b6d7e7513ef9d6a5589d1c694bceea"
+        },
+        "partition-cookies": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\partition-cookies",
+          "bytes": 45,
+          "sha256": "d82202a226739716cea63adb9e56d713e187ade6379cfb0fbdd661851cdcb598"
+        },
+        "dsh-session": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.6-to-0.0.8\\backup\\dsh-session",
+          "bytes": 72,
+          "sha256": "9d20efe61cfd834be56da0efc6506c2ab94fbb658ab368c6e1b2ba2cdc2c0d53"
+        }
+      },
+      "oldVersion": "0.0.6",
+      "newVersion": "0.0.8",
+      "preserved": {
+        "ui-settings.json": {
+          "ok": true,
+          "sha256": "5b8005ec6ffe68ebc0e4f69792ebd7fdf582cea384929c79ec49ca82502b59ec"
+        },
+        "workspaces.json": {
+          "ok": true,
+          "sha256": "dd7554dd95971912d6ec272d1fc223c3e0412806e8c27f2d38ddd1b682e39317"
+        },
+        "tab-groups.json": {
+          "ok": true,
+          "sha256": "289eab1bfaf8b16ae633acfd201048160ef4624abccdd06310dea37e3786e4ed"
+        },
+        "bookmarks.json": {
+          "ok": true,
+          "sha256": "59de29a1d7b3da4db1afd3f747c73e0361c2f4d7a00c879b961e793fa3830f62"
+        },
+        "history-index.json": {
+          "ok": true,
+          "sha256": "2029b118d0a7459f2b03591b1f3d6c66ffc3abad57a23846bf477f5ec9a84714"
+        },
+        "login-profiles.json": {
+          "ok": true,
+          "sha256": "772f0b6a50742cd802296466e908c5fd7aa7b312c17da19b597d823366df5098"
+        },
+        "session-tabs.json": {
+          "ok": true,
+          "sha256": "3d1bc738ebd405d898f29e843d24bc6f4889a01786fe9cefd86ed12493bf359d"
+        },
+        "human-tabs.json": {
+          "ok": true,
+          "sha256": "3d1bc738ebd405d898f29e843d24bc6f4889a01786fe9cefd86ed12493bf359d"
+        },
+        "site-learnings.json": {
+          "ok": true,
+          "sha256": "d8d953c1d02d3db00731d9275de19ea43daecd429a19e58df64ec38d730ad70f"
+        },
+        "data-flow.json": {
+          "ok": true,
+          "sha256": "2029b118d0a7459f2b03591b1f3d6c66ffc3abad57a23846bf477f5ec9a84714"
+        },
+        "password-vault.bin": {
+          "ok": true,
+          "sha256": "f226d67850bc4bb0aee8b8b9b45c41c8f8a19bf26b1bc168689541be07444e3b"
+        },
+        "artifact": {
+          "ok": true,
+          "sha256": "f6282e88273c3f54d6345928dc557afc546fad4109790f0b451dddb268243ee6"
+        },
+        "trail": {
+          "ok": true,
+          "sha256": "d34559e051de86c0d30643af148f5faaa2b6d7e7513ef9d6a5589d1c694bceea"
+        },
+        "partition-cookies": {
+          "ok": true,
+          "sha256": "d82202a226739716cea63adb9e56d713e187ade6379cfb0fbdd661851cdcb598"
+        },
+        "dsh-session": {
+          "ok": true,
+          "sha256": "9d20efe61cfd834be56da0efc6506c2ab94fbb658ab368c6e1b2ba2cdc2c0d53"
+        }
+      },
+      "ok": true
+    },
+    {
+      "from": "0.0.7",
+      "to": "0.0.8",
+      "root": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8",
+      "appDir": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\app",
+      "userData": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\userdata",
+      "dshHome": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\dsh",
+      "installer": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.7.exe",
+      "upgradeInstaller": "D:\\智能浏览器\\workbench\\dist\\Defo-Setup-0.0.8.exe",
+      "seedMarker": "992facb9-a7b3-48e7-a327-b8bf1d2ebdf5",
+      "backup": {
+        "ui-settings.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\ui-settings.json",
+          "bytes": 122,
+          "sha256": "9631922ce381ae053de457a19da18faa0289504832109f7cfc51450f3af5cb9f"
+        },
+        "workspaces.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\workspaces.json",
+          "bytes": 172,
+          "sha256": "b120e36c8d4fb2fac22070675bae579792f77b58578d7dce54ece4b8cc6cac4b"
+        },
+        "tab-groups.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\tab-groups.json",
+          "bytes": 87,
+          "sha256": "9446aa5a06383dfc9cad2af2c4445057d1ff731d677ebf8b2ffde2edbf0b8149"
+        },
+        "bookmarks.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\bookmarks.json",
+          "bytes": 145,
+          "sha256": "f952793768c89a91264d9b6ba6d74d576daab21350887284b08633caf34cfbfb"
+        },
+        "history-index.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\history-index.json",
+          "bytes": 88,
+          "sha256": "055e582df4c6bed7d1cab55cd6ebdfe4260cadbc8ed43aa330600215a2a7f67a"
+        },
+        "login-profiles.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\login-profiles.json",
+          "bytes": 89,
+          "sha256": "7d13de7bdcdfc091730577052287de65847b237b52764f1668825b3120353fd3"
+        },
+        "session-tabs.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\session-tabs.json",
+          "bytes": 85,
+          "sha256": "bcbcaeeaf8a3990221327e37ec2de652b8268adb74425700fc7827a6739f6fc4"
+        },
+        "human-tabs.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\human-tabs.json",
+          "bytes": 85,
+          "sha256": "bcbcaeeaf8a3990221327e37ec2de652b8268adb74425700fc7827a6739f6fc4"
+        },
+        "site-learnings.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\site-learnings.json",
+          "bytes": 86,
+          "sha256": "a0376373361c09147008357e8d3bc8ba57b5274ce272691cb3a407e236cc4891"
+        },
+        "data-flow.json": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\data-flow.json",
+          "bytes": 88,
+          "sha256": "055e582df4c6bed7d1cab55cd6ebdfe4260cadbc8ed43aa330600215a2a7f67a"
+        },
+        "password-vault.bin": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\password-vault.bin",
+          "bytes": 51,
+          "sha256": "f3d266fdd2ff1163c82704fdc452d858b12440f6595386f8221106a0b6062e17"
+        },
+        "artifact": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\artifact",
+          "bytes": 46,
+          "sha256": "2ea2bc1fcb93e4ae1f5af23dd443a3226918f3c464ef5768a86e456dbb036b17"
+        },
+        "trail": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\trail",
+          "bytes": 43,
+          "sha256": "4c59b412734bacec2cf8265edbf0d600c55958dcbdbb6fcb6912f86ff0648637"
+        },
+        "partition-cookies": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\partition-cookies",
+          "bytes": 45,
+          "sha256": "112ee94115316d31e6e11d8b9915570f027b514c480b360eb93d14e98c809b96"
+        },
+        "dsh-session": {
+          "path": "D:\\智能浏览器\\qa-upgrade-008\\0.0.7-to-0.0.8\\backup\\dsh-session",
+          "bytes": 72,
+          "sha256": "e5f30b7de1dbc0a0d9d96a8c6099810b2d2af3a9f332de1ba719f083363e0294"
+        }
+      },
+      "oldVersion": "0.0.7",
+      "newVersion": "0.0.8",
+      "preserved": {
+        "ui-settings.json": {
+          "ok": true,
+          "sha256": "9631922ce381ae053de457a19da18faa0289504832109f7cfc51450f3af5cb9f"
+        },
+        "workspaces.json": {
+          "ok": true,
+          "sha256": "b120e36c8d4fb2fac22070675bae579792f77b58578d7dce54ece4b8cc6cac4b"
+        },
+        "tab-groups.json": {
+          "ok": true,
+          "sha256": "9446aa5a06383dfc9cad2af2c4445057d1ff731d677ebf8b2ffde2edbf0b8149"
+        },
+        "bookmarks.json": {
+          "ok": true,
+          "sha256": "f952793768c89a91264d9b6ba6d74d576daab21350887284b08633caf34cfbfb"
+        },
+        "history-index.json": {
+          "ok": true,
+          "sha256": "055e582df4c6bed7d1cab55cd6ebdfe4260cadbc8ed43aa330600215a2a7f67a"
+        },
+        "login-profiles.json": {
+          "ok": true,
+          "sha256": "7d13de7bdcdfc091730577052287de65847b237b52764f1668825b3120353fd3"
+        },
+        "session-tabs.json": {
+          "ok": true,
+          "sha256": "bcbcaeeaf8a3990221327e37ec2de652b8268adb74425700fc7827a6739f6fc4"
+        },
+        "human-tabs.json": {
+          "ok": true,
+          "sha256": "bcbcaeeaf8a3990221327e37ec2de652b8268adb74425700fc7827a6739f6fc4"
+        },
+        "site-learnings.json": {
+          "ok": true,
+          "sha256": "a0376373361c09147008357e8d3bc8ba57b5274ce272691cb3a407e236cc4891"
+        },
+        "data-flow.json": {
+          "ok": true,
+          "sha256": "055e582df4c6bed7d1cab55cd6ebdfe4260cadbc8ed43aa330600215a2a7f67a"
+        },
+        "password-vault.bin": {
+          "ok": true,
+          "sha256": "f3d266fdd2ff1163c82704fdc452d858b12440f6595386f8221106a0b6062e17"
+        },
+        "artifact": {
+          "ok": true,
+          "sha256": "2ea2bc1fcb93e4ae1f5af23dd443a3226918f3c464ef5768a86e456dbb036b17"
+        },
+        "trail": {
+          "ok": true,
+          "sha256": "4c59b412734bacec2cf8265edbf0d600c55958dcbdbb6fcb6912f86ff0648637"
+        },
+        "partition-cookies": {
+          "ok": true,
+          "sha256": "112ee94115316d31e6e11d8b9915570f027b514c480b360eb93d14e98c809b96"
+        },
+        "dsh-session": {
+          "ok": true,
+          "sha256": "e5f30b7de1dbc0a0d9d96a8c6099810b2d2af3a9f332de1ba719f083363e0294"
+        }
+      },
+      "ok": true
+    }
+  ]
+}

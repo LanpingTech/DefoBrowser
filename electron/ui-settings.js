@@ -6,6 +6,7 @@ const DEFAULTS = {
   aiPanel: true,
   railVisible: true,
   verticalTabs: false,
+  deepIndex: false,
 }
 
 export class UiSettingsStore {

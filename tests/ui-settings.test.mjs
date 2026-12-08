@@ -9,7 +9,7 @@ test('defaults both UI switches to on', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'defo-ui-settings-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const store = new UiSettingsStore(join(dir, 'ui-settings.json'))
-  assert.deepEqual(store.get(), { selectionEntry: true, aiPanel: true, railVisible: true, verticalTabs: false })
+  assert.deepEqual(store.get(), { selectionEntry: true, aiPanel: true, railVisible: true, verticalTabs: false, deepIndex: false })
 })
 
 test('persists UI switches and ignores unknown values', (t) => {
@@ -24,5 +24,5 @@ test('persists UI switches and ignores unknown values', (t) => {
   store.set('unknown', false)
   store.set('aiPanel', 'no')
   const reloaded = new UiSettingsStore(file)
-  assert.deepEqual(reloaded.get(), { selectionEntry: false, aiPanel: false, railVisible: false, verticalTabs: true })
+  assert.deepEqual(reloaded.get(), { selectionEntry: false, aiPanel: false, railVisible: false, verticalTabs: true, deepIndex: false })
 })

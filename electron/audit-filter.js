@@ -56,5 +56,6 @@ export function auditCsvRows(entries) {
     requestId: entry?.requestId ?? '',
     injectionCount: Number(entry?.injectionCount) > 0 ? Number(entry.injectionCount) : '',
     pinpoint: entry?.pinpoint ? '是' : '',
+    imported: entry?.imported ? '是' : '',
   }))
 }

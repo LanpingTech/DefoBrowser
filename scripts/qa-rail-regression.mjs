@@ -355,6 +355,74 @@ export async function runRailRegression(ctx) {
     return '页面下载自动落盘，左栏计数为 1，移除记录后文件保留'
   })
 
+  await scenario('方案 · 导出导入往返', async () => {
+    const name = `QA 方案-${STAMP}`
+    const saved = ctx.seedToolkit({
+      site: 'qa.example.com',
+      name,
+      steps: [{ tool: 'browser_open', args: { url: 'https://qa.example.com/' } }],
+    })
+    mkdirSync(paths.workflowDir, { recursive: true })
+    const file = join(paths.workflowDir, `qa-plan-${STAMP}.defo-plan.json`)
+    const tampered = join(paths.workflowDir, `qa-plan-tampered-${STAMP}.defo-plan.json`)
+    try {
+      const exported = ctx.planExportToPath({ type: 'toolkit', id: saved.id }, file)
+      if (!exported?.ok) throw new Error(exported?.error ?? '导出方案失败')
+      ctx.removeToolkit(saved.id)
+      const imported = ctx.planImportFromPath(file, 'rename')
+      if (!imported?.ok) throw new Error(imported?.error ?? '导入方案失败')
+      const list = await evalRail(`window.workbench.siteToolkits()`)
+      const found = (list?.items ?? []).find(item => item.name === name && item.site === 'qa.example.com')
+      if (!found || Number(found.steps?.length) !== 1) throw new Error('导入后方案不存在或步骤数不对')
+      writeFileSync(tampered, JSON.stringify({
+        kind: 'defo-plan',
+        schemaVersion: 1,
+        plans: [{ type: 'toolkit', site: 'qa.example.com', name: `${name}-篡改`, steps: [{ tool: 'shell_exec', args: {} }] }],
+      }))
+      const rejected = ctx.planImportFromPath(tampered, 'rename')
+      if (rejected?.ok) throw new Error('非白名单工具没有被拒绝')
+      ctx.removeToolkit(found.id)
+      return `导出/删除/导入往返成功；篡改文件被拒绝：${rejected?.error ?? '未知原因'}`
+    } finally {
+      try { rmSync(file, { force: true }) } catch {}
+      try { rmSync(tampered, { force: true }) } catch {}
+    }
+  })
+
+  await scenario('产物 · 标签备注与筛选', async () => {
+    const dir = paths.artifactsDir
+    if (!dir) throw new Error('拿不到产物目录')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `qa-meta-${STAMP}.txt`)
+    writeFileSync(file, 'qa artifact meta\n')
+    try {
+      ctx.notifyArtifacts?.()
+      if (!await waitFor(async () => (await count('[data-artifact-meta]')) > 0)) throw new Error('产物行没有出现')
+      ctx.setArtifactMeta(file, { tags: ['QA标签'], note: '中文备注', archive: '任务 A' })
+      ctx.notifyArtifacts?.()
+      await waitFor(async () => (await count('.artifact-tag')) > 0)
+      await evalRail(`(() => { const input = document.getElementById('artifact-search'); input.value = '中文备注'; input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+      if (!await waitFor(async () => (await count('.artifact-row')) === 1)) throw new Error('备注搜索没有筛到唯一产物')
+      await evalRail(`(() => { const input = document.getElementById('artifact-search'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); return true })()`)
+      const removed = await evalRail(`window.workbench.removeArtifact(${JSON.stringify(file)})`)
+      if (!removed?.ok) throw new Error(removed?.error ?? '删除产物失败')
+      if (ctx.getArtifactMeta(file).tags.length !== 0) throw new Error('删除产物后元数据没有清理')
+      return '标签/备注写入、中文搜索命中、删除后元数据清理'
+    } finally {
+      try { rmSync(file, { force: true }) } catch {}
+    }
+  })
+
+  await scenario('深度索引 · 默认关闭与正文清理', async () => {
+    const url = `https://qa.example.com/${STAMP}`
+    ctx.setDeepIndex(true)
+    const entry = ctx.recordHistory({ url, title: 'QA 深度索引', text: '正文关键词' })
+    if (!entry?.id || ctx.historyEntry(url)?.text !== '正文关键词') throw new Error('开启后没有记录正文')
+    ctx.setDeepIndex(false)
+    if (ctx.historyEntry(url)?.text !== '') throw new Error('关闭后正文没有清除')
+    return '开关可开启写入，关闭后正文清空且历史条目保留'
+  })
+
   await scenario('产物 · 列表接口不卡主进程', async () => {
     const dir = paths.artifactsDir
     if (!dir) throw new Error('拿不到产物目录')
