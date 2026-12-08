@@ -1,7 +1,7 @@
 # Defo智能浏览器 0.0.9 更新说明（Windows-only）
 
 日期：2026-12-08
-状态：**Windows-only 发布版**。仅支持 Windows 10 / 11 x64；macOS / Linux 的构建配置保留，但本版不生成、不验证、不提供下载。
+状态：**已发布（2026-12-08，Windows-only）**。仅支持 Windows 10 / 11 x64；macOS / Linux 的构建配置保留，但本版不生成、不验证、不提供下载。
 
 0.0.9 是 1.0 前的收尾版：补崩溃恢复、长任务托管、误删恢复和诊断面板，并把 `browser_*` 工具面冻结为 1.0 API 基线。跨平台范围明确收窄为 Windows，不再用“未验证”拖着发布。
 
@@ -73,3 +73,13 @@
 - Windows：安装、启动、核心流程与覆盖升级通过。
 - macOS / Linux：本版 `out-of-scope`，不提供安装包，不算发布阻塞。
 - 证据：`docs/qa/0.0.9/platform-matrix.json`。
+## 发布地址与线上校验（2026-12-08）
+
+- GitHub Release：https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.9（Release ID 473174532）
+- 官网：https://lanping.tech/defo/ （已换 0.0.9 Windows-only 介绍与截图，下载按钮读取 latest.json）
+- 线上更新源：https://lanping.tech/defo/latest.json 返回 `version: 0.0.9`，sha256 `79f4173d…`
+- 线上安装包：https://lanping.tech/defo/Defo-Setup-0.0.9.exe （HTTP 200，Content-Length 242,943,939）
+- 远端 `sha256sum`：`ac2149b4d0cf39b4c4157ed481f51cd17cff86cdab040ee515bf78f32411672d`，与本地及清单一致。
+- GitHub Release 资产：exe `sha256:ac2149b4…`，latest.json `sha256:79f4173d…`。
+- 官网文件校验：`index.html` sha256 `02567734…`，`assets/screenshot.png` sha256 `4bf13edc…`。
+- 平台边界：Windows 安装/启动/覆盖升级通过；macOS / Linux 为显式 `out-of-scope`，不提供下载。
