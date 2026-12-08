@@ -1,7 +1,7 @@
 # Defo智能浏览器 0.0.8 更新说明
 
 日期：2026-12-08
-状态：本地候选，尚未发布。
+状态：已发布（2026-12-08）。GitHub Release v0.0.8、线上更新源与官网 0.0.8 内容已上线。
 
 0.0.8 补的是“积累可带走、升级可放心”：方案能导出/导入，产物能整理，检索不卡主进程，深度索引默认关闭，并用三条覆盖安装路径核对数据保留。
 
@@ -52,3 +52,13 @@
 - 文件：`dist/Defo-Setup-0.0.8.exe`
 - 大小：242,927,644 字节（约 232 MiB）
 - SHA256：`46f92f618e2e48c428cba841342eaefffc963bc8dec6749aa3c4d7e9ef5f974b`
+
+## 发布地址与线上校验（2026-12-08）
+
+- GitHub Release：https://github.com/LanpingTech/DefoBrowser/releases/tag/v0.0.8
+- 官网：https://lanping.tech/defo/ （已换 0.0.8 介绍与截图，下载按钮读取 latest.json）
+- 线上更新源：https://lanping.tech/defo/latest.json 返回 `version: 0.0.8`，sha256 `46f92f61…`
+- 线上安装包：https://lanping.tech/defo/Defo-Setup-0.0.8.exe （HTTP 200，Content-Length 242,927,644）
+- 远端 `sha256sum`：`46f92f618e2e48c428cba841342eaefffc963bc8dec6749aa3c4d7e9ef5f974b`，与本地及清单一致。
+- GitHub Release 资产 digest：exe `sha256:46f92f61…`，latest.json `sha256:d1894f96…`。
+- 官网文件校验：`index.html` sha256 `010389b8…`，`assets/screenshot.png` sha256 `14e60582…`。
